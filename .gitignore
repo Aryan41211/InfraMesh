@@ -146,20 +146,17 @@ Thumbs.db
 *.sublime-project
 *.sublime-workspace
 
-# Large data / secrets (never commit)
-*.csv
-*.geojson
-*.shp
-*.shx
-*.dbf
-*.prj
-*.inp
-*.rpt
-*.bin
-*.zip
-*.tar.gz
-*.pbf
-*.osm
+# Large datasets and generated outputs (directory-specific rules)
+# Small approved fixtures in data/fixtures/, testing/fixtures/,
+# scenarios/fixtures/ are explicitly allowed and trackable.
+data/raw/
+data/datasets/
+datasets/
+large_data/
+generated/
+outputs/
+
+# Secrets and credentials (never commit)
 .env
 *.key
 *.pem
