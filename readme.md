@@ -11,6 +11,7 @@
 3. Read [`governance/decisions.md`](governance/decisions.md), [`governance/risk_register.md`](governance/risk_register.md), and [`roadmap/master_roadmap.md`](roadmap/master_roadmap.md).
 4. For the first session, read [`ops/open_code_start_here.md`](ops/open_code_start_here.md) and execute **P0 only**.
 5. Use [`references/source_audit.md`](references/source_audit.md) to distinguish reviewed full texts from metadata-only checks.
+6. Follow [`GIT_WORKFLOW.md`](GIT_WORKFLOW.md) — the permanent, mandatory Git workflow for every session.
 
 ## Pack map
 

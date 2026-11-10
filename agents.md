@@ -65,3 +65,16 @@ What changed and why it matters, without unexplained jargon.
 
 ### Next task
 One concrete task aligned with the active phase.
+
+## 8. Mandatory Git workflow (GIT_WORKFLOW.md)
+
+Every OpenCode session must follow the permanent Git workflow documented in `GIT_WORKFLOW.md`:
+
+- Branch: `main` only. No feature, dev, bugfix, or temporary branches.
+- Commit after every completed, coherent task using Conventional Commits (`type(scope): description`).
+- Stage only intended files; never `git add .` blindly.
+- Push every verified commit to `origin/main`; verify `HEAD == origin/main`.
+- No force-push, no history rewriting, no destructive resets.
+- Never commit secrets, credentials, `.env`, virtual environments, or generated noise.
+
+Before ending a session, confirm the latest commit and push status are reported.
