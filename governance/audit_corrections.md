@@ -1,0 +1,51 @@
+# Cross-Check Corrections and Change Log
+
+**Revision:** audited replacement pack, 2026-11-10.
+
+## Material corrections
+
+1. Rebuilt the archive from the full original ZIP. The prior extracted working folder was incomplete even though the ZIP held all 25 Markdown files.
+2. Corrected EPANET GitHub URL from invalid `USEPA/EPANET2` to official `USEPA/EPANET2.2`.
+3. Corrected SensorThings API 2.0 status: approved OGC Standard, published 2026-11-04; prior “in development” wording was obsolete.
+4. Corrected Jeddoub bibliographic metadata: Jeddoub, Nys, Hajji, Billen; DOI 10.1080/19475683.2024.2416135; online publication 15 Oct 2024; issue volume 31(3), 367–386 (2025).
+5. Removed duplicated Bruneau entry and standardized citation/DOI.
+6. Added WNTR 2017 software-framework paper and current EPA documentation citation; removed reliance on failed OSTI PDF.
+7. Clarified Bruneau CiteSeerX link returned 403; metadata review is not full-text review.
+8. Excluded DOI 10.1016/j.dte.2025.100040 pending verification.
+9. Added CityDigitalTwin as a significant comparator; no unsupported novelty assertion.
+10. Clarified SimBench is German benchmark data, not Pune electrical infrastructure.
+11. Clarified water sample network license must be reviewed separately from software license.
+12. Added OSM ODbL attribution/share-alike and separate tile-service policy; no tile prefetch/offline bulk use from standard OSM tile servers.
+13. Clarified MapLibre is a renderer, not tile provider.
+14. Corrected CityGML split: OGC 20-010 is Part 1 conceptual model; 21-006r2 is Part 2 GML encoding.
+15. Added Census 2011 historical-data warning and Copernicus DEM 30 m context limitation.
+16. Added SUMO 1.28.0 release observation (2026-10-08), requiring P0 recheck and build-license review.
+17. Replaced ambiguous SimPy + custom coordinator with one authoritative simulation clock; SimPy deferred.
+18. Clarified pandapower steady-state/quasi-static scope, not EMT transient simulation.
+19. Defined water solver internal steps vs coordinator macro boundaries.
+20. Changed MVP transport to static road graph/accessibility; SUMO deferred until traffic demand/calibration exist.
+21. Added DAG-only dependency rule and explicit cycle rejection.
+22. Added typed service ports, units, response curves, thresholds, delays, hysteresis, backup/endurance, provenance and uncertainty.
+23. Standardized provenance enum: `observed | benchmark | derived | simulated | assumed`; validation separate.
+24. Added stable IDs, dataset/run hashes, schema versions, simulation-time vs wall-clock and non-spatial assets.
+25. Corrected service metrics for zero demand, capping satisfaction at 1, reporting surplus separately, and defining sustained T90.
+26. Added paired experiments, independent scenario/seed replications, confidence intervals/effect sizes, ablations and failure-rate reporting.
+27. Added threat coverage for archive traversal, code execution, SQLi, XSS, broken authorization, resource exhaustion and supply chain.
+28. Added worker isolation/no egress where feasible and critical-infrastructure data boundary.
+29. Added map CRS and bridge/tunnel/grade-separated road graph handling.
+30. Distinguished heuristic recovery baselines from CP-SAT/MILP; added integer scaling caution.
+31. Added P0 evidence deliverables and explicit gate; planning alone cannot close P0.
+32. OpenCode instructions use agents.md, permission/auto-mode warning and optional reviewer-agent guidance.
+33. Git instructions reflect one-file validate/commit/push on `main` where possible, no branches/force-push.
+34. Added status, glossary, risks, license, systematic search/experiment protocols, MVP scenario and handoff/gate templates.
+35. Corrected OGC API Features canonical URL and recorded its optional interoperability role.
+36. Repaired malformed LaTeX in the service metric formulas that was introduced by a string-escape issue in the earlier generated document; rechecked the rendered source.
+37. Added a SHA-256 manifest and archive-integrity checks so future updates can be audited file by file.
+
+## Remaining limits
+
+- This is not a full systematic literature review or legal opinion.
+- Several papers were checked only through metadata/abstract; see `references/source_audit.md`.
+- Dataset selection remains P0. No source dataset is claimed as downloaded/validated.
+- Versions are a snapshot at audit time; re-check before installation.
+- The project remains unimplemented until repository evidence exists.
