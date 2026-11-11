@@ -1,0 +1,18 @@
+source,version,url,license,access_date,verification_depth,use_decision,sha256_hash,notes
+OpenStreetMap,2026-11-10 snapshot,https://www.openstreetmap.org/copyright,ODbL (attribution + share-alike),2026-11-10,Official docs reviewed,Geographic context (candidate, not downloaded),not downloaded,Volunteered data, not utility inventory; AOI extract preferred; no bulk tile download
+SimBench,dataset version TBD,https://simbench.de/en/download/,Dataset ODbL / contents DCL / docs GFDL,2026-11-10,Metadata/docs reviewed,Candidate electrical benchmark (not selected),not downloaded,13 German grids; NOT Pune; distinct licences per artefact
+pandapower mv_oberrhein,pandapower 3.5.6 built-in,https://pandapower.readthedocs.io/,pandapower library licence (BSD-like),2026-11-10,Official docs reviewed + full text paper reviewed,Feasibility fixture (tested),N/A (built-in),German 110 kV grid; 179 buses; NOT Pune
+EPANET 2.2 / WNTR,WNTR 1.5.0,https://github.com/USEPA/EPANET2.2,Software: repo states MIT; EPA: public domain; sample .inp licence TBD,2026-11-10,EPA page + GitHub README reviewed,Candidate water benchmark (not selected),not downloaded,Sample .inp file licence separate from software licence
+WNTR Net3,WNTR 1.5.0 built-in,https://github.com/USEPA/WNTR,Sample .inp licence TBD (review separately),2026-11-10,Official docs reviewed,Feasibility fixture (tested),N/A (built-in),Test network; negative pressure at node 10; NOT Pune
+NetworkX,3.7,https://networkx.org/documentation/stable/,BSD-like,2026-11-10,Installed & tested,Road graph (tested),N/A (library),Static graph only; not traffic simulation
+FastAPI,0.162.3,https://fastapi.tiangolo.com/,MIT,2026-11-10,Installed & tested,API integration (tested),N/A (library),httpx deprecation warning on TestClient
+pandapower,3.5.6,https://pandapower.readthedocs.io/,BSD-like,2026-11-10,Installed + paper reviewed,Power solver (tested),N/A (library),Steady-state/quasi-static only; not EMT
+WNTR,1.5.0,https://usepa.github.io/WNTR/,EPANET-related; review sample data licence,2026-11-10,Installed + docs reviewed,Water solver (tested),N/A (library),required six==1.17.0 transitive install
+GeoPandas,1.2.0,https://geopandas.org/,BSD,2026-11-10,Installed & tested,Spatial (tested),N/A (library),CRS/geometry validation required
+Shapely,2.2.0,https://shapely.readthedocs.io/,BSD,2026-11-10,Installed & tested,Spatial (tested),N/A (library),-
+pyproj,3.8.0,https://pyproj4.github.io/,MIT,2026-11-10,Installed & tested,Spatial (tested),N/A (library),-
+psycopg2-binary,2.9.13,https://www.psycopg.org/,LGPL (with bundled libpq),2026-11-10,Installed & tested,PostgreSQL driver (tested),N/A (library),PostGIS extension unconfirmed
+pytest,9.2.0,https://docs.pytest.org/,MIT,2026-11-10,Installed & tested,Test runner (added),N/A (library),Used for co-simulation spike tests
+six,1.17.0,https://github.com/benjaminp/six,MIT,2026-11-10,Installed & tested,WNTR transitive dependency, N/A (library),Installed manually to resolve WNTR import
+Copernicus DEM (GLO-30),GLO-30,https://dataspace.copernicus.eu/.../COP-DEM,Copernicus terms,2026-11-10,Official product page reviewed,Optional elevation context,not downloaded,~30 m grid; not survey-grade
+Census Population Finder,2011 PCA,https://www.censusindia.gov.in/census.website/en/data/population-finder,Census terms,2026-11-10,Official portal reviewed,Optional demographic context,not downloaded,2011 data only; label as historical
