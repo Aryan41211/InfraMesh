@@ -79,6 +79,13 @@ class DependencyId:
     def generate(cls) -> "DependencyId":
         return cls(make_id("dependency"))
 
+    @classmethod
+    def from_source(cls, namespace: str, native_id: str) -> "DependencyId":
+        derived = uuid.uuid5(
+            uuid.NAMESPACE_URL, f"dependency:{namespace}::{native_id}"
+        )
+        return cls(f"dependency{ID_SEPARATOR}{derived}")
+
 
 @dataclass(frozen=True)
 class EdgeId:
