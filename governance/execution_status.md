@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-11-12  
 **Current branch:** main  
-**HEAD:** 2f332f1  
-**Total commits:** 46  
+**HEAD:** 0570657  
+**Total commits:** 49  
 **Working tree:** clean  
 **origin/main:** synchronized
 
@@ -15,8 +15,8 @@
 | P1 — Canonical infrastructure model | COMPLETE | IDs, provenance, units, assets, ports, topology, dependencies, DAG validation, serialization, synthetic fixtures | 93 |
 | P2 — Independent domain adapters | COMPLETE | Power (pandapower), Water (WNTR/EPANET), Transport (NetworkX) adapters with synthetic fixture support; all degrade gracefully when solver not installed | 55 |
 | P3 — Co-simulation coordinator | COMPLETE | One clock, deterministic event ordering, macro-step policy, adapter calls, run manifest | 18 |
-| P4 — Dependencies and first scenario | IN_PROGRESS | Service-port DAG, response curves, thresholds, delays, hysteresis, backup endurance | — |
-| P5 — Recovery policies | NOT_STARTED | Repair-task/resource model, travel-time, FIFO/shortest-duration/criticality-first/dependency-aware greedy | — |
+| P4 — Dependencies and first scenario | COMPLETE | Service-port DAG, response curves, thresholds, delays, hysteresis, backup endurance, causal explanations, isolated-vs-coupled comparison | 23 |
+| P5 — Recovery policies | IN_PROGRESS | Repair-task/resource model, travel-time, FIFO/shortest-duration/criticality-first/dependency-aware greedy | — |
 | P6 — Metrics, sensitivity and optimization | NOT_STARTED | Service curves, resilience integrals, T90, sensitivity, uncertainty | — |
 | P7 — UI and mapping | NOT_STARTED | MapLibre context map, provenance layers, scenario/run inspection | — |
 | P8 — Research validation | NOT_STARTED | Related-work matrix, statistical analysis, negative results | — |
@@ -25,7 +25,7 @@
 
 ## Test Suite
 
-- **Total tests:** 166 (all passing)
+- **Total tests:** 189 (all passing)
 - **test_domain.py:** 22
 - **test_p1_audit.py:** 10
 - **test_serialization.py:** 61
@@ -34,6 +34,8 @@
 - **test_water_adapter.py:** 15
 - **test_transport_adapter.py:** 14
 - **test_coordinator.py:** 18
+- **test_dependency_evaluator.py:** 14
+- **test_scenario.py:** 9
 
 ## Open P0 Conditions (blocking P2 benchmark validation)
 
@@ -50,4 +52,4 @@
 
 ## Next Task
 
-Implement P4 — Dependencies and first scenario: service-port DAG evaluation, response curves (linear/step/proportional), thresholds, delays, hysteresis, backup endurance, causal explanations, isolated-vs-coupled comparison.
+Implement P5 — Recovery policies: repair-task/resource model, travel-time approximation, FIFO/shortest-duration/criticality-first/dependency-aware greedy policies. Gate: feasible schedules and paired comparison under fixed resources.
