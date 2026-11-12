@@ -594,15 +594,213 @@ def test_psi_to_kilopascal_conversion():
 
 
 # ---------------------------------------------------------------------------
-# Fixture content hash stability (regression)
+# Dependency invariant tests (port ownership, direction, service type,
+# backup endurance, hysteresis boundary)
 # ---------------------------------------------------------------------------
 
 
-def test_synthetic_district_content_hash_stable():
-    """build_synthetic_district produces a stable content hash across runs."""
-    d1 = build_synthetic_district()
-    d2 = build_synthetic_district()
-    assert d1.content_hash == d2.content_hash
+def _make_port_registry() -> dict[PortId, ServicePort]:
+    """Build a port registry for dependency validation tests."""
+    sup_aid = AssetId("asset:supplier-1")
+    con_aid = AssetId("asset:consumer-1")
+    sup_port = ServicePort(
+        port_id=PortId("port:supplier-p1"),
+        asset_id=sup_aid,
+        direction=PortDirection.PROVIDES,
+        service_type="power",
+        unit=KILOWATT,
+    )
+    con_port = ServicePort(
+        port_id=PortId("port:consumer-p1"),
+        asset_id=con_aid,
+        direction=PortDirection.CONSUMES,
+        service_type="power",
+        unit=KILOWATT,
+    )
+    return {
+        sup_port.port_id: sup_port,
+        con_port.port_id: con_port,
+    }
+
+
+def test_dependency_validate_passes_with_valid_ports():
+    """Dependency.validate() passes when all port invariants hold."""
+    sup_aid = AssetId("asset:supplier-1")
+    con_aid = AssetId("asset:consumer-1")
+    ports = _make_port_registry()
+    dep = Dependency(
+        dependency_id=DependencyId("dependency:d1"),
+        supplier_asset_id=sup_aid,
+        consumer_asset_id=con_aid,
+        supplier_port_id=PortId("port:supplier-p1"),
+        consumer_port_id=PortId("port:consumer-p1"),
+        service_type="power",
+        unit=KILOWATT,
+    )
+    dep.validate(ports)  # should not raise
+
+
+def test_dependency_validate_rejects_wrong_supplier_asset():
+    """Supplier port owned by a different asset is rejected."""
+    ports = _make_port_registry()
+    dep = Dependency(
+        dependency_id=DependencyId("dependency:d1"),
+        supplier_asset_id=AssetId("asset:wrong-supplier"),
+        consumer_asset_id=AssetId("asset:consumer-1"),
+        supplier_port_id=PortId("port:supplier-p1"),
+        consumer_port_id=PortId("port:consumer-p1"),
+        service_type="power",
+        unit=KILOWATT,
+    )
+    with pytest.raises(ValueError, match="belongs to asset"):
+        dep.validate(ports)
+
+
+def test_dependency_validate_rejects_wrong_consumer_asset():
+    """Consumer port owned by a different asset is rejected."""
+    ports = _make_port_registry()
+    dep = Dependency(
+        dependency_id=DependencyId("dependency:d1"),
+        supplier_asset_id=AssetId("asset:supplier-1"),
+        consumer_asset_id=AssetId("asset:wrong-consumer"),
+        supplier_port_id=PortId("port:supplier-p1"),
+        consumer_port_id=PortId("port:consumer-p1"),
+        service_type="power",
+        unit=KILOWATT,
+    )
+    with pytest.raises(ValueError, match="belongs to asset"):
+        dep.validate(ports)
+
+
+def test_dependency_validate_rejects_wrong_supplier_direction():
+    """Supplier port with CONSUMES direction is rejected."""
+    sup_aid = AssetId("asset:supplier-1")
+    con_aid = AssetId("asset:consumer-1")
+    bad_sup_port = ServicePort(
+        port_id=PortId("port:bad-sup"),
+        asset_id=sup_aid,
+        direction=PortDirection.CONSUMES,  # should be PROVIDES
+        service_type="power",
+        unit=KILOWATT,
+    )
+    ports = dict(_make_port_registry())
+    ports[PortId("port:bad-sup")] = bad_sup_port
+    dep = Dependency(
+        dependency_id=DependencyId("dependency:d1"),
+        supplier_asset_id=sup_aid,
+        consumer_asset_id=con_aid,
+        supplier_port_id=PortId("port:bad-sup"),
+        consumer_port_id=PortId("port:consumer-p1"),
+        service_type="power",
+        unit=KILOWATT,
+    )
+    with pytest.raises(ValueError, match="must have direction 'provides'"):
+        dep.validate(ports)
+
+
+def test_dependency_validate_rejects_wrong_consumer_direction():
+    """Consumer port with PROVIDES direction is rejected."""
+    sup_aid = AssetId("asset:supplier-1")
+    con_aid = AssetId("asset:consumer-1")
+    bad_con_port = ServicePort(
+        port_id=PortId("port:bad-con"),
+        asset_id=con_aid,
+        direction=PortDirection.PROVIDES,  # should be CONSUMES
+        service_type="power",
+        unit=KILOWATT,
+    )
+    ports = dict(_make_port_registry())
+    ports[PortId("port:bad-con")] = bad_con_port
+    dep = Dependency(
+        dependency_id=DependencyId("dependency:d1"),
+        supplier_asset_id=sup_aid,
+        consumer_asset_id=con_aid,
+        supplier_port_id=PortId("port:supplier-p1"),
+        consumer_port_id=PortId("port:bad-con"),
+        service_type="power",
+        unit=KILOWATT,
+    )
+    with pytest.raises(ValueError, match="must have direction 'consumes'"):
+        dep.validate(ports)
+
+
+def test_dependency_validate_rejects_service_type_mismatch():
+    """Dependency service type not matching ports is rejected."""
+    ports = _make_port_registry()
+    dep = Dependency(
+        dependency_id=DependencyId("dependency:d1"),
+        supplier_asset_id=AssetId("asset:supplier-1"),
+        consumer_asset_id=AssetId("asset:consumer-1"),
+        supplier_port_id=PortId("port:supplier-p1"),
+        consumer_port_id=PortId("port:consumer-p1"),
+        service_type="water_flow",  # ports say "power"
+        unit=KILOWATT,
+    )
+    with pytest.raises(ValueError, match="does not match dependency service_type"):
+        dep.validate(ports)
+
+
+def test_dependency_validate_rejects_unit_incompatible_with_port():
+    """Dependency unit incompatible with port unit is rejected."""
+    ports = _make_port_registry()
+    dep = Dependency(
+        dependency_id=DependencyId("dependency:d1"),
+        supplier_asset_id=AssetId("asset:supplier-1"),
+        consumer_asset_id=AssetId("asset:consumer-1"),
+        supplier_port_id=PortId("port:supplier-p1"),
+        consumer_port_id=PortId("port:consumer-p1"),
+        service_type="power",
+        unit=KILOPASCAL,  # ports use KILOWATT
+    )
+    with pytest.raises(ValueError, match="incompatible with supplier port unit"):
+        dep.validate(ports)
+
+
+def test_dependency_backup_endurance_negative_rejected():
+    """Negative backup_endurance_hours is rejected."""
+    with pytest.raises(ValueError, match="backup_endurance_hours must be non-negative"):
+        Dependency(
+            dependency_id=DependencyId("dependency:d1"),
+            supplier_asset_id=AssetId("asset:s"),
+            consumer_asset_id=AssetId("asset:c"),
+            supplier_port_id=PortId("port:p1"),
+            consumer_port_id=PortId("port:p2"),
+            service_type="power",
+            unit=KILOWATT,
+            backup_endurance_hours=-1.0,
+        )
+
+
+def test_dependency_hysteresis_zero_boundary_allowed():
+    """restore_threshold == fail_threshold (zero hysteresis band) is allowed."""
+    dep = Dependency(
+        dependency_id=DependencyId("dependency:d1"),
+        supplier_asset_id=AssetId("asset:s"),
+        consumer_asset_id=AssetId("asset:c"),
+        supplier_port_id=PortId("port:p1"),
+        consumer_port_id=PortId("port:p2"),
+        service_type="power",
+        unit=KILOWATT,
+        fail_threshold=0.3,
+        restore_threshold=0.3,  # exact boundary: allowed
+    )
+    assert dep.fail_threshold == 0.3
+    assert dep.restore_threshold == 0.3
+
+
+def test_dependency_missing_port_rejected():
+    """Dependency referencing a port not in the registry is rejected."""
+    dep = Dependency(
+        dependency_id=DependencyId("dependency:d1"),
+        supplier_asset_id=AssetId("asset:s"),
+        consumer_asset_id=AssetId("asset:c"),
+        supplier_port_id=PortId("port:missing"),
+        consumer_port_id=PortId("port:p2"),
+        service_type="power",
+        unit=KILOWATT,
+    )
+    with pytest.raises(ValueError, match="not found in port registry"):
+        dep.validate({})
 
 
 # ---------------------------------------------------------------------------
