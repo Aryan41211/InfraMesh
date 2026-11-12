@@ -49,3 +49,13 @@
 - Dataset selection remains P0. No source dataset is claimed as downloaded/validated.
 - Versions are a snapshot at audit time; re-check before installation.
 - The project remains unimplemented until repository evidence exists.
+
+## 2026-11-12 — P1/P2 implementation audit
+
+Recorded the independent audit of `P1_IMPLEMENTATION_REPORT.md` against the
+`domain/` package and test suite: P1 verified complete and tested (32/32 tests
+including new `tests/test_p1_audit.py`); P2 readiness CONDITIONAL YES pending
+open P0 benchmark/licensing conditions. Findings: F-1 fixture scope overstated
+in report/fixtures.py docstring; F-2 pack manifest stale; F-3 P2 adapters
+absent by design (deferred phase). `pack_manifest.json` regenerated; audit
+artifacts filed under `governance/audit/`.
