@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, Play, Clock } from 'lucide-react';
+import { Play } from 'lucide-react';
 import {
   createScenario,
   addScenarioEvent,
@@ -9,7 +9,7 @@ import {
 import type { Scenario, ScenarioEvent } from '../types';
 
 export function ScenarioBuilder() {
-  const [scenarios, setScenarios] = useState<any[]>([]);
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [newScenario, setNewScenario] = useState({
     scenario_id: '',
     title: '',
@@ -277,7 +277,7 @@ export function ScenarioBuilder() {
           <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
             <h2 className="text-lg font-bold mb-4">Scenarios</h2>
             <div className="space-y-2">
-              {scenarios.map((s: any) => (
+              {scenarios.map((s) => (
                 <div
                   key={s.scenario_id}
                   className={`p-3 rounded-lg border cursor-pointer ${
