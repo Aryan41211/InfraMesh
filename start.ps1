@@ -29,14 +29,31 @@ $ENV_EXAMPLE_FILE = Join-Path $SCRIPT_DIR ".env.example"
 
 $BACKEND_PORT = 8000
 $FRONTEND_PORT = 5173
-$BACKEND_URL = "http://localhost:$BACKEND_PORT"
-$FRONTEND_URL = "http://localhost:$FRONTEND_PORT"
+$BACKEND_URL = "http://127.0.0.1:$BACKEND_PORT"
+$FRONTEND_URL = "http://127.0.0.1:$FRONTEND_PORT"
 $API_URL = "$BACKEND_URL/api/v1"
 $HEALTH_ENDPOINT = "$BACKEND_URL/health"
 
+$BACKEND_LOG = Join-Path $LOG_DIR "backend.log"
+$BACKEND_ERR_LOG = Join-Path $LOG_DIR "backend.err.log"
+$FRONTEND_LOG = Join-Path $LOG_DIR "frontend.log"
+$FRONTEND_ERR_LOG = Join-Path $LOG_DIR "frontend.err.log"
+
 $BACKEND_CMD = "python"
-$BACKEND_ARGS = @("-m", "uvicorn", "api.main:app", "--host", "127.0.0.1", "--port", "$BACKEND_PORT", "--reload")
-$FRONTEND_CMD = "npm"
+$BACKEND_ARGS = @(
+    "-m", "uvicorn", "api.main:app",
+    "--host", "127.0.0.1", "--port", "$BACKEND_PORT",
+    "--reload",
+    "--reload-dir", "api",
+    "--reload-dir", "adapters",
+    "--reload-dir", "dependencies",
+    "--reload-dir", "domain",
+    "--reload-dir", "metrics",
+    "--reload-dir", "recovery",
+    "--reload-dir", "scenarios",
+    "--reload-dir", "simulation"
+)
+$FRONTEND_CMD = "npm.cmd"
 $FRONTEND_ARGS = @("run", "dev")
 
 #-------------------------------------------------------------------------------
@@ -44,7 +61,6 @@ $FRONTEND_ARGS = @("run", "dev")
 #-------------------------------------------------------------------------------
 $backendProcess = $null
 $frontendProcess = $null
-$logFiles = @()
 
 #-------------------------------------------------------------------------------
 # Helper functions
@@ -53,7 +69,7 @@ $logFiles = @()
 function Write-Header {
     Write-Host ""
     Write-Host "================================================================================" -ForegroundColor Cyan
-    Write-Host "  InfraMesh - City-Scale Critical Infrastructure Digital Twin" -ForegroundColor Cyan
+    Write-Host "  InfraMesh - Simulation-First Infrastructure Testbed" -ForegroundColor Cyan
     Write-Host "  Local Development Server" -ForegroundColor Cyan
     Write-Host "================================================================================" -ForegroundColor Cyan
     Write-Host ""
@@ -101,7 +117,7 @@ function Wait-For-Port {
 
     while ((Get-Date) -lt $endTime) {
         try {
-            $response = Invoke-RestMethod -Uri $Url -Method Get -TimeoutSec 2 -ErrorAction SilentlyContinue
+            $response = Invoke-RestMethod -Uri $Url -Method Get -TimeoutSec 5 -ErrorAction SilentlyContinue
             if ($response) {
                 Write-Success "$Label is ready at $Url"
                 return $true
@@ -128,29 +144,26 @@ function Start-Backend {
     Write-Info "Python: $pythonVersion"
 
     # Check FastAPI
-    try {
-        & $BACKEND_CMD -c "import fastapi; print(fastapi.__version__)" | Out-Null
-        Write-Success "FastAPI is installed"
-    } catch {
-        Write-Error-Msg "FastAPI is not installed. Run: pip install fastapi uvicorn"
+    & $BACKEND_CMD -c "import fastapi" 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error-Msg "FastAPI is not installed. Run: pip install -r requirements.txt"
         return $false
     }
+    Write-Success "FastAPI is installed"
 
     # Create log directory
     if (-not (Test-Path $LOG_DIR)) {
         New-Item -ItemType Directory -Path $LOG_DIR | Out-Null
     }
 
-    $backendLog = Join-Path $LOG_DIR "backend.log"
-    $logFiles += $backendLog
-
     Write-Info "Starting backend on $BACKEND_URL..."
-    $backendProcess = Start-Process -FilePath $BACKEND_CMD -ArgumentList $BACKEND_ARGS -WorkingDirectory $BACKEND_DIR -RedirectStandardOutput $backendLog -RedirectStandardError $backendLog -PassThru
+    # Assign to script scope: the watchdog loop and Cleanup must see the handle.
+    $script:backendProcess = Start-Process -FilePath $BACKEND_CMD -ArgumentList $BACKEND_ARGS -WorkingDirectory $BACKEND_DIR -RedirectStandardOutput $BACKEND_LOG -RedirectStandardError $BACKEND_ERR_LOG -PassThru
 
     # Wait for backend to be ready
-    $backendReady = Wait-For-Port -Url $HEALTH_ENDPOINT -TimeoutSeconds 30 -Label "Backend"
+    $backendReady = Wait-For-Port -Url $HEALTH_ENDPOINT -TimeoutSeconds 90 -Label "Backend"
     if (-not $backendReady) {
-        Write-Error-Msg "Backend failed to start. Check logs at $backendLog"
+        Write-Error-Msg "Backend failed to start. Check logs at $BACKEND_LOG and $BACKEND_ERR_LOG"
         return $false
     }
 
@@ -177,16 +190,14 @@ function Start-Frontend {
         return $false
     }
 
-    $frontendLog = Join-Path $LOG_DIR "frontend.log"
-    $logFiles += $frontendLog
-
     Write-Info "Starting frontend on $FRONTEND_URL..."
-    $frontendProcess = Start-Process -FilePath $FRONTEND_CMD -ArgumentList $FRONTEND_ARGS -WorkingDirectory $FRONTEND_DIR -RedirectStandardOutput $frontendLog -RedirectStandardError $frontendLog -PassThru
+    # Assign to script scope: the watchdog loop and Cleanup must see the handle.
+    $script:frontendProcess = Start-Process -FilePath $FRONTEND_CMD -ArgumentList $FRONTEND_ARGS -WorkingDirectory $FRONTEND_DIR -RedirectStandardOutput $FRONTEND_LOG -RedirectStandardError $FRONTEND_ERR_LOG -PassThru
 
     # Wait for frontend to be ready (Vite dev server)
     $frontendReady = Wait-For-Port -Url $FRONTEND_URL -TimeoutSeconds 60 -Label "Frontend"
     if (-not $frontendReady) {
-        Write-Error-Msg "Frontend failed to start. Check logs at $frontendLog"
+        Write-Error-Msg "Frontend failed to start. Check logs at $FRONTEND_LOG and $FRONTEND_ERR_LOG"
         return $false
     }
 
@@ -205,8 +216,8 @@ function Show-StartupInfo {
     Write-Host "  Open the frontend URL in your browser to use InfraMesh." -ForegroundColor Gray
     Write-Host ""
     Write-Host "  Logs:" -ForegroundColor Cyan
-    Write-Host "    Backend: $backendLog" -ForegroundColor Gray
-    Write-Host "    Frontend: $frontendLog" -ForegroundColor Gray
+    Write-Host "    Backend: $BACKEND_LOG" -ForegroundColor Gray
+    Write-Host "    Frontend: $FRONTEND_LOG" -ForegroundColor Gray
     Write-Host ""
     Write-Host "  Press Ctrl+C to stop all services." -ForegroundColor Yellow
     Write-Host ""
@@ -215,17 +226,19 @@ function Show-StartupInfo {
 function Cleanup {
     Write-Section "Shutting Down"
 
-    if ($backendProcess -and -not $backendProcess.HasExited) {
-        Write-Info "Stopping backend (PID $($backendProcess.Id))..."
+    if ($script:backendProcess -and -not $script:backendProcess.HasExited) {
+        Write-Info "Stopping backend process tree (PID $($script:backendProcess.Id))..."
         try {
-            Stop-Process -Id $backendProcess.Id -Force -ErrorAction SilentlyContinue
+            # uvicorn --reload runs a reloader parent plus a server child; kill
+            # the whole tree so the listening socket is released.
+            & taskkill /PID $script:backendProcess.Id /T /F 2>&1 | Out-Null
         } catch {}
     }
 
-    if ($frontendProcess -and -not $frontendProcess.HasExited) {
-        Write-Info "Stopping frontend (PID $($frontendProcess.Id))..."
+    if ($script:frontendProcess -and -not $script:frontendProcess.HasExited) {
+        Write-Info "Stopping frontend process tree (PID $($script:frontendProcess.Id))..."
         try {
-            Stop-Process -Id $frontendProcess.Id -Force -ErrorAction SilentlyContinue
+            & taskkill /PID $script:frontendProcess.Id /T /F 2>&1 | Out-Null
         } catch {}
     }
 
@@ -308,23 +321,18 @@ if (-not $frontendOk) {
 
 Show-StartupInfo
 
-# Register cleanup on exit
-Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action {
-    Cleanup
-} | Out-Null
-
-# Keep the script running until Ctrl+C
+# Keep the script running until Ctrl+C or a service exits.
 try {
     while ($true) {
         Start-Sleep -Seconds 5
 
         # Check if processes are still running
-        if ($backendProcess -and $backendProcess.HasExited) {
-            Write-Error-Msg "Backend process exited unexpectedly. Check logs at $backendLog"
+        if ($script:backendProcess -and $script:backendProcess.HasExited) {
+            Write-Error-Msg "Backend process exited unexpectedly. Check logs at $BACKEND_LOG"
             break
         }
-        if ($frontendProcess -and $frontendProcess.HasExited) {
-            Write-Error-Msg "Frontend process exited unexpectedly. Check logs at $frontendLog"
+        if ($script:frontendProcess -and $script:frontendProcess.HasExited) {
+            Write-Error-Msg "Frontend process exited unexpectedly. Check logs at $FRONTEND_LOG"
             break
         }
     }
