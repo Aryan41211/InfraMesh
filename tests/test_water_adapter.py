@@ -13,9 +13,15 @@ These tests verify the water adapter contract. They validate:
 
 from __future__ import annotations
 
-import wntr
-import wntr.network
+import os
+
 import pytest
+
+try:  # optional solver dependency
+    import wntr
+    import wntr.network
+except ImportError:  # pragma: no cover - exercised only without WNTR
+    wntr = None
 
 from adapters.water import WaterAdapter, WaterAdapterConfig
 from adapters.water.water_adapter import WNTR_AVAILABLE, WNTR_VERSION
@@ -153,6 +159,7 @@ def test_config_hash_changes_with_config():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(wntr is None, reason="WNTR not installed")
 def test_build_with_wntr_input_when_available_works():
     """build(None) works (synthetic); build(object) works when WNTR installed."""
     adapter = WaterAdapter()
@@ -161,8 +168,12 @@ def test_build_with_wntr_input_when_available_works():
     result = adapter.build(None)
     assert result.status == "ready"
 
-    # build() with a real WNTR network -> works
-    inp = "C:/Users/aryan/AppData/Local/Programs/Python/Python312/Lib/site-packages/wntr/library/networks/Net3.inp"
+    # build() with a real WNTR network -> works. Resolve the bundled
+    # Net3 fixture relative to the installed package so the test is
+    # portable across operating systems and Python environments.
+    inp = os.path.join(
+        os.path.dirname(wntr.__file__), "library", "networks", "Net3.inp"
+    )
     wn = wntr.network.WaterNetworkModel(inp)
     result2 = adapter.build(wn)
     assert result2.status == "ready"
@@ -171,9 +182,8 @@ def test_build_with_wntr_input_when_available_works():
 
 
 def test_wntr_available_flag():
-    """WNTR_AVAILABLE reflects the environment (True here)."""
-    # WNTR is installed in this environment, so the flag must be True.
-    assert WNTR_AVAILABLE is True
+    """WNTR_AVAILABLE reflects whether WNTR can be imported."""
+    assert WNTR_AVAILABLE is (wntr is not None)
 
 
 # ---------------------------------------------------------------------------
