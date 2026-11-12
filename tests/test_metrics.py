@@ -16,8 +16,8 @@ import pytest
 
 from metrics.service_curve import ServiceCurve, ServiceCurvePoint
 from metrics.resilience import ResilienceMetrics, ResilienceResult
-from metrics.t90 import T90Result, compute_t90
-from metrics.deficit import DeficitMetrics, DeficitResult
+from metrics.t90 import compute_t90
+from metrics.deficit import DeficitMetrics
 from metrics.sensitivity import (
     SensitivityAnalysis,
     SensitivityResult,
@@ -154,6 +154,36 @@ def test_resilience_partial_loss():
     # Loss: baseline(1.0)*horizon(1000) - integral(750) = 250
     assert result.total_service_loss == pytest.approx(250.0)
     assert result.resilience_score == pytest.approx(0.75)
+
+
+def test_resilience_score_normalises_by_baseline():
+    """Score uses baseline*horizon as max loss, not horizon alone."""
+    curve = ServiceCurve(service_id="s:baseline", baseline_availability=0.8)
+    curve.add_point(0.0, 0.0)
+    curve.add_point(1000.0, 0.0)
+
+    result = ResilienceMetrics(baseline_availability=0.8).compute(
+        curve, horizon_seconds=1000.0
+    )
+
+    # Total loss relative to a 0.8 baseline is 800 service-seconds.
+    assert result.total_service_loss == pytest.approx(800.0)
+    assert result.baseline_availability == 0.8
+    assert result.resilience_score == pytest.approx(0.0)
+
+
+def test_resilience_score_half_loss_with_non_unit_baseline():
+    """Half of a non-unit baseline lost yields a score of 0.5."""
+    curve = ServiceCurve(service_id="s:baseline", baseline_availability=0.8)
+    curve.add_point(0.0, 0.4)
+    curve.add_point(1000.0, 0.4)
+
+    result = ResilienceMetrics(baseline_availability=0.8).compute(
+        curve, horizon_seconds=1000.0
+    )
+
+    assert result.total_service_loss == pytest.approx(400.0)
+    assert result.resilience_score == pytest.approx(0.5)
 
 
 def test_resilience_result_hashable():
@@ -323,7 +353,6 @@ def test_sensitivity_result_hashable():
 
 def test_sensitivity_analysis_hash():
     """SensitivityAnalysis can be model-hashed."""
-    from domain.serialization import model_hash
 
     analysis = SensitivityAnalysis(metric_name="test")
     h = analysis.sensitivity_hash()

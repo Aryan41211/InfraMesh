@@ -25,6 +25,9 @@ class ResilienceResult:
         average_availability: time-averaged availability fraction [0,1].
         min_availability: minimum availability observed [0,1].
         horizon_seconds: simulation horizon in seconds.
+        baseline_availability: availability the loss is measured against
+            [0,1]; the maximum possible loss over the horizon is
+            ``baseline_availability * horizon_seconds``.
     """
 
     service_id: str
@@ -33,6 +36,7 @@ class ResilienceResult:
     average_availability: float
     min_availability: float
     horizon_seconds: float
+    baseline_availability: float = 1.0
 
     @property
     def resilience_score(self) -> float:
@@ -40,10 +44,9 @@ class ResilienceResult:
 
         Computed as 1 - (total_service_loss / (baseline * horizon)).
         """
-        baseline_loss = 1.0  # if availability is 0 for the whole horizon
         if self.horizon_seconds <= 0:
             return 1.0
-        max_loss = self.horizon_seconds  # baseline of 1.0 over horizon
+        max_loss = self.baseline_availability * self.horizon_seconds
         if max_loss <= 0:
             return 1.0
         return max(0.0, min(1.0, 1.0 - self.total_service_loss / max_loss))
@@ -75,6 +78,7 @@ class ResilienceMetrics:
                 average_availability=curve.baseline_availability,
                 min_availability=curve.min_availability(),
                 horizon_seconds=horizon_seconds,
+                baseline_availability=self.baseline_availability,
             )
 
         points = curve.points
@@ -90,6 +94,7 @@ class ResilienceMetrics:
                 average_availability=avg,
                 min_availability=self.baseline_availability,
                 horizon_seconds=horizon_seconds,
+                baseline_availability=self.baseline_availability,
             )
 
         # Trapezoidal integration over the curve, extended to horizon.
@@ -130,4 +135,5 @@ class ResilienceMetrics:
             average_availability=max(0.0, min(1.0, avg_availability)),
             min_availability=curve.min_availability(),
             horizon_seconds=horizon_seconds,
+            baseline_availability=self.baseline_availability,
         )
