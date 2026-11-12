@@ -108,12 +108,18 @@ identically across runs. Documented via `hash_excluded_fields()`.
 ### 2.10 Synthetic fixtures (`domain/fixtures.py`)
 
 `build_synthetic_district()` builds a small deterministic district
-(power: 2 buses/1 line/1 generator/2 loads; water: 1 reservoir/1 tank/2
-junctions/2 pipes/1 pump; transport: 3 nodes/2 segments; facilities: 1
+(power: 2 buses/1 line/1 generator/1 load; water: 1 reservoir/1 tank/2
+junctions/2 pipes/1 pump; transport: 2 nodes/1 segment; facilities: 1
 hospital/1 depot) with assets, service ports, topology and 2 explicitly
 `ASSUMED` cross-sector dependencies (power→pump, pump→water pressure).
-All IDs source-derived; bundle has a stable SHA-256 content hash.
-Explicitly NOT Pune infrastructure (ADR-012; charter ethical boundary).
+All fixture assets carry `SYNTHETIC` provenance (input fixtures); all
+dependencies carry `ASSUMED` provenance. All IDs source-derived; bundle
+has a stable SHA-256 content hash. Explicitly NOT Pune infrastructure
+(ADR-012; charter ethical boundary).
+
+Road accessibility (road closure → crew travel) is not modelled as a
+dependency in this fixture; it is a future P5/P6 recovery/transport
+concern.
 
 ## 3. File structure
 
@@ -131,12 +137,14 @@ domain/
   serialization.py — canonical_dump, content_hash, hash_excluded_fields
   fixtures.py      — build_synthetic_district, SyntheticDistrict
 tests/
-  test_domain.py   — 22 tests, all passing
+  test_domain.py      — 22 tests, all passing
+  test_p1_audit.py    — 10 audit verification tests, all passing
 ```
 
 ## 4. Test results
 
-22 tests in `tests/test_domain.py`, all passing:
+22 tests in `tests/test_domain.py` plus 10 audit verification tests in
+`tests/test_p1_audit.py`, all passing (32 total):
 
 | Area | Tests |
 |---|---|
@@ -149,14 +157,22 @@ tests/
 | Provenance choices | 1 |
 | Serialization / content hash | 2 |
 | Synthetic fixture integrity | 2 |
+| Audit: solver-import independence | 1 |
+| Audit: test-count assertion | 1 |
+| Audit: fixture exact-count & provenance | 1 |
+| Audit: content-hash stability | 1 |
+| Audit: dependency hysteresis & DAG | 1 |
+| Audit: unit conversion & dimensional rejection | 1 |
 
-Command: `python -m pytest tests/test_domain.py -v` → **22 passed**.
+Command: `python -m pytest tests/ -v` → **32 passed**.
 
 Tests cover valid and invalid assets, missing IDs (via empty-label and
 unknown-endpoint rejection), invalid topology references, invalid service
 ports, incompatible units, missing dependency endpoints (implicitly via
 port/asset validation), cycles and valid DAGs, provenance validation,
 deterministic serialization, stable content hashes and fixture integrity.
+Audit tests additionally verify solver-import independence, exact fixture
+composition and provenance, and content-hash reproducibility.
 
 ## 5. Remaining limitations
 
@@ -187,11 +203,12 @@ Conditions before P2:
 
 ## 7. Conclusion
 
-P1 canonical model implementation is complete and tested (22/22 tests
-passing). The model is engineering-aware, typed, validated, reproducible
-and extensible, and provides the stable contracts that P2 domain adapters
-will build against. No physical accuracy claims are made; calibration
-requires observed data (out of scope for MVP).
+P1 canonical model implementation is complete and tested (32/32 tests
+passing, including 10 audit verification tests). The model is
+engineering-aware, typed, validated, reproducible and extensible, and
+provides the stable contracts that P2 domain adapters will build against.
+No physical accuracy claims are made; calibration requires observed data
+(out of scope for MVP).
 
 **Ready for P2 (domain adapters) pending user acceptance.**
 
@@ -210,15 +227,13 @@ pending user acceptance and resolution of the open P0 conditions.
 
 **Findings:**
 
-- **F-1 (minor, documentation):** Report §2.10 states the synthetic fixture
-  has "transport: 3 nodes/2 segments"; `domain/fixtures.py` implements 2 road
-  nodes / 1 road segment and 1 power load (not 2). The `fixtures.py` docstring
-  also lists a third dependency ("road closure → crew travel") that is not
-  implemented (only power→pump and pump→water pressure exist). Actual fixture:
-  17 assets (5 power, 7 water, 3 transport, 2 facilities), 4 ports, 2
-  dependencies (both ASSUMED), 6 topology nodes, 3 edges, stable SHA-256
-  content hash. Recommend aligning report §2.10/§3 and `fixtures.py` docstring
-  with code.
+- **F-1 (minor, documentation) — RESOLVED.** Report §2.10 and `fixtures.py`
+  docstring overstated fixture scope (transport 3 nodes/2 segments, 2 power
+  loads, road-closure dependency). Report §2.10 and `fixtures.py` docstring
+  now match code: 17 assets (5 power, 7 water, 3 transport, 2 facilities), 4
+  ports, 2 dependencies (both ASSUMED), 6 topology nodes, 3 edges, stable
+  SHA-256 content hash. All fixture assets carry SYNTHETIC provenance.
+  Exact-count assertions added to `tests/test_p1_audit.py`.
 - **F-2 (minor, housekeeping):** `pack_manifest.json` (revision 2026-11-10)
   omits this report and the audit artifacts; manifest regenerated per
   `governance/audit_corrections.md`.

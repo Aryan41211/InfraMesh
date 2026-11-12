@@ -116,25 +116,28 @@ Temporal/run-specific fields (`schema_version`, `*_at`, `wall_clock`,
 `run_id`, …) excluded from hashes; documented via `hash_excluded_fields()`.
 Verified: `schema_version` change does not alter hash.
 
-### 3.10 Synthetic fixtures (`domain/fixtures.py`) — PARTIALLY VERIFIED (Finding F-1)
+### 3.10 Synthetic fixtures (`domain/fixtures.py`) — VERIFIED (Finding F-1 resolved)
 Code is deterministic: all IDs derived from fixed namespace
 `inframesh:synthetic:district_alpha`; two builds produce identical SHA-256
-content hash. All dependencies explicitly ASSUMED.
-Actual composition from code vs report §2.10:
+content hash. All dependencies explicitly ASSUMED. All fixture assets carry
+SYNTHETIC provenance (input fixtures).
+
+Report §2.10 and `fixtures.py` docstring now match code:
 
 | Domain | Asset types (code) | Report §2.10 |
 |---|---|---|
-| Power | 2 bus, 1 line, 1 generator, **1 load** | 2 bus, 1 line, 1 generator, 2 loads |
+| Power | 2 bus, 1 line, 1 generator, 1 load | matches |
 | Water | 1 reservoir, 1 tank, 2 junction, 2 pipe, 1 pump | matches |
-| Transport | **2 road node, 1 road segment** | **3 nodes, 2 segments** |
+| Transport | 2 road node, 1 road segment | matches |
 | Facilities | 1 facility (hospital), 1 depot | matches |
-| Total | **17 assets** | report implies 20 |
+| Total | 17 assets | matches |
 | Dependencies | 2 (power→pump, pump→water pressure) | matches (2, both ASSUMED) |
 | Topology | 6 nodes, 3 edges | not itemized in report |
 
-The `fixtures.py` docstring also promises a third dependency
-("road closure → crew travel") that is not implemented. Behavior is sound;
-report/docstring overstate fixture scope. Recorded as **Finding F-1**.
+Finding F-1 resolved: report §2.10, §3 and `fixtures.py` docstring aligned
+with code; road-closure dependency claim removed; road accessibility
+documented as a future P5/P6 concern; exact-count assertions added to
+`tests/test_p1_audit.py`.
 
 ---
 
