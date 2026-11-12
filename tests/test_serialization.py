@@ -868,10 +868,13 @@ def test_properties_rejected_for_type_without_schema():
             ) in _PROPERTY_SCHEMAS, f"Missing schema for {domain}/{asset_type}"
 
 
-def test_transport_road_node_no_properties_schema():
-    """ROAD_NODE has an empty schema (no typed properties)."""
+def test_transport_road_node_schema_has_lat_lon():
+    """ROAD_NODE schema declares latitude and longitude as float properties."""
     schema = _PROPERTY_SCHEMAS[(AssetDomain.TRANSPORT, AssetType.ROAD_NODE)]
-    assert schema.types == {}
+    assert "latitude" in schema.types
+    assert "longitude" in schema.types
+    assert schema.types["latitude"] is float
+    assert schema.types["longitude"] is float
     assert schema.required == frozenset()
     assert schema.prohibited == frozenset()
 

@@ -147,8 +147,10 @@ _PROPERTY_SCHEMAS: dict[tuple[AssetDomain, AssetType], PropertySchema] = {
         types={"diameter_m": float, "level_m": float},
     )
     # --- Transport ---
-    , (AssetDomain.TRANSPORT, AssetType.ROAD_NODE): PropertySchema(),
-    (AssetDomain.TRANSPORT, AssetType.ROAD_SEGMENT): PropertySchema(
+    , (AssetDomain.TRANSPORT, AssetType.ROAD_NODE): PropertySchema(
+        types={"latitude": float, "longitude": float},
+    )
+    , (AssetDomain.TRANSPORT, AssetType.ROAD_SEGMENT): PropertySchema(
         types={"length_m": float, "width_m": float},
     )
     # --- Facilities ---
