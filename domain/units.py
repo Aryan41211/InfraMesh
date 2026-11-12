@@ -15,6 +15,7 @@ dimensionally compatible only when they share the same dimension.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -109,6 +110,11 @@ class Quantity:
             raise ValueError(
                 f"temporal_support must be one of {sorted(allowed)}, "
                 f"got {self.temporal_support!r}"
+            )
+        if math.isnan(self.value) or math.isinf(self.value):
+            raise ValueError(
+                f"Quantity value must be finite, got {self.value!r} "
+                "(NaN and infinite values are rejected)"
             )
 
     def to_base(self) -> "Quantity":

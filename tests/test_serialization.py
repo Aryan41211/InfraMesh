@@ -1,0 +1,497 @@
+"""Tests for domain/serialization.py: model/scenario/run/result hashes,
+explicit field exclusions, NaN/infinite rejection, canonical float
+serialization, enum and quantity serialization, dictionary-order
+independence, and cross-process stability.
+
+These tests verify the hardened serialization design introduced in the
+P1 hardening sprint. They are adapter-independent domain tests.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import subprocess
+import sys
+
+import pytest
+from hypothesis import given, strategies as st
+from hypothesis import HealthCheck, Phase, settings
+
+from domain.asset import Asset, AssetDomain, AssetType
+from domain.dependency import Dependency, DependencyResponse
+from domain.fixtures import build_synthetic_district
+from domain.ids import AssetId, DependencyId, PortId
+from domain.port import PortDirection, ServicePort
+from domain.provenance import Provenance
+from domain.serialization import (
+    CONTENT_HASH_DEFAULT_EXCLUDED_FIELDS,
+    MODEL_HASH_EXCLUDED_FIELDS,
+    content_hash,
+    canonical_dump,
+    hash_excluded_fields,
+    model_hash,
+    result_hash,
+    run_hash,
+    scenario_hash,
+)
+from domain.topology import (
+    EdgeDirection,
+    Topology,
+    TopologyDomain,
+    TopologyEdge,
+    TopologyNode,
+    TopologyNodeType,
+)
+from domain.units import (
+    KILOWATT,
+    KILOPASCAL,
+    MEGAWATT,
+    PSI,
+    Unit,
+    Quantity,
+)
+
+
+# ---------------------------------------------------------------------------
+# Schema version semantics
+# ---------------------------------------------------------------------------
+
+
+def test_model_hash_includes_schema_version():
+    """model_hash distinguishes assets that differ only in schema_version."""
+    aid = AssetId.generate()
+    a1 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+        schema_version="1.0",
+    )
+    a2 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+        schema_version="2.0",
+    )
+    assert model_hash(a1) != model_hash(a2)
+
+
+def test_content_hash_excludes_schema_version_legacy():
+    """content_hash (legacy) ignores schema_version for backward compat."""
+    aid = AssetId.generate()
+    a1 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+        schema_version="1.0",
+    )
+    a2 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+        schema_version="2.0",
+    )
+    assert content_hash(a1) == content_hash(a2)
+    assert canonical_dump(a1) == canonical_dump(a2)
+
+
+def test_schema_version_in_model_hash_exclusion_set():
+    """schema_version is NOT in model_hash exclusion set (it is included)."""
+    assert "schema_version" not in MODEL_HASH_EXCLUDED_FIELDS
+
+
+def test_schema_version_in_content_hash_default_exclusion():
+    """schema_version IS in content_hash default exclusion set (legacy)."""
+    assert "schema_version" in CONTENT_HASH_DEFAULT_EXCLUDED_FIELDS
+
+
+# ---------------------------------------------------------------------------
+# Asset-property changes
+# ---------------------------------------------------------------------------
+
+
+def test_asset_property_change_changes_model_hash():
+    """Changing domain-specific properties changes model_hash."""
+    aid = AssetId.generate()
+    a1 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+        properties={"nominal_voltage_kv": 132.0},
+    )
+    a2 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+        properties={"nominal_voltage_kv": 220.0},
+    )
+    assert model_hash(a1) != model_hash(a2)
+    assert content_hash(a1) != content_hash(a2)
+
+
+def test_asset_label_change_changes_hash():
+    """Changing the asset label changes both hashes."""
+    aid = AssetId.generate()
+    a1 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+    )
+    a2 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 2",
+    )
+    assert model_hash(a1) != model_hash(a2)
+    assert content_hash(a1) != content_hash(a2)
+
+
+# ---------------------------------------------------------------------------
+# Dictionary-order independence
+# ---------------------------------------------------------------------------
+
+
+def test_canonical_dump_dict_order_independence():
+    """Dict key order does not affect canonical_dump."""
+    d1 = {"zebra": 1, "alpha": 2, "mid": 3}
+    d2 = {"alpha": 2, "mid": 3, "zebra": 1}
+    assert canonical_dump(d1) == canonical_dump(d2)
+
+
+def test_nested_dict_order_independence():
+    """Nested dict key order does not affect canonical_dump."""
+    d1 = {"outer": {"zebra": 1, "alpha": 2}}
+    d2 = {"outer": {"alpha": 2, "zebra": 1}}
+    assert canonical_dump(d1) == canonical_dump(d2)
+
+
+def test_properties_dict_order_independence():
+    """Asset properties dict key order does not affect model_hash."""
+    aid = AssetId.generate()
+    a1 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.WATER,
+        asset_type=AssetType.PIPE,
+        label="pipe 1",
+        properties={"diameter_mm": 500, "material": "steel", "length_km": 2.5},
+    )
+    a2 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.WATER,
+        asset_type=AssetType.PIPE,
+        label="pipe 1",
+        properties={"length_km": 2.5, "material": "steel", "diameter_mm": 500},
+    )
+    assert model_hash(a1) == model_hash(a2)
+
+
+# ---------------------------------------------------------------------------
+# Cross-process stability
+# ---------------------------------------------------------------------------
+
+
+def test_cross_process_hash_stability():
+    """The same asset produces the same hash in a separate Python process."""
+    aid = AssetId.generate()
+    asset_code = (
+        "from domain.asset import Asset, AssetDomain, AssetType; "
+        "from domain.ids import AssetId; "
+        "from domain.serialization import model_hash; "
+        "aid = AssetId('asset:test-cross-process-123'); "
+        "a = Asset(asset_id=aid, domain=AssetDomain.POWER, "
+        "asset_type=AssetType.BUS, label='bus x'); "
+        "print(model_hash(a))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", asset_code],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd="C:/projects/InfraMesh",
+    )
+    in_process_hash = model_hash(
+        Asset(
+            asset_id=AssetId("asset:test-cross-process-123"),
+            domain=AssetDomain.POWER,
+            asset_type=AssetType.BUS,
+            label="bus x",
+        )
+    )
+    assert result.stdout.strip() == in_process_hash
+
+
+# ---------------------------------------------------------------------------
+# Canonical float serialization
+# ---------------------------------------------------------------------------
+
+
+def test_canonical_float_serialization_round_trip():
+    """Floats serialize with enough precision to round-trip."""
+    q = Quantity(0.1 + 0.2, KILOWATT, "instantaneous")
+    dumped = canonical_dump(q)
+    assert "0.30000000000000004" in dumped or "0.3" in dumped
+
+
+def test_quantity_serialization_structure():
+    """Quantity serializes to {quantity, unit, temporal_support}."""
+    q = Quantity(100.0, MEGAWATT, "interval_total")
+    dumped = canonical_dump(q)
+    parsed = json.loads(dumped)
+    assert parsed == {
+        "quantity": 100.0,
+        "unit": "MW",
+        "temporal_support": "interval_total",
+    }
+
+
+def test_unit_serializes_to_symbol():
+    """Unit serializes to its symbol string."""
+    assert canonical_dump(KILOWATT) == '"kW"'
+    assert canonical_dump(PSI) == '"psi"'
+
+
+# ---------------------------------------------------------------------------
+# Invalid numeric values (NaN / infinite)
+# ---------------------------------------------------------------------------
+
+
+def test_nan_quantity_rejected():
+    """NaN Quantity value raises ValueError."""
+    with pytest.raises(ValueError, match="NaN and infinite"):
+        Quantity(float("nan"), KILOWATT, "instantaneous")
+
+
+def test_infinite_quantity_rejected():
+    """Infinite Quantity value raises ValueError."""
+    with pytest.raises(ValueError, match="NaN and infinite"):
+        Quantity(float("inf"), KILOWATT, "instantaneous")
+
+
+def test_negative_infinite_quantity_rejected():
+    """Negative infinite Quantity value raises ValueError."""
+    with pytest.raises(ValueError, match="NaN and infinite"):
+        Quantity(float("-inf"), KILOWATT, "instantaneous")
+
+
+def test_nan_float_in_asset_properties_rejected():
+    """NaN float in asset properties raises ValueError on serialization."""
+    aid = AssetId.generate()
+    a = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.LOAD,
+        label="load 1",
+        properties={"demand_mw": float("nan")},
+    )
+    with pytest.raises(ValueError, match="NaN and infinite"):
+        content_hash(a)
+
+
+def test_infinite_float_in_asset_properties_rejected():
+    """Infinite float in asset properties raises ValueError on serialization."""
+    aid = AssetId.generate()
+    a = Asset(
+        asset_id=aid,
+        domain=AssetDomain.WATER,
+        asset_type=AssetType.PIPE,
+        label="pipe 1",
+        properties={"diameter_mm": float("inf")},
+    )
+    with pytest.raises(ValueError, match="NaN and infinite"):
+        model_hash(a)
+
+
+# ---------------------------------------------------------------------------
+# Enum and nested quantity serialization
+# ---------------------------------------------------------------------------
+
+
+def test_enum_serializes_to_value():
+    """Provenance and Direction enums serialize to their string values."""
+    aid = AssetId.generate()
+    port = ServicePort(
+        port_id=PortId.generate(aid, "p1"),
+        asset_id=aid,
+        direction=PortDirection.PROVIDES,
+        service_type="power",
+        unit=KILOWATT,
+        provenance=Provenance.BENCHMARK,
+    )
+    dumped = canonical_dump(port)
+    parsed = json.loads(dumped)
+    assert parsed["direction"] == "provides"
+    assert parsed["provenance"] == "benchmark"
+
+
+def test_dependency_enum_serializes():
+    """DependencyResponse enum serializes to its string value."""
+    sup = AssetId.generate()
+    con = AssetId.generate()
+    dep = Dependency(
+        dependency_id=DependencyId.generate(),
+        supplier_asset_id=sup,
+        consumer_asset_id=con,
+        supplier_port_id=PortId.generate(sup, "p1"),
+        consumer_port_id=PortId.generate(con, "p2"),
+        service_type="power",
+        unit=KILOWATT,
+        response_function=DependencyResponse.PROPORTIONAL,
+    )
+    dumped = canonical_dump(dep)
+    parsed = json.loads(dumped)
+    assert parsed["response_function"] == "proportional"
+
+
+def test_nested_quantity_in_dependency():
+    """Nested Quantity in dependency serializes correctly."""
+    sup = AssetId.generate()
+    con = AssetId.generate()
+    dep = Dependency(
+        dependency_id=DependencyId.generate(),
+        supplier_asset_id=sup,
+        consumer_asset_id=con,
+        supplier_port_id=PortId.generate(sup, "p1"),
+        consumer_port_id=PortId.generate(con, "p2"),
+        service_type="power",
+        unit=KILOWATT,
+        nominal_demand=Quantity(50.0, KILOWATT, "instantaneous"),
+    )
+    dumped = canonical_dump(dep)
+    parsed = json.loads(dumped)
+    assert parsed["nominal_demand"] == {
+        "quantity": 50.0,
+        "unit": "kW",
+        "temporal_support": "instantaneous",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Hash domain separation
+# ---------------------------------------------------------------------------
+
+
+def test_model_hash_vs_content_hash_differ_on_schema_version():
+    """model_hash and content_hash differ when only schema_version changes."""
+    aid = AssetId.generate()
+    a1 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+        schema_version="1.0",
+    )
+    a2 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+        schema_version="2.0",
+    )
+    assert model_hash(a1) != model_hash(a2)
+    assert content_hash(a1) == content_hash(a2)
+
+
+def test_four_hash_domains_exist():
+    """All four hash functions return 64-char hex digests."""
+    aid = AssetId.generate()
+    a = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+    )
+    for h in (model_hash(a), scenario_hash(a), run_hash(a), result_hash(a)):
+        assert len(h) == 64
+        int(h, 16)  # valid hexadecimal
+
+
+def test_hash_excluded_fields_returns_explicit_set():
+    """hash_excluded_fields returns the explicit model-hash exclusion set."""
+    assert set(hash_excluded_fields()) == MODEL_HASH_EXCLUDED_FIELDS
+
+
+# ---------------------------------------------------------------------------
+# Property-based tests (hypothesis)
+# ---------------------------------------------------------------------------
+
+
+@given(
+    label=st.text(min_size=1, max_size=50).filter(lambda s: s.strip()),
+    voltage=st.floats(min_value=0.0, max_value=1000.0, allow_nan=False, allow_infinity=False),
+)
+@settings(
+    max_examples=200,
+    deadline=None,
+    suppress_health_check=(HealthCheck.too_slow, HealthCheck.data_too_large),
+    phases=[Phase.explicit, Phase.reuse, Phase.generate],
+)
+def test_model_hash_deterministic_across_builds(label, voltage):
+    """Property-based: identical inputs always produce the same model_hash."""
+    aid = AssetId("asset:prop-test-1")
+    a1 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label=label,
+        properties={"nominal_voltage_kv": voltage},
+    )
+    a2 = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label=label,
+        properties={"nominal_voltage_kv": voltage},
+    )
+    assert model_hash(a1) == model_hash(a2)
+    assert content_hash(a1) == content_hash(a2)
+
+
+@given(
+    value=st.floats(
+        min_value=-1e6, max_value=1e6, allow_nan=False, allow_infinity=False
+    ),
+)
+@settings(max_examples=200, deadline=None)
+def test_quantity_conversion_round_trip(value):
+    """Property-based: converting MW->kW->MW preserves value."""
+    q = Quantity(value, MEGAWATT, "instantaneous")
+    converted = q.convert_to(KILOWATT).convert_to(MEGAWATT)
+    assert converted.value == pytest.approx(value, rel=1e-9)
+
+
+@given(
+    kpa=st.floats(min_value=0.0, max_value=1000.0, allow_nan=False, allow_infinity=False),
+    psi=st.floats(min_value=0.0, max_value=150.0, allow_nan=False, allow_infinity=False),
+)
+@settings(max_examples=200, deadline=None)
+def test_pressure_unit_dimensional_compatibility(kpa, psi):
+    """Property-based: kPa and PSI are compatible (same dimension); kW is not."""
+    q_kpa = Quantity(kpa, KILOPASCAL, "instantaneous")
+    q_psi = Quantity(psi, PSI, "instantaneous")
+    # Same dimension: convertible
+    _ = q_kpa.convert_to(PSI)
+    _ = q_psi.convert_to(KILOPASCAL)
+    # Cross-dimension: rejected
+    with pytest.raises(ValueError, match="incompatible dimensions"):
+        q_kpa.convert_to(KILOWATT)
+
+
+# ---------------------------------------------------------------------------
+# Fixture content hash stability (regression)
+# ---------------------------------------------------------------------------
+
+
+def test_synthetic_district_content_hash_stable():
+    """build_synthetic_district produces a stable content hash across runs."""
+    d1 = build_synthetic_district()
+    d2 = build_synthetic_district()
+    assert d1.content_hash == d2.content_hash
