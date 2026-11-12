@@ -41,7 +41,10 @@ def test_root():
 
 
 def test_list_assets_empty():
-    """List assets returns empty list initially."""
+    """List assets returns empty list when the in-memory store is empty."""
+    from api.routes.assets import _assets
+
+    _assets.clear()
     response = client.get("/api/v1/assets/")
     assert response.status_code == 200
     assert response.json() == []
