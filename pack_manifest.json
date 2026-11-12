@@ -2,14 +2,14 @@
   "pack_name": "InfraMesh Audited Project Context Pack",
   "revision_date": "2026-11-12",
   "manifest_version": 1,
-  "file_count": 72,
-  "markdown_file_count": 72,
+  "file_count": 71,
+  "markdown_file_count": 71,
   "checksum_algorithm": "SHA-256",
   "checksums_cover": "All git-tracked Markdown files over LF-normalized content; this manifest is excluded from its own checksum list.",
   "verification": {
     "utf8_decode": "passed",
     "invalid_control_characters": "none",
-    "relative_markdown_links": "passed (18 checked)",
+    "relative_markdown_links": "passed (9 checked)",
     "regenerate_with": "python ops/regenerate_pack_manifest.py"
   },
   "files": [
@@ -39,9 +39,9 @@
     },
     {
       "path": "README.md",
-      "bytes": 4561,
-      "sha256": "3bbb9b2bf548831114734f26e493edadc9680c7dfdc6439e8325cf8451af52e3",
-      "words": 561
+      "bytes": 4752,
+      "sha256": "3801a25c3a342a34fa92f0384060f551d852f1630d90d194fdbb7211f8ac557e",
+      "words": 591
     },
     {
       "path": "adapters/power/README.md",
@@ -219,9 +219,9 @@
     },
     {
       "path": "governance/execution_status.md",
-      "bytes": 7389,
-      "sha256": "9a3afd6cb01e30a433577743fa39f9a348b81470a4dbd7905d5442922c7c709d",
-      "words": 1073
+      "bytes": 7574,
+      "sha256": "dec4d0d6079c155db122b3701beb6c874c6f39ea843a5f1c8ab57a72d460dae3",
+      "words": 1095
     },
     {
       "path": "governance/glossary.md",
@@ -336,12 +336,6 @@
       "bytes": 3357,
       "sha256": "33ef980b5e83fdb30fa2177911273fa81e23118acdfd4c5251389d157d92de6d",
       "words": 423
-    },
-    {
-      "path": "readme.md",
-      "bytes": 4561,
-      "sha256": "3bbb9b2bf548831114734f26e493edadc9680c7dfdc6439e8325cf8451af52e3",
-      "words": 561
     },
     {
       "path": "references/reference_bibliography.md",
