@@ -58,14 +58,19 @@ def build_synthetic_district() -> SyntheticDistrict:
     """Build a deterministic synthetic district.
 
     Contains:
-      * Power: 2 buses, 1 line, 1 generator, 2 loads
+      * Power: 2 buses, 1 line, 1 generator, 1 load
       * Water: 1 reservoir, 1 tank, 2 junctions, 2 pipes, 1 pump
-      * Transport: 3 road nodes, 2 road segments
+      * Transport: 2 road nodes, 1 road segment
       * Facilities: 1 hospital, 1 depot
       * Cross-sector dependencies: power->pump (ASSUMED), pump->water
-        pressure (ASSUMED), road closure -> crew travel (ASSUMED)
+        pressure (ASSUMED)
 
-    All assets are synthetic; none represent Pune or any real city.
+    Road accessibility (road closure -> crew travel) is not modelled as a
+    dependency in this fixture; it is a future recovery/transport concern
+    for P5/P6.
+
+    All assets are synthetic input fixtures (provenance: synthetic); none
+    represent Pune or any real city (ADR-012; charter ethical boundary).
     """
     assets: list[Asset] = []
     ports: list[ServicePort] = []
@@ -76,35 +81,35 @@ def build_synthetic_district() -> SyntheticDistrict:
         domain=AssetDomain.POWER,
         asset_type=AssetType.BUS,
         label="Bus A",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     bus_b = Asset(
         asset_id=_aid("power:bus_b"),
         domain=AssetDomain.POWER,
         asset_type=AssetType.BUS,
         label="Bus B",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     line_ab = Asset(
         asset_id=_aid("power:line_ab"),
         domain=AssetDomain.POWER,
         asset_type=AssetType.LINE,
         label="Line A-B",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     gen_a = Asset(
         asset_id=_aid("power:gen_a"),
         domain=AssetDomain.POWER,
         asset_type=AssetType.GENERATOR,
         label="Generator A",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     load_b = Asset(
         asset_id=_aid("power:load_b"),
         domain=AssetDomain.POWER,
         asset_type=AssetType.LOAD,
         label="Load B",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     assets.extend([bus_a, bus_b, line_ab, gen_a, load_b])
 
@@ -118,7 +123,7 @@ def build_synthetic_district() -> SyntheticDistrict:
                 unit=KILOWATT,
                 nominal=Quantity(1000.0, KILOWATT, "instantaneous"),
                 availability=1.0,
-                provenance=Provenance.SIMULATED,
+                provenance=Provenance.SYNTHETIC,
             ),
             ServicePort(
                 port_id=_pid(load_b.asset_id, "power_consumed"),
@@ -128,7 +133,7 @@ def build_synthetic_district() -> SyntheticDistrict:
                 unit=KILOWATT,
                 nominal=Quantity(400.0, KILOWATT, "instantaneous"),
                 availability=1.0,
-                provenance=Provenance.SIMULATED,
+                provenance=Provenance.SYNTHETIC,
             ),
         ]
     )
@@ -139,49 +144,49 @@ def build_synthetic_district() -> SyntheticDistrict:
         domain=AssetDomain.WATER,
         asset_type=AssetType.RESERVOIR,
         label="Reservoir 1",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     tank = Asset(
         asset_id=_aid("water:tank_1"),
         domain=AssetDomain.WATER,
         asset_type=AssetType.TANK,
         label="Tank 1",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     junction_a = Asset(
         asset_id=_aid("water:junction_a"),
         domain=AssetDomain.WATER,
         asset_type=AssetType.JUNCTION,
         label="Junction A",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     junction_b = Asset(
         asset_id=_aid("water:junction_b"),
         domain=AssetDomain.WATER,
         asset_type=AssetType.JUNCTION,
         label="Junction B",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     pipe_ra = Asset(
         asset_id=_aid("water:pipe_res_a"),
         domain=AssetDomain.WATER,
         asset_type=AssetType.PIPE,
         label="Pipe Reservoir-A",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     pipe_ab = Asset(
         asset_id=_aid("water:pipe_a_b"),
         domain=AssetDomain.WATER,
         asset_type=AssetType.PIPE,
         label="Pipe A-B",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     pump_ab = Asset(
         asset_id=_aid("water:pump_ab"),
         domain=AssetDomain.WATER,
         asset_type=AssetType.PUMP,
         label="Pump A-B",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     assets.extend(
         [reservoir, tank, junction_a, junction_b, pipe_ra, pipe_ab, pump_ab]
@@ -197,7 +202,7 @@ def build_synthetic_district() -> SyntheticDistrict:
                 unit=KILOPASCAL,
                 nominal=Quantity(50.0, KILOPASCAL, "instantaneous"),
                 availability=1.0,
-                provenance=Provenance.SIMULATED,
+                provenance=Provenance.SYNTHETIC,
             ),
             ServicePort(
                 port_id=_pid(junction_b.asset_id, "pressure_consumed"),
@@ -207,7 +212,7 @@ def build_synthetic_district() -> SyntheticDistrict:
                 unit=KILOPASCAL,
                 nominal=Quantity(40.0, KILOPASCAL, "instantaneous"),
                 availability=1.0,
-                provenance=Provenance.SIMULATED,
+                provenance=Provenance.SYNTHETIC,
             ),
         ]
     )
@@ -218,21 +223,21 @@ def build_synthetic_district() -> SyntheticDistrict:
         domain=AssetDomain.TRANSPORT,
         asset_type=AssetType.ROAD_NODE,
         label="Road Node 1",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     node_2 = Asset(
         asset_id=_aid("transport:node_2"),
         domain=AssetDomain.TRANSPORT,
         asset_type=AssetType.ROAD_NODE,
         label="Road Node 2",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     segment_12 = Asset(
         asset_id=_aid("transport:segment_12"),
         domain=AssetDomain.TRANSPORT,
         asset_type=AssetType.ROAD_SEGMENT,
         label="Segment 1-2",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     assets.extend([node_1, node_2, segment_12])
 
@@ -242,14 +247,14 @@ def build_synthetic_district() -> SyntheticDistrict:
         domain=AssetDomain.FACILITY,
         asset_type=AssetType.FACILITY,
         label="Hospital 1",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     depot = Asset(
         asset_id=_aid("facility:depot_1"),
         domain=AssetDomain.FACILITY,
         asset_type=AssetType.DEPOT,
         label="Depot 1",
-        provenance=Provenance.SIMULATED,
+        provenance=Provenance.SYNTHETIC,
     )
     assets.extend([hospital, depot])
 

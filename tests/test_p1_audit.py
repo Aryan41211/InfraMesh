@@ -130,8 +130,18 @@ def test_synthetic_district_composition():
     assert len(d.assets) == 17  # 5 power + 7 water + 3 transport + 2 facilities
     assert len(d.ports) == 4
     assert len(d.dependencies) == 2
+
+    # All fixture assets are synthetic input fixtures (not model outputs).
+    assert all(a.provenance == Provenance.SYNTHETIC for a in d.assets)
+    # All fixture dependencies are explicitly assumed.
     assert all(dep.is_assumed for dep in d.dependencies)
     assert all(dep.provenance == Provenance.ASSUMED for dep in d.dependencies)
+
+    # No road-closure dependency is modelled (future P5/P6 concern).
+    service_types = {dep.service_type for dep in d.dependencies}
+    assert "road_accessibility" not in service_types
+    assert "road_closure" not in service_types
+
     assert d.topology.node_count() == 6  # 2 power buses + 2 water junctions + 2 road nodes
     assert d.topology.edge_count() == 3  # 1 power feeder + 1 water pipe + 1 road segment
 
