@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-11-12  
 **Current branch:** main  
-**HEAD:** 81f2a44  
-**Total commits:** 53  
+**HEAD:** 6c6e816  
+**Total commits:** 54  
 **Working tree:** clean  
 **origin/main:** synchronized
 
@@ -20,12 +20,12 @@
 | P6 — Metrics, sensitivity and optimization | COMPLETE | Service curves, resilience integrals, T90 with dwell, deficits, sensitivity and uncertainty | 19 |
 | P7 — UI and mapping | COMPLETE | FastAPI backend API + React/TypeScript/Vite frontend with MapLibre | 18 (API) |
 | P8 — Research validation | COMPLETE (docs only) | Related-work matrix, statistical analysis, negative results, external review plan | — |
-| P9 — Hardening and safe release | IN_PROGRESS | Security tests, dependency/license scan, SBOM, backup/restore, quotas, resource limits | — |
-| P10 — Release and maintenance | NOT_STARTED | Versioned release, reproducibility steps | — |
+| P9 — Hardening and safe release | COMPLETE | Security tests, dependency/license scan, SBOM, backup/restore, quotas, resource limits, artifact review, reproducible installation | 9 (security) |
+| P10 — Release and maintenance | IN_PROGRESS | Versioned release, reproducibility steps, issue process | — |
 
 ## Test Suite
 
-- **Total tests:** 245 (all passing)
+- **Total tests:** 254 (all passing)
 
 ## Open P0 Conditions (blocking P2 benchmark validation)
 
@@ -47,6 +47,5 @@
 
 ## Next Task
 
-Implement P9 — Hardening and safe release: security tests, dependency/license
-scan, SBOM, backup/restore, quotas/resource limits, artifact review,
-reproducible installation.
+Complete P10 — Release and maintenance: versioned release, reproducibility
+steps, issue process, provenance and update policy.
