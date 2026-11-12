@@ -1,11 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Play, RefreshCw, List, Monitor } from 'lucide-react';
-import {
-  runSimulation,
-  getSimulation,
-  listSimulations,
-  type SimulationRun,
-} from '../services/api';
+import { Play, RefreshCw } from 'lucide-react';
+import { runSimulation, getSimulation, listSimulations } from '../services/api';
+import type { SimulationRun } from '../types';
 
 export function SimulationView() {
   const [simulations, setSimulations] = useState<SimulationRun[]>([]);
