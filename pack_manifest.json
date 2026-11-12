@@ -2,8 +2,8 @@
   "pack_name": "InfraMesh Audited Project Context Pack",
   "revision_date": "2026-11-12",
   "manifest_version": 1,
-  "file_count": 41,
-  "markdown_file_count": 41,
+  "file_count": 281,
+  "markdown_file_count": 281,
   "checksum_algorithm": "SHA-256",
   "checksums_cover": "All Markdown files; this manifest is excluded from its own checksum list.",
   "verification": {
@@ -13,6 +13,24 @@
     "targeted_regression_checks": "passed"
   },
   "files": [
+    {
+      "path": "adapters/power/README.md",
+      "bytes": 2422,
+      "sha256": "04ef838bee7040ebaebd9d8cc9dc174c35bfa804a1ab0455d43783ee83de7f2e",
+      "words": 299
+    },
+    {
+      "path": "adapters/transport/README.md",
+      "bytes": 2340,
+      "sha256": "7c57e14c424dbc04fd6e0812c8ee0b215bde2dfde52803c56a7c08939084f42f",
+      "words": 298
+    },
+    {
+      "path": "adapters/water/README.md",
+      "bytes": 2135,
+      "sha256": "8832fc0b1eee32a626d72074a0314bcd887f70fff0ab0d49ff724fcafad3fe66",
+      "words": 279
+    },
     {
       "path": "agents.md",
       "bytes": 5613,
@@ -44,12 +62,6 @@
       "words": 429
     },
     {
-      "path": "governance/audit_corrections.md",
-      "bytes": 5022,
-      "sha256": "fb90052c06b26d7838827682b5049fa69d1e45e7e57b8748fc4633db6c05aad5",
-      "words": 646
-    },
-    {
       "path": "data/data_sources_and_links.md",
       "bytes": 5173,
       "sha256": "fb26beaaa4d23002c759cd84410167b187a395d5ee4c88fc2f70485ca367da0d",
@@ -62,10 +74,1378 @@
       "words": 336
     },
     {
+      "path": "data/fixtures/README.md",
+      "bytes": 575,
+      "sha256": "88fe87676c10928d75091c1f1347d8b922a9832fa3dc6950ecd0c72ae8a88cf1",
+      "words": 96
+    },
+    {
       "path": "data/licensing_and_attribution.md",
       "bytes": 2526,
       "sha256": "c6595c133e3a077562d9edd65e0ac8b77c555893e2383799f17e2929a75d395d",
       "words": 323
+    },
+    {
+      "path": "evidence/P0/cosimulation_spike.md",
+      "bytes": 4383,
+      "sha256": "47f456b5e7e88467007671e4e6a05cc160c3c986eec03b341e95813b3961692d",
+      "words": 591
+    },
+    {
+      "path": "evidence/P0/database_decision.md",
+      "bytes": 2674,
+      "sha256": "b4e7bd8e049291c0599f0f4647f057b8bc0e2d4760602d856807bd090ae9de31",
+      "words": 362
+    },
+    {
+      "path": "evidence/P0/dataset_governance/decisions.md",
+      "bytes": 7188,
+      "sha256": "8e9dfd7e5b2ffbf2fa74f1a0143ad666270307d43096a73daa8c7d4dcc39b136",
+      "words": 1078
+    },
+    {
+      "path": "evidence/P0/mvp_domain_spec.md",
+      "bytes": 5404,
+      "sha256": "3a61a0fce1d4629e3e5b452f27ce3a5486836395bc93910c8617a14f516426c2",
+      "words": 847
+    },
+    {
+      "path": "evidence/P0/P0_FEASIBILITY_REPORT.md",
+      "bytes": 26760,
+      "sha256": "e9919214044d1b7bf98a33e8b0ecd975c7d7f63e5686845dbd4f58a29a084aa2",
+      "words": 3541
+    },
+    {
+      "path": "evidence/P0/p0_gate_report.md",
+      "bytes": 6860,
+      "sha256": "0ee3148444c3bafdb03b929aae4c1c68b95ece0781464cc7f4d651f69ccc9ce7",
+      "words": 993
+    },
+    {
+      "path": "evidence/P0/reproducibility_lock.md",
+      "bytes": 3140,
+      "sha256": "e22835c3e9cffe186f57f22cfb73f3a874da7378aae691fe9e4366744641c171",
+      "words": 339
+    },
+    {
+      "path": "evidence/P0/security_review.md",
+      "bytes": 4399,
+      "sha256": "e5b77f309dfdceb8fd015e5f20e785b3ac7436ded68d114d0ed1c88311e6c7a5",
+      "words": 631
+    },
+    {
+      "path": "evidence/P0/software_compatibility.md",
+      "bytes": 2505,
+      "sha256": "c418f80e0f07f96d82cf5baf9e875227ebfae31dd2e4d9bc3719d6553afe19a5",
+      "words": 386
+    },
+    {
+      "path": "frontend/node_modules/@babel/code-frame/README.md",
+      "bytes": 334,
+      "sha256": "c8695ddb503d13b5a671b01f855c8badef445b250105c2d84e7fff502db59c27",
+      "words": 41
+    },
+    {
+      "path": "frontend/node_modules/@babel/compat-data/README.md",
+      "bytes": 307,
+      "sha256": "21e051ee3c6f9b83ce6a902b7c39de789f935e684f1cc7412c43d2ce2d3d2492",
+      "words": 35
+    },
+    {
+      "path": "frontend/node_modules/@babel/core/README.md",
+      "bytes": 401,
+      "sha256": "b14762ad1c9a0e6fa0e41b2351b1d100985689426100408bc97bf2b9e31f5f60",
+      "words": 39
+    },
+    {
+      "path": "frontend/node_modules/@babel/generator/README.md",
+      "bytes": 434,
+      "sha256": "f74b61cf836f8eeb1e63e23fc550257d77d2b6a19da179ab5a2884aaf90d33d6",
+      "words": 41
+    },
+    {
+      "path": "frontend/node_modules/@babel/helper-compilation-targets/README.md",
+      "bytes": 376,
+      "sha256": "60de438a23fe704192f61f4ac5a98327b9b74add3b8e12ca73f574049b5bced8",
+      "words": 34
+    },
+    {
+      "path": "frontend/node_modules/@babel/helper-globals/README.md",
+      "bytes": 330,
+      "sha256": "33cbd6b571ed8dd06df7eafcd3c011d1b49e4a463a440f39759e5b07f4c26a13",
+      "words": 37
+    },
+    {
+      "path": "frontend/node_modules/@babel/helper-module-imports/README.md",
+      "bytes": 355,
+      "sha256": "56bf94a009223cd8ece2d82bfc3d61b9818bdf00a38c3f69356f407cd5b1f9b4",
+      "words": 35
+    },
+    {
+      "path": "frontend/node_modules/@babel/helper-module-transforms/README.md",
+      "bytes": 387,
+      "sha256": "f065c40191c7e740a71ed93e4ad921ed0bbef43698c34634e989c388b9448516",
+      "words": 36
+    },
+    {
+      "path": "frontend/node_modules/@babel/helper-plugin-utils/README.md",
+      "bytes": 332,
+      "sha256": "0d3555be863eb05b17ca88e01e26f630c25818d2a25e8c3d3453aefca933f15b",
+      "words": 34
+    },
+    {
+      "path": "frontend/node_modules/@babel/helper-string-parser/README.md",
+      "bytes": 335,
+      "sha256": "3de867b681c9c54aae76d6211dd50b2d271d6475ef394954e935f050bb0b2636",
+      "words": 34
+    },
+    {
+      "path": "frontend/node_modules/@babel/helper-validator-identifier/README.md",
+      "bytes": 369,
+      "sha256": "42b17e7ea124f5656c2f1bb33dd7c80043a72d3dc061d7ee28bb411ac66f32cb",
+      "words": 31
+    },
+    {
+      "path": "frontend/node_modules/@babel/helper-validator-option/README.md",
+      "bytes": 346,
+      "sha256": "e6de0639f2b9ca634e7a3febf2611085c4b6ca1439f9ebed1cad4f1489bdf7c2",
+      "words": 31
+    },
+    {
+      "path": "frontend/node_modules/@babel/helpers/README.md",
+      "bytes": 302,
+      "sha256": "421bdc7437f389fba991236e703aa6a2e657983a96673ad314494907c148d1a3",
+      "words": 37
+    },
+    {
+      "path": "frontend/node_modules/@babel/parser/CHANGELOG.md",
+      "bytes": 38238,
+      "sha256": "e7c7856ef0f982e21ae0b650e257ad2907db4ad3d0b3966cbd138289962d492d",
+      "words": 4705
+    },
+    {
+      "path": "frontend/node_modules/@babel/parser/README.md",
+      "bytes": 412,
+      "sha256": "73c03df678cff2141c7f1949cf171a6b44257f4159ff0783dd61ecee9b1f6e54",
+      "words": 39
+    },
+    {
+      "path": "frontend/node_modules/@babel/plugin-transform-react-jsx-self/README.md",
+      "bytes": 403,
+      "sha256": "e4116d60c77b4aa0777440fab4203a97df3877d5be46e15dcdb5116a0c55ba50",
+      "words": 37
+    },
+    {
+      "path": "frontend/node_modules/@babel/plugin-transform-react-jsx-source/README.md",
+      "bytes": 415,
+      "sha256": "e03bc6fcce92015299d028a9623fb6a3be1a8604d80fc5d336428533cf81c2dd",
+      "words": 37
+    },
+    {
+      "path": "frontend/node_modules/@babel/template/README.md",
+      "bytes": 444,
+      "sha256": "3bceebe9b5031a841340e9067cde5e7045c67b6c9ffcfff928eade35e0d33973",
+      "words": 43
+    },
+    {
+      "path": "frontend/node_modules/@babel/traverse/README.md",
+      "bytes": 525,
+      "sha256": "25866c1896d2ac9aecee658c4283becce964b3f07ca82a81f2546c4b6c301cb2",
+      "words": 54
+    },
+    {
+      "path": "frontend/node_modules/@babel/types/README.md",
+      "bytes": 446,
+      "sha256": "6bcc4f75267bf106320136bf9c8d60b2bf53a9f230a8c3ce8962c4717b2f0d77",
+      "words": 46
+    },
+    {
+      "path": "frontend/node_modules/@esbuild/win32-x64/README.md",
+      "bytes": 143,
+      "sha256": "29cf512fa580b72392176bf694933ae0decaf18116fdeee917511b445411ce16",
+      "words": 19
+    },
+    {
+      "path": "frontend/node_modules/@jridgewell/gen-mapping/README.md",
+      "bytes": 7506,
+      "sha256": "9cbfc0d691ff46b615214d836ec6be24393d324f14baba23b12f27dc399f436b",
+      "words": 903
+    },
+    {
+      "path": "frontend/node_modules/@jridgewell/remapping/README.md",
+      "bytes": 7304,
+      "sha256": "48d450ec7cf8c712f2706cb99e96cd5171e02e20a0f90f4403f77bc71747977a",
+      "words": 1018
+    },
+    {
+      "path": "frontend/node_modules/@jridgewell/resolve-uri/README.md",
+      "bytes": 2826,
+      "sha256": "17439eff29e4d28023e6b50554c81e3f565d304eeb7bb19f56041ded2a0f0d21",
+      "words": 272
+    },
+    {
+      "path": "frontend/node_modules/@jridgewell/sourcemap-codec/README.md",
+      "bytes": 10051,
+      "sha256": "50e5282b46bafe5e2c87a0f224a86876067694f0434c5b27c0ea2d5bbceba5d7",
+      "words": 1179
+    },
+    {
+      "path": "frontend/node_modules/@jridgewell/trace-mapping/README.md",
+      "bytes": 14417,
+      "sha256": "bc4a19f3e6ac9a3faeefa0687570a6d32ea925365a0705523c064b721c47c799",
+      "words": 1742
+    },
+    {
+      "path": "frontend/node_modules/@mapbox/geojson-rewind/README.md",
+      "bytes": 1069,
+      "sha256": "038115f0b19ea9e13c96010a05c9a2d9638f037528775f5fe1e46775d3dcafdc",
+      "words": 107
+    },
+    {
+      "path": "frontend/node_modules/@mapbox/jsonlint-lines-primitives/README.md",
+      "bytes": 1449,
+      "sha256": "335c9b03f8baa91f091695eddc600a272f375b3dfcbead5d0bf443c29f4006bc",
+      "words": 217
+    },
+    {
+      "path": "frontend/node_modules/@mapbox/point-geometry/HISTORY.md",
+      "bytes": 176,
+      "sha256": "e48e181e23cf61b770af35cad6b44d31fd8540f1baa43a643c3e39c9ae357650",
+      "words": 10
+    },
+    {
+      "path": "frontend/node_modules/@mapbox/point-geometry/README.md",
+      "bytes": 7017,
+      "sha256": "8556b2e87981c12f103dd83160ce01578c32f5a343efab973d1e844f844ef2a8",
+      "words": 1056
+    },
+    {
+      "path": "frontend/node_modules/@mapbox/tiny-sdf/README.md",
+      "bytes": 2651,
+      "sha256": "ef57d1f18f29146bf48e13b0dd08454fcefe94f81c1a93755ec80af0c12c91e1",
+      "words": 324
+    },
+    {
+      "path": "frontend/node_modules/@mapbox/unitbezier/README.md",
+      "bytes": 505,
+      "sha256": "ef0f54b0628aa6cf9f282731ae9b235cc350a1488d63e4ab98af9b73d3ee7d27",
+      "words": 50
+    },
+    {
+      "path": "frontend/node_modules/@mapbox/vector-tile/CHANGELOG.md",
+      "bytes": 947,
+      "sha256": "c7211dbcd94e04eff1f20e90390bc917a6da271132718a9be1d3aa16a8213fe4",
+      "words": 113
+    },
+    {
+      "path": "frontend/node_modules/@mapbox/vector-tile/README.md",
+      "bytes": 3035,
+      "sha256": "e89780a66042d90580b453f1de1eae1bdfad2e72f7eb45be7ce5b2d1e3e7f542",
+      "words": 373
+    },
+    {
+      "path": "frontend/node_modules/@mapbox/whoots-js/CHANGELOG.md",
+      "bytes": 677,
+      "sha256": "6455cc0000b4540fc5c2ce0c9290afd76e64207da53208aad90751cead6e5adc",
+      "words": 103
+    },
+    {
+      "path": "frontend/node_modules/@mapbox/whoots-js/LICENSE.md",
+      "bytes": 738,
+      "sha256": "27043d1a6a0e1985fde12660decbbd3b23c67de900b00609c90d4f0aa492f425",
+      "words": 117
+    },
+    {
+      "path": "frontend/node_modules/@mapbox/whoots-js/README.md",
+      "bytes": 1703,
+      "sha256": "c853356d5d476579c426a86ed7fb1d5d58a8b6cec5022f0d0c9e05c97792c565",
+      "words": 135
+    },
+    {
+      "path": "frontend/node_modules/@maplibre/maplibre-gl-style-spec/.github/ISSUE_TEMPLATE/bug_report.md",
+      "bytes": 835,
+      "sha256": "ed923e640a6676ad0379f07ba6750f59cc0cd7841381a0a8079946fceb1eb645",
+      "words": 131
+    },
+    {
+      "path": "frontend/node_modules/@maplibre/maplibre-gl-style-spec/.github/ISSUE_TEMPLATE/design_proposal.md",
+      "bytes": 822,
+      "sha256": "226e0fe116a2231c2c3001d67ee64363f82ae9d249d14e2c827ca3c3d296a5b2",
+      "words": 128
+    },
+    {
+      "path": "frontend/node_modules/@maplibre/maplibre-gl-style-spec/.github/PULL_REQUEST_TEMPLATE.md",
+      "bytes": 606,
+      "sha256": "3f9067eb843385d57f40db0a23779e2f75925709670c5185ef339fe10e99e157",
+      "words": 114
+    },
+    {
+      "path": "frontend/node_modules/@maplibre/maplibre-gl-style-spec/CHANGELOG.md",
+      "bytes": 28420,
+      "sha256": "570f912c6747ffaaa2736104dca9293007853bfa684eb3085fedff53933c215b",
+      "words": 3060
+    },
+    {
+      "path": "frontend/node_modules/@maplibre/maplibre-gl-style-spec/CODE-OF-CONDUCT.md",
+      "bytes": 181,
+      "sha256": "ac256241df5c57e39fae81e2535ff52fea1a2f1b6b89a7fd292a19c3f40a16ef",
+      "words": 6
+    },
+    {
+      "path": "frontend/node_modules/@maplibre/maplibre-gl-style-spec/COMMUNITY.md",
+      "bytes": 59,
+      "sha256": "b6504cb71625347fd3b0266de876ac5990a5dd6db08e6c27cc230f1a2ad079d5",
+      "words": 5
+    },
+    {
+      "path": "frontend/node_modules/@maplibre/maplibre-gl-style-spec/README.md",
+      "bytes": 2305,
+      "sha256": "78af1d8e18aecb86f8e7c23607748b2cb17c9b2c71b5c1e5013284f802eed10a",
+      "words": 274
+    },
+    {
+      "path": "frontend/node_modules/@maplibre/maplibre-gl-style-spec/src/feature_filter/README.md",
+      "bytes": 1456,
+      "sha256": "4bdb53aa11d83a2d8db2f6bd19c0e55f62a5458fe3b06777ad37dfebf61e8159",
+      "words": 207
+    },
+    {
+      "path": "frontend/node_modules/@remix-run/router/CHANGELOG.md",
+      "bytes": 54220,
+      "sha256": "926c5467d827afee86bcda2fdd53eaf68a373bad5207a65c1c77d2fa9bd70901",
+      "words": 5971
+    },
+    {
+      "path": "frontend/node_modules/@remix-run/router/LICENSE.md",
+      "bytes": 1161,
+      "sha256": "77c9ee6a9c5d5782fb0c50b50d101189116314c14f7df0a1b0d385fc96a7ba49",
+      "words": 181
+    },
+    {
+      "path": "frontend/node_modules/@remix-run/router/README.md",
+      "bytes": 5869,
+      "sha256": "1c51b2e513a99de123a54e9588df77f5571ce423eda2ac3ebee78a0ec6d845f2",
+      "words": 744
+    },
+    {
+      "path": "frontend/node_modules/@rollup/rollup-win32-x64-gnu/README.md",
+      "bytes": 92,
+      "sha256": "bba1939db0bf57b3866e2be5e626a492eebbbd3a33f1dc22e1488ed407cf918f",
+      "words": 9
+    },
+    {
+      "path": "frontend/node_modules/@rollup/rollup-win32-x64-msvc/README.md",
+      "bytes": 94,
+      "sha256": "9606170b2fb075c71267ac5463d2d93f9198a6d29fda49f5f342f99e676bc06b",
+      "words": 9
+    },
+    {
+      "path": "frontend/node_modules/@types/babel__core/README.md",
+      "bytes": 1030,
+      "sha256": "4cc1cc2bf4c509456b1055fd8aa541b08693dd16366d6ed8f80f42ae7db3727e",
+      "words": 61
+    },
+    {
+      "path": "frontend/node_modules/@types/babel__generator/README.md",
+      "bytes": 693,
+      "sha256": "c65afa17dc4939836cb4c36074397f35d8c228674693342a81e16210ea79dfc3",
+      "words": 54
+    },
+    {
+      "path": "frontend/node_modules/@types/babel__template/README.md",
+      "bytes": 768,
+      "sha256": "b378a5e3a82d1a01f7a0ea18045013317154265926e2675d4d568dc1da199430",
+      "words": 56
+    },
+    {
+      "path": "frontend/node_modules/@types/babel__traverse/README.md",
+      "bytes": 878,
+      "sha256": "d3a5bae31acd08d147acdc93b0607d0f5f2825e039ddc84e753235f3a00f0098",
+      "words": 63
+    },
+    {
+      "path": "frontend/node_modules/@types/estree/README.md",
+      "bytes": 443,
+      "sha256": "52f71ded6143670a9d18f316b915b60bcf6c07002f1043f3ab418747735d9c1b",
+      "words": 47
+    },
+    {
+      "path": "frontend/node_modules/@types/geojson/README.md",
+      "bytes": 622,
+      "sha256": "81e84565cad6556cf806b5ae994766390257dde767822fcfc2fadb19cec7cae4",
+      "words": 57
+    },
+    {
+      "path": "frontend/node_modules/@types/mapbox__point-geometry/README.md",
+      "bytes": 1786,
+      "sha256": "b44267d6a22468a486ce68079bbfde90c4e42eabe900dbd0806d7e0401cf3874",
+      "words": 179
+    },
+    {
+      "path": "frontend/node_modules/@types/mapbox__vector-tile/README.md",
+      "bytes": 1632,
+      "sha256": "96ddb3b75730467d2d0a63ef5476460738bb445645cdc022cb118288d33ac451",
+      "words": 149
+    },
+    {
+      "path": "frontend/node_modules/@types/pbf/README.md",
+      "bytes": 438,
+      "sha256": "dfa2fefbcdc5da3e5f63286ec6c78583eac89b7a0c5bd4a5cf78af3fd74ae02e",
+      "words": 48
+    },
+    {
+      "path": "frontend/node_modules/@types/prop-types/README.md",
+      "bytes": 579,
+      "sha256": "83203f1aabb8db5c1fbf35ff6db02312d3f0c10e1997363fcf97656a7c6e92b3",
+      "words": 52
+    },
+    {
+      "path": "frontend/node_modules/@types/react/README.md",
+      "bytes": 1805,
+      "sha256": "e1726b2a7a8b8c9f9803691562064a111554435c7c0de3a80eb0d1399c058aa5",
+      "words": 99
+    },
+    {
+      "path": "frontend/node_modules/@types/react-dom/README.md",
+      "bytes": 796,
+      "sha256": "3d08034fb7414cb5971634f588f12a98cd266514bb6e9f1e0e32ff51d37304e0",
+      "words": 61
+    },
+    {
+      "path": "frontend/node_modules/@types/supercluster/README.md",
+      "bytes": 572,
+      "sha256": "c278ae7ed1eb195b40a5282ebb6bd4cc8ca0488ee5cf7b21c58c7ec4a18c6e76",
+      "words": 51
+    },
+    {
+      "path": "frontend/node_modules/@vitejs/plugin-react/README.md",
+      "bytes": 4747,
+      "sha256": "8f9f72508913db9db1c5708225472a063d64d7799225d1c215097bd377e10166",
+      "words": 577
+    },
+    {
+      "path": "frontend/node_modules/agent-base/README.md",
+      "bytes": 5056,
+      "sha256": "f1425c3b72330fe4fb2aa5a2fb152e939bdf534692a32b5f0b38f74147b98556",
+      "words": 648
+    },
+    {
+      "path": "frontend/node_modules/arr-union/README.md",
+      "bytes": 3564,
+      "sha256": "1186490d6a51ffbbaa0075d2fc009063ea9b8e3ff088c4e7da9d9827ceec710b",
+      "words": 347
+    },
+    {
+      "path": "frontend/node_modules/assign-symbols/README.md",
+      "bytes": 2759,
+      "sha256": "053ed2505c6603f0ab00fa55c0d176d8bbead16993da06e7cab53302e12d84e3",
+      "words": 292
+    },
+    {
+      "path": "frontend/node_modules/asynckit/README.md",
+      "bytes": 7640,
+      "sha256": "be5bbf9c6a02774a397f2ace8bcfb1a34d052723d8474bf3e46e0623066c8701",
+      "words": 973
+    },
+    {
+      "path": "frontend/node_modules/axios/CHANGELOG.md",
+      "bytes": 150297,
+      "sha256": "b41e9bf2f368646ef7ab7b59e01efdc43b194052c6553efeec70e7b0101ffeea",
+      "words": 11888
+    },
+    {
+      "path": "frontend/node_modules/axios/lib/adapters/README.md",
+      "bytes": 911,
+      "sha256": "82e7ad662220113a72d91bde36ad5c43139310b1c9d73c7b996d645879af3ef2",
+      "words": 120
+    },
+    {
+      "path": "frontend/node_modules/axios/lib/core/README.md",
+      "bytes": 399,
+      "sha256": "6982a869f4da4405a7b74e182ca2eea0da2ade583edd606d182bfc49aee4cd2a",
+      "words": 65
+    },
+    {
+      "path": "frontend/node_modules/axios/lib/env/README.md",
+      "bytes": 131,
+      "sha256": "9edc67c3c914a8eb30a6d8ccc12d6ccf21937af25bbd05b6176647dbbec13b50",
+      "words": 22
+    },
+    {
+      "path": "frontend/node_modules/axios/lib/helpers/README.md",
+      "bytes": 351,
+      "sha256": "b8fe226abed5bdd9fc5eed1d9b906f4eff742f838685b5ab4fd08e41fe57c193",
+      "words": 59
+    },
+    {
+      "path": "frontend/node_modules/axios/MIGRATION_GUIDE.md",
+      "bytes": 21742,
+      "sha256": "ec726d8029f29692ee5ad2a81d8b1a101d733051333e998db2afcf6df0bad449",
+      "words": 2517
+    },
+    {
+      "path": "frontend/node_modules/axios/README.md",
+      "bytes": 108135,
+      "sha256": "c8d5b4d10d136eec255bdebcd06f6e9b6bba3e84d04a5b27614450a6ec90b01e",
+      "words": 11617
+    },
+    {
+      "path": "frontend/node_modules/baseline-browser-mapping/README.md",
+      "bytes": 25357,
+      "sha256": "ce08340f74ffa99ac7405cb83b3788dee2881826394bdd7bcea01daeeef2ee51",
+      "words": 3021
+    },
+    {
+      "path": "frontend/node_modules/browserslist/README.md",
+      "bytes": 2279,
+      "sha256": "10edaabde1794ec4ba8fc6c7c69b27ed22a379ee110781339f51f319b57065ef",
+      "words": 193
+    },
+    {
+      "path": "frontend/node_modules/bytewise/CONTRIBUTING.md",
+      "bytes": 1234,
+      "sha256": "0d79c9d16de0128306b4947f951e64d988560b2e7ce9cbd9c2736878971066e1",
+      "words": 177
+    },
+    {
+      "path": "frontend/node_modules/bytewise/README.md",
+      "bytes": 10896,
+      "sha256": "44d2caf5d42ee1f3c4ab70ff35c4b7633be27cb6840b83856a59aed4bd93a3cc",
+      "words": 1457
+    },
+    {
+      "path": "frontend/node_modules/bytewise-core/README.md",
+      "bytes": 4134,
+      "sha256": "358848c3e301be4c50844de4a6de04d5a66104c8a1a0d19feee58c9840d3c156",
+      "words": 513
+    },
+    {
+      "path": "frontend/node_modules/call-bind-apply-helpers/CHANGELOG.md",
+      "bytes": 1938,
+      "sha256": "66327c6e1f42173b24ddd1c04500518452d501c957c314c5c366a5e39bdfcc85",
+      "words": 108
+    },
+    {
+      "path": "frontend/node_modules/call-bind-apply-helpers/README.md",
+      "bytes": 2330,
+      "sha256": "9505a31673f63c1d4fe2fa70fbfcbf6b6ad71a323911e2e94ad9bf6649c9e002",
+      "words": 138
+    },
+    {
+      "path": "frontend/node_modules/caniuse-lite/README.md",
+      "bytes": 75,
+      "sha256": "1b187a29e2e4bcf3f3f9c608389d4f355741b043fa614c3ca0c454d646949310",
+      "words": 11
+    },
+    {
+      "path": "frontend/node_modules/combined-stream/Readme.md",
+      "bytes": 4551,
+      "sha256": "f4409df97c1568d7dd74307e2bbfb9afb3c3cb9b95f0c67272d44a305f30724a",
+      "words": 573
+    },
+    {
+      "path": "frontend/node_modules/convert-source-map/README.md",
+      "bytes": 7421,
+      "sha256": "26c82404ae3f9165980422212c4acd08f49200870477c3ffb35bda111984a195",
+      "words": 908
+    },
+    {
+      "path": "frontend/node_modules/csstype/README.md",
+      "bytes": 10887,
+      "sha256": "25ad18f8910493055f30a9429da429c2a92a2d503829ef850c3bf40095fb2339",
+      "words": 1384
+    },
+    {
+      "path": "frontend/node_modules/debug/README.md",
+      "bytes": 22115,
+      "sha256": "486cb669048bd5014adf9ea117e27a45c4e61b0e668f464c724273beb8170797",
+      "words": 1924
+    },
+    {
+      "path": "frontend/node_modules/delayed-stream/Readme.md",
+      "bytes": 3871,
+      "sha256": "5940dca6c65d1bf74e089cf84a3948e7b2b75da5dc50a36df470f7393918cf1c",
+      "words": 542
+    },
+    {
+      "path": "frontend/node_modules/dunder-proto/CHANGELOG.md",
+      "bytes": 1547,
+      "sha256": "889ec6c5fd3b8b18d431c60a36d643f357d22a8aa1c9c9e6fd8ffecd89c67f13",
+      "words": 96
+    },
+    {
+      "path": "frontend/node_modules/dunder-proto/README.md",
+      "bytes": 1907,
+      "sha256": "a04f8e67cb76f7d636860dd5d9fc6edd07ec3d41c6672897045573977c8e762a",
+      "words": 103
+    },
+    {
+      "path": "frontend/node_modules/earcut/README.md",
+      "bytes": 9270,
+      "sha256": "6dcc791fe56b3698da3913a7f3fee72dad2fb9c1659bb0363b440977f15c97bf",
+      "words": 1266
+    },
+    {
+      "path": "frontend/node_modules/electron-to-chromium/README.md",
+      "bytes": 6327,
+      "sha256": "feeb1f76eff5ad7da2567897a0f3227d1e775dd664316ee3fbda4e83ecebb5e1",
+      "words": 673
+    },
+    {
+      "path": "frontend/node_modules/es-define-property/CHANGELOG.md",
+      "bytes": 2296,
+      "sha256": "fe3c3c181877529ccb5cce2f34779fa3fd28a5c5d239ca4c2a36e617dc3589b7",
+      "words": 130
+    },
+    {
+      "path": "frontend/node_modules/es-define-property/README.md",
+      "bytes": 2056,
+      "sha256": "5ce564bb53fafd87b543f144e04955d128199205cf07bff442f3b875ca90d422",
+      "words": 116
+    },
+    {
+      "path": "frontend/node_modules/es-errors/CHANGELOG.md",
+      "bytes": 1833,
+      "sha256": "f21ce3b58b9c00181c38429f5f5f07438675fb519c749e4cc9edd7c661a00daf",
+      "words": 112
+    },
+    {
+      "path": "frontend/node_modules/es-errors/README.md",
+      "bytes": 2114,
+      "sha256": "176ec91db928c929508abf9917ebc35dd66e5ea1a989ac3e7ab290496d32c0d6",
+      "words": 131
+    },
+    {
+      "path": "frontend/node_modules/es-object-atoms/CHANGELOG.md",
+      "bytes": 2622,
+      "sha256": "a3b70f7caa0d82112311303675233cf100b600ea33c25f74fdbcd5dccc288321",
+      "words": 144
+    },
+    {
+      "path": "frontend/node_modules/es-object-atoms/README.md",
+      "bytes": 2603,
+      "sha256": "7ed12f453b83efdb7ace289312b40ff3eaf810d548347636b8274f56b4af9244",
+      "words": 142
+    },
+    {
+      "path": "frontend/node_modules/es-set-tostringtag/CHANGELOG.md",
+      "bytes": 4968,
+      "sha256": "79a874acb654eab75c1a4949a219a2c5eb1625732679d8943902f434d9d32e94",
+      "words": 259
+    },
+    {
+      "path": "frontend/node_modules/es-set-tostringtag/README.md",
+      "bytes": 2233,
+      "sha256": "d98d41a011e45ff71dce6038a0e357926f2968e2b2e99b70f873addec0f5d499",
+      "words": 145
+    },
+    {
+      "path": "frontend/node_modules/esbuild/LICENSE.md",
+      "bytes": 1069,
+      "sha256": "b40ec5baec7bb34fa5b1c09521fa3cd52d5fad7adafed74932a2010d3612a681",
+      "words": 169
+    },
+    {
+      "path": "frontend/node_modules/esbuild/README.md",
+      "bytes": 175,
+      "sha256": "6d481cd60ec3c679e5e395f547ab4221147f35642894f6b95a8df38fd25c87bd",
+      "words": 18
+    },
+    {
+      "path": "frontend/node_modules/escalade/readme.md",
+      "bytes": 6993,
+      "sha256": "de88fe806fe66a944d49b4e86518d5cfee43565654faf76daa67716726359696",
+      "words": 835
+    },
+    {
+      "path": "frontend/node_modules/extend-shallow/README.md",
+      "bytes": 1982,
+      "sha256": "45b4a37695e699648cfa97d958655364332691a506fd9a1dbfd4c6d51f3fcc2e",
+      "words": 205
+    },
+    {
+      "path": "frontend/node_modules/follow-redirects/README.md",
+      "bytes": 7734,
+      "sha256": "9f238e86e324671bfa7d2e76fa555b7a907327004f7dcce4d64587c439b5f831",
+      "words": 892
+    },
+    {
+      "path": "frontend/node_modules/form-data/CHANGELOG.md",
+      "bytes": 50480,
+      "sha256": "a9dd5ad0e5be201b06b46d97f7418868b86175135b67fd2cf576ebeace3b01c4",
+      "words": 2950
+    },
+    {
+      "path": "frontend/node_modules/form-data/README.md",
+      "bytes": 12034,
+      "sha256": "be892a88fab4d3dbb3985ba5694ae77c1b9a0ceabcf7bbf330303e378788bb96",
+      "words": 1227
+    },
+    {
+      "path": "frontend/node_modules/function-bind/.github/SECURITY.md",
+      "bytes": 157,
+      "sha256": "dd880fbe091e1b4fe671ef6e4879f7d144a64c0a3b21ce9b498c62c082ff3e50",
+      "words": 17
+    },
+    {
+      "path": "frontend/node_modules/function-bind/CHANGELOG.md",
+      "bytes": 13812,
+      "sha256": "c44d3c98a0cf4f95fef7845da104deca900d24853589767bbeb380406ce1dab2",
+      "words": 753
+    },
+    {
+      "path": "frontend/node_modules/function-bind/README.md",
+      "bytes": 1755,
+      "sha256": "305fc05a184a5afa3766893be87d24e4c0f2e8561b66463a51aee4b196b1dc48",
+      "words": 83
+    },
+    {
+      "path": "frontend/node_modules/gensync/README.md",
+      "bytes": 5350,
+      "sha256": "099a826a3857b43a116013330d5c0c514f24aa3d72eca88292b19d16a86516a9",
+      "words": 726
+    },
+    {
+      "path": "frontend/node_modules/geojson-vt/README.md",
+      "bytes": 3906,
+      "sha256": "f5ab12261e45be897a565433e537515772c6f6b4729ed97b3e0c053f4bcdfbc1",
+      "words": 479
+    },
+    {
+      "path": "frontend/node_modules/get-intrinsic/CHANGELOG.md",
+      "bytes": 15537,
+      "sha256": "e73856f1e09b5743933e57e3ecc153d3d81bf1a1d5ead38d8472bf4e0fd14cf5",
+      "words": 820
+    },
+    {
+      "path": "frontend/node_modules/get-intrinsic/README.md",
+      "bytes": 2791,
+      "sha256": "15f5365e3e1d4182780423363296e53408ff4254dc958a6e52a05a7dcee324b4",
+      "words": 178
+    },
+    {
+      "path": "frontend/node_modules/get-proto/CHANGELOG.md",
+      "bytes": 1054,
+      "sha256": "11759506474827be4b01f43de7d038f1f23effaada2c84ae430459c2aa4dc205",
+      "words": 73
+    },
+    {
+      "path": "frontend/node_modules/get-proto/README.md",
+      "bytes": 1794,
+      "sha256": "5a3c611a2e47ccbe9b01df7ee9f6bce0a2035fd35acbff028e5ceef77a1331ee",
+      "words": 114
+    },
+    {
+      "path": "frontend/node_modules/get-stream/readme.md",
+      "bytes": 4195,
+      "sha256": "d0909fc0969637c5acf7e9758d13fd9be40b08301f83ad86195e6a701f5d3da0",
+      "words": 516
+    },
+    {
+      "path": "frontend/node_modules/gl-matrix/LICENSE.md",
+      "bytes": 1083,
+      "sha256": "af62d31a0cdc1bf95d5e19428c3e0de368b727d9d5b6b6cdb466f8a52e68ad06",
+      "words": 170
+    },
+    {
+      "path": "frontend/node_modules/gl-matrix/README.md",
+      "bytes": 1608,
+      "sha256": "c6008190c49f3aa488ab2ca8e27c1f49b8a602b20be32ea73f369ad15744355b",
+      "words": 162
+    },
+    {
+      "path": "frontend/node_modules/global-prefix/README.md",
+      "bytes": 3932,
+      "sha256": "3100b6ba20b582b75da07c733fa0d60dd2353172f0293e333d3b0eb996f12495",
+      "words": 377
+    },
+    {
+      "path": "frontend/node_modules/gopd/CHANGELOG.md",
+      "bytes": 3077,
+      "sha256": "aba458bfc8c4bdc9cfdc3b2e879d5820b0d03950bcefcaaaac3620dad727283b",
+      "words": 183
+    },
+    {
+      "path": "frontend/node_modules/gopd/README.md",
+      "bytes": 1562,
+      "sha256": "a5adda11eb1b5c4a225289ccc2e1f01bdc27e1635b85039ad327ec37082ad3d4",
+      "words": 82
+    },
+    {
+      "path": "frontend/node_modules/has-symbols/CHANGELOG.md",
+      "bytes": 9431,
+      "sha256": "ad7ead4963a1958ead230596f27a721645617e8f63640a59f87d333ec8dbe917",
+      "words": 512
+    },
+    {
+      "path": "frontend/node_modules/has-symbols/README.md",
+      "bytes": 2044,
+      "sha256": "a062b27ee12e84e310041d05d10d69ac2d7076cba1fc698bae8a4e40a15897ec",
+      "words": 127
+    },
+    {
+      "path": "frontend/node_modules/has-tostringtag/CHANGELOG.md",
+      "bytes": 3543,
+      "sha256": "6c721d97055e8381694c7fa7a14f1bf2def9ea072488bcfe4b51073717b53810",
+      "words": 187
+    },
+    {
+      "path": "frontend/node_modules/has-tostringtag/README.md",
+      "bytes": 2190,
+      "sha256": "bcf8eec2c348d4509573a3b85c98705b5bdf1b59e903a9f621fb5a33be0532cb",
+      "words": 127
+    },
+    {
+      "path": "frontend/node_modules/hasown/CHANGELOG.md",
+      "bytes": 4078,
+      "sha256": "dbb1b9d059ec30fa69b146d123969dbf8396cbcac3e725ecdaecd81220baad3c",
+      "words": 236
+    },
+    {
+      "path": "frontend/node_modules/hasown/README.md",
+      "bytes": 1613,
+      "sha256": "a922ab2a0abcdcbd99c1484c7bd83d69a04b5e11ab53064d2c9aa557df1c52b4",
+      "words": 85
+    },
+    {
+      "path": "frontend/node_modules/https-proxy-agent/README.md",
+      "bytes": 4761,
+      "sha256": "32f0856d2c43df7d05cca960fdee84e1e38ab545bd7b2186433dfa41aa90a712",
+      "words": 629
+    },
+    {
+      "path": "frontend/node_modules/ieee754/README.md",
+      "bytes": 1651,
+      "sha256": "27827383727dcc6bb9f6f591e4b9204e35b6389bfba60df7a400371dac23b3ed",
+      "words": 156
+    },
+    {
+      "path": "frontend/node_modules/ini/README.md",
+      "bytes": 2718,
+      "sha256": "128be3868807fd5a92bc4f681edb235435763fa4ed91aa838f838efd77fd82ec",
+      "words": 342
+    },
+    {
+      "path": "frontend/node_modules/is-extendable/README.md",
+      "bytes": 2546,
+      "sha256": "d316c204459cf81a68ca1140663f96d002a9ce9a948deb2b172cfdc07d8c16f6",
+      "words": 310
+    },
+    {
+      "path": "frontend/node_modules/is-plain-object/README.md",
+      "bytes": 3599,
+      "sha256": "7d0311a33b64c6ab6bebd0b03f412c5e71becf52cad1e0ceb75db77be75f54a0",
+      "words": 365
+    },
+    {
+      "path": "frontend/node_modules/isexe/README.md",
+      "bytes": 1395,
+      "sha256": "ab12ff031a831156ebd4f4253c2e8047d37547fb95fde416be524c8b8cfe4c74",
+      "words": 209
+    },
+    {
+      "path": "frontend/node_modules/isobject/README.md",
+      "bytes": 3962,
+      "sha256": "c2ec6f02848c014fa8fa33338641db81b0ad3c12bfc94aefbf85878bbd9ba6b5",
+      "words": 392
+    },
+    {
+      "path": "frontend/node_modules/js-tokens/CHANGELOG.md",
+      "bytes": 4481,
+      "sha256": "79291b8c4832938501fb03ef4673fd4d4ff476216605ae412bf21973e69df6e1",
+      "words": 636
+    },
+    {
+      "path": "frontend/node_modules/js-tokens/README.md",
+      "bytes": 7388,
+      "sha256": "21ef7d86f3372ba08c924f07b9611a9eca0101f80fc177abe9dbd3e507f2c388",
+      "words": 1114
+    },
+    {
+      "path": "frontend/node_modules/jsesc/README.md",
+      "bytes": 14215,
+      "sha256": "e0411816f6d5f1fd3b8c5522e7929dcbb218407525d1e5ff89f87476e77329c4",
+      "words": 1941
+    },
+    {
+      "path": "frontend/node_modules/json-stringify-pretty-compact/CHANGELOG.md",
+      "bytes": 1861,
+      "sha256": "cc484657808b6674968b62e4092218c952d9cc27cc56117e9b9fc99b23902e2d",
+      "words": 231
+    },
+    {
+      "path": "frontend/node_modules/json-stringify-pretty-compact/README.md",
+      "bytes": 2251,
+      "sha256": "d7ba103c6f8a16cc1345595ea713ad3476bfd7aa3997b2caf88e2523779883e2",
+      "words": 296
+    },
+    {
+      "path": "frontend/node_modules/json5/LICENSE.md",
+      "bytes": 1145,
+      "sha256": "53e59feb13058722d977c699eb0407c7bce2f93c949b681bbd2ff31698535927",
+      "words": 173
+    },
+    {
+      "path": "frontend/node_modules/json5/README.md",
+      "bytes": 10419,
+      "sha256": "93c950af1dea94ecafb6bd78457e36582048e0380dba3861e94033a59eb0e2c2",
+      "words": 1269
+    },
+    {
+      "path": "frontend/node_modules/kdbush/README.md",
+      "bytes": 3787,
+      "sha256": "1663b5bfc43ade45ede4c6f2b4414d9ee8deab20a8c509eaabac1e07b6574b50",
+      "words": 507
+    },
+    {
+      "path": "frontend/node_modules/kind-of/CHANGELOG.md",
+      "bytes": 4571,
+      "sha256": "6c50d6e44593afb0d79d22ae4a2e04fcaa9e28eed797e96a6a3242a41bfd30f8",
+      "words": 490
+    },
+    {
+      "path": "frontend/node_modules/kind-of/README.md",
+      "bytes": 11769,
+      "sha256": "fff406e21589c3563fa9b1f8f0b21c64be19745a5206e1da2e2402f6d43bd5f2",
+      "words": 1453
+    },
+    {
+      "path": "frontend/node_modules/loose-envify/README.md",
+      "bytes": 1071,
+      "sha256": "aa0fd3195adec32cb17d9b65498bc921eb38398cac07e091a2df097028eacdc9",
+      "words": 113
+    },
+    {
+      "path": "frontend/node_modules/lru-cache/README.md",
+      "bytes": 5987,
+      "sha256": "981a9b1f5cffb2d70e9e4f085d98d651ef8b83384b7f6c845a12fa941dd58b43",
+      "words": 912
+    },
+    {
+      "path": "frontend/node_modules/lucide-react/README.md",
+      "bytes": 3494,
+      "sha256": "5dbbbdce108c63748d1b837b95f3cfe30720a3e55f5cbb5cb9cbf11c01554e33",
+      "words": 487
+    },
+    {
+      "path": "frontend/node_modules/maplibre-gl/build/readme.md",
+      "bytes": 2595,
+      "sha256": "ed06bb2fa4d27220e29baa8229eb8514f1438fa4a12fa9c9cbf7a5f5bffa2d19",
+      "words": 392
+    },
+    {
+      "path": "frontend/node_modules/maplibre-gl/README.md",
+      "bytes": 12626,
+      "sha256": "788775a5485825a50cac62dd945cfebb5bbef18d92417b75b70a2fbe771b0341",
+      "words": 750
+    },
+    {
+      "path": "frontend/node_modules/maplibre-gl/src/shaders/README.md",
+      "bytes": 1596,
+      "sha256": "f1b4638e12dca1fd61657ee165be5e12d07dafbd1c496f79ad803b27b55b37d2",
+      "words": 236
+    },
+    {
+      "path": "frontend/node_modules/math-intrinsics/CHANGELOG.md",
+      "bytes": 1466,
+      "sha256": "1868f81797e7249a210cf6f1811b0700a2c582ab9bed97575ced127b4f9b328a",
+      "words": 85
+    },
+    {
+      "path": "frontend/node_modules/math-intrinsics/README.md",
+      "bytes": 1884,
+      "sha256": "9ac2e749aed9f8259749e0fa1f8caebf3112340ac8d27ba88071744bde8f9b7e",
+      "words": 107
+    },
+    {
+      "path": "frontend/node_modules/mime-db/HISTORY.md",
+      "bytes": 12581,
+      "sha256": "1e820a4ab3b25cc858eed9d2629ddb39bfd48bab307bedec769308c258199aa6",
+      "words": 1398
+    },
+    {
+      "path": "frontend/node_modules/mime-db/README.md",
+      "bytes": 4091,
+      "sha256": "5cc863fd64953afa39d206b510378b73e8c767c5fd124bb8d4017db921c94855",
+      "words": 487
+    },
+    {
+      "path": "frontend/node_modules/mime-types/HISTORY.md",
+      "bytes": 8812,
+      "sha256": "277b1cfc3e8fdb57e8b3fc9ebdef37d108ac13572b60091cccaf0e863167adc0",
+      "words": 1125
+    },
+    {
+      "path": "frontend/node_modules/mime-types/README.md",
+      "bytes": 3481,
+      "sha256": "19e8eaca7dc91f7ad8e46114ce1689e4976368435f41a0039f48aaf27e5e6a20",
+      "words": 326
+    },
+    {
+      "path": "frontend/node_modules/minimist/CHANGELOG.md",
+      "bytes": 21542,
+      "sha256": "f6c131dccabc16cce09e3266131868c4fd936ac1c57682d0f77251381d51623a",
+      "words": 1246
+    },
+    {
+      "path": "frontend/node_modules/minimist/README.md",
+      "bytes": 3609,
+      "sha256": "a56e078a4586bb86dd00ffad4347bc2b027c7dcbd445f7f681b57fb7fd1583fb",
+      "words": 424
+    },
+    {
+      "path": "frontend/node_modules/ms/license.md",
+      "bytes": 1079,
+      "sha256": "1662fae9b5314d11cf51284e2dcd1f006a354f7343f08712a730fcff9a359801",
+      "words": 171
+    },
+    {
+      "path": "frontend/node_modules/ms/readme.md",
+      "bytes": 1886,
+      "sha256": "8bf6c4f414b123ea2a9375b91982882d01d8561ce7d12e3bb4f448c23359f040",
+      "words": 284
+    },
+    {
+      "path": "frontend/node_modules/murmurhash-js/README.md",
+      "bytes": 1941,
+      "sha256": "e137ced8967fc334ec9b5fc5c8500992f9e49d2e9cc0f6e2439e46af2f2481a4",
+      "words": 276
+    },
+    {
+      "path": "frontend/node_modules/nanoid/README.md",
+      "bytes": 1552,
+      "sha256": "54449254570e72b9eac5e3fafa9232eccffcc2f1de403a4dae02b2ffabee720f",
+      "words": 162
+    },
+    {
+      "path": "frontend/node_modules/node-releases/README.md",
+      "bytes": 1428,
+      "sha256": "a7735acae019434571928372a3a002803189999bb3b72b446e1d8092f623b585",
+      "words": 134
+    },
+    {
+      "path": "frontend/node_modules/pbf/README.md",
+      "bytes": 13977,
+      "sha256": "f9092202cf307b4cc52430b70f2221328686a212b572960c75485418a77e354a",
+      "words": 1908
+    },
+    {
+      "path": "frontend/node_modules/picocolors/README.md",
+      "bytes": 622,
+      "sha256": "5027b2836551ea0f91fa27b97335de905e24e1459d590eacfa45c0156962b70c",
+      "words": 79
+    },
+    {
+      "path": "frontend/node_modules/postcss/README.md",
+      "bytes": 1159,
+      "sha256": "92b501afb100c2e7f186dc3e45d5064ee47efeed91705c2cbf2f9ffd1fa7c6eb",
+      "words": 113
+    },
+    {
+      "path": "frontend/node_modules/potpack/README.md",
+      "bytes": 1502,
+      "sha256": "58f986e269518106cdc4a8ee84c518078a3ea0476a12ba7138f553cba90d7550",
+      "words": 210
+    },
+    {
+      "path": "frontend/node_modules/protocol-buffers-schema/README.md",
+      "bytes": 2206,
+      "sha256": "3eb367fc62790b86ec9254d14cf89eb9dba70e0732d642a62f4d3fde0210f1f1",
+      "words": 260
+    },
+    {
+      "path": "frontend/node_modules/proxy-from-env/README.md",
+      "bytes": 6938,
+      "sha256": "d260d4ba227d6642755d5ebf8accb172fd241af324fac7ca141579366e9c223d",
+      "words": 817
+    },
+    {
+      "path": "frontend/node_modules/quickselect/README.md",
+      "bytes": 1073,
+      "sha256": "ead4e30d7b9f59ed6a9dea22aebe0de3e4fce7b1f9e6b1691a9324ae06cba66e",
+      "words": 142
+    },
+    {
+      "path": "frontend/node_modules/react/README.md",
+      "bytes": 1162,
+      "sha256": "f69ca37ae48117e455a8ba0ffc48b6af14f87cfb8d787cabf630ee5db1dc07ce",
+      "words": 138
+    },
+    {
+      "path": "frontend/node_modules/react-dom/README.md",
+      "bytes": 1102,
+      "sha256": "a88dd5970c1b91776174b1fb365a8d5377dc8219f72b4ce61e8f71e7b7d8d7ac",
+      "words": 132
+    },
+    {
+      "path": "frontend/node_modules/react-refresh/README.md",
+      "bytes": 584,
+      "sha256": "cf53cc269fc383a266e89e1e799815deb6542d9b29501f350a74858715cb0fe0",
+      "words": 82
+    },
+    {
+      "path": "frontend/node_modules/react-router/CHANGELOG.md",
+      "bytes": 36489,
+      "sha256": "e1a8c78b82aa0981713bf705a5c321a3ee82fe0bf841a7e709ff2d4e856abb36",
+      "words": 4006
+    },
+    {
+      "path": "frontend/node_modules/react-router/LICENSE.md",
+      "bytes": 1161,
+      "sha256": "77c9ee6a9c5d5782fb0c50b50d101189116314c14f7df0a1b0d385fc96a7ba49",
+      "words": 181
+    },
+    {
+      "path": "frontend/node_modules/react-router/README.md",
+      "bytes": 813,
+      "sha256": "d1168416aa0219eb61b54a5cf222df913c2fb1e38e4cbc0ac3bcb92893f5e151",
+      "words": 86
+    },
+    {
+      "path": "frontend/node_modules/react-router-dom/CHANGELOG.md",
+      "bytes": 43517,
+      "sha256": "ab1f198522b45659b3a25927d5ce1c53ef038a9f81336a2f5db43f9864499c3b",
+      "words": 4555
+    },
+    {
+      "path": "frontend/node_modules/react-router-dom/LICENSE.md",
+      "bytes": 1161,
+      "sha256": "77c9ee6a9c5d5782fb0c50b50d101189116314c14f7df0a1b0d385fc96a7ba49",
+      "words": 181
+    },
+    {
+      "path": "frontend/node_modules/react-router-dom/README.md",
+      "bytes": 302,
+      "sha256": "85709b1c45b1f256bd34420f1487a768a4324c1332bcad93458aecee9cc954a4",
+      "words": 33
+    },
+    {
+      "path": "frontend/node_modules/resolve-protobuf-schema/README.md",
+      "bytes": 907,
+      "sha256": "64e011bad09b185d84a86492c729469fab9b52e1f330b8110de04fb312b6ac16",
+      "words": 107
+    },
+    {
+      "path": "frontend/node_modules/rollup/LICENSE.md",
+      "bytes": 35231,
+      "sha256": "fa1bd040c5bdeefe65b3821cebf474f2733ce65df13089bd151dda1778e62fe8",
+      "words": 5425
+    },
+    {
+      "path": "frontend/node_modules/rollup/README.md",
+      "bytes": 9999,
+      "sha256": "509a34b064a1698f3f1ac659b9630ed9663059ddb6c4d5d033449b0fb2540da9",
+      "words": 947
+    },
+    {
+      "path": "frontend/node_modules/rw/README.md",
+      "bytes": 7523,
+      "sha256": "6a7723ae5867cd4d1e7f0171ff59dec5ce964e5b3337ced327b936aaa4344300",
+      "words": 946
+    },
+    {
+      "path": "frontend/node_modules/scheduler/README.md",
+      "bytes": 346,
+      "sha256": "e2f3a22fb7e2e18f19e9ba386b925ad23b30db03caa031c3059941367a097225",
+      "words": 52
+    },
+    {
+      "path": "frontend/node_modules/semver/README.md",
+      "bytes": 16974,
+      "sha256": "c7d817091c6747e4f4fb7006bf60bd2040fd955ab7c37520f834c2af265876c6",
+      "words": 2613
+    },
+    {
+      "path": "frontend/node_modules/set-value/README.md",
+      "bytes": 6449,
+      "sha256": "5ac389ff97fb2fffdc9797ec64c99c0c0bd0217750b94e3866f72e3af4cfac95",
+      "words": 732
+    },
+    {
+      "path": "frontend/node_modules/sort-asc/.verb.md",
+      "bytes": 537,
+      "sha256": "81343f8bd9fca715a39710a9d69f1409bfd89d4f8f55afec483e9f0258fe2abd",
+      "words": 76
+    },
+    {
+      "path": "frontend/node_modules/sort-asc/README.md",
+      "bytes": 1258,
+      "sha256": "d4a8e2b022af8c91a98acc2eef809b55133e20db512c281fc09d839b33eab50a",
+      "words": 125
+    },
+    {
+      "path": "frontend/node_modules/sort-desc/README.md",
+      "bytes": 1266,
+      "sha256": "025a3323faf80088e413f6bd2c784c2129b58c1cddda4b7aaa9a7438a8ef64af",
+      "words": 125
+    },
+    {
+      "path": "frontend/node_modules/sort-object/README.md",
+      "bytes": 2487,
+      "sha256": "d8c1691648f8a5ebd08c9bf00a8d12d79b490188de67bedb4822ccf1d2fce41b",
+      "words": 385
+    },
+    {
+      "path": "frontend/node_modules/source-map-js/README.md",
+      "bytes": 26040,
+      "sha256": "8e1a57daf01cd2fc8969ecd0afeae51d1c05c7c79e9413ea82016a0f65e97646",
+      "words": 3037
+    },
+    {
+      "path": "frontend/node_modules/split-string/node_modules/extend-shallow/README.md",
+      "bytes": 4597,
+      "sha256": "3b5fb3c4b4471d2bb8616b4ce0db6b470a368c0d4a508fee84886b611aaba4af",
+      "words": 471
+    },
+    {
+      "path": "frontend/node_modules/split-string/node_modules/is-extendable/README.md",
+      "bytes": 4123,
+      "sha256": "527e291fe7c7095b00f0d3624eb1daec48d316eb13e4aa367f1cd738ae15a727",
+      "words": 454
+    },
+    {
+      "path": "frontend/node_modules/split-string/README.md",
+      "bytes": 7778,
+      "sha256": "976c7e4c336ac1551c32739a3bda1b9b605babb5214c2c02c54be1a96d3065bb",
+      "words": 875
+    },
+    {
+      "path": "frontend/node_modules/supercluster/README.md",
+      "bytes": 4744,
+      "sha256": "4d95e67e6af0f6d393fb882bd1d8d5e2d3dbc19f334e4a57784dd7a09b7a5871",
+      "words": 563
+    },
+    {
+      "path": "frontend/node_modules/tinyqueue/README.md",
+      "bytes": 1360,
+      "sha256": "61d5258589b23112b2480b98ef0aa669f03055f32cced4b6b15d004bfdd1eb01",
+      "words": 186
+    },
+    {
+      "path": "frontend/node_modules/typescript/README.md",
+      "bytes": 2792,
+      "sha256": "01b8b557336e3ca805e50a432652d2d369446b7d89c691b8315f0f8a1eddc862",
+      "words": 209
+    },
+    {
+      "path": "frontend/node_modules/typescript/SECURITY.md",
+      "bytes": 2656,
+      "sha256": "7b6976eec43edfa68b79a459dd089c56b7a395916dbf1a01bd11e6d86e12128f",
+      "words": 331
+    },
+    {
+      "path": "frontend/node_modules/typewise/CONTRIBUTING.md",
+      "bytes": 1234,
+      "sha256": "fe18bf8175cb90225671637d9f9d8512f67689e0c61db90c8467cad302fa5448",
+      "words": 177
+    },
+    {
+      "path": "frontend/node_modules/typewise/README.md",
+      "bytes": 1492,
+      "sha256": "e0150974f80df6540fc03867c6214e5b3c3f60c5247c5fd1fb7c51d01457f01e",
+      "words": 181
+    },
+    {
+      "path": "frontend/node_modules/typewise-core/README.md",
+      "bytes": 391,
+      "sha256": "fdba48e5ef81de624a85704d512f4b5bf25d3ce2148e00e09eec93eae86755d6",
+      "words": 31
+    },
+    {
+      "path": "frontend/node_modules/union-value/README.md",
+      "bytes": 3650,
+      "sha256": "067fa60cd626386340d9615bd2db5ee5b0ea0df28ed1bbb50ca2b7b7a87a80a5",
+      "words": 368
+    },
+    {
+      "path": "frontend/node_modules/update-browserslist-db/README.md",
+      "bytes": 1026,
+      "sha256": "0a139eedb051fd23f427dae9b1341a6a58663b849d0ea0b08838fac5f8dd11e4",
+      "words": 107
+    },
+    {
+      "path": "frontend/node_modules/vite/LICENSE.md",
+      "bytes": 162419,
+      "sha256": "04d9940b3b8b372bff74437c3b153eda8a89642669c4209a4f67135eb3132bc9",
+      "words": 25251
+    },
+    {
+      "path": "frontend/node_modules/vite/README.md",
+      "bytes": 1152,
+      "sha256": "b5fa3b42dc55ef7ca4e8732af201cf6cf090360af6aae32d19e2643f08b4a26e",
+      "words": 130
+    },
+    {
+      "path": "frontend/node_modules/vt-pbf/README.md",
+      "bytes": 1722,
+      "sha256": "cd66252bf563c4d16ff5bcb743fc025327bb973775d61f511254c50700e351d1",
+      "words": 197
+    },
+    {
+      "path": "frontend/node_modules/which/CHANGELOG.md",
+      "bytes": 2440,
+      "sha256": "0915c4c8496f278bff95b1fb6c8998df43e00587ee44327760852624d43ec5e4",
+      "words": 443
+    },
+    {
+      "path": "frontend/node_modules/which/README.md",
+      "bytes": 1258,
+      "sha256": "0484e57c045cfa67288fa1bd96b5e5ab849441c4fb75c602f25365dc86babbf2",
+      "words": 208
+    },
+    {
+      "path": "frontend/node_modules/yallist/README.md",
+      "bytes": 4717,
+      "sha256": "cf293896dc0c704e9ed655ebb43341cc1ac5d0b2214f78377bed4370b7c6dd0f",
+      "words": 722
+    },
+    {
+      "path": "GIT_WORKFLOW.md",
+      "bytes": 4251,
+      "sha256": "923de3811dd198f5a5770abe17a39f2011063a9d796180fb2ed8d2d684c68f84",
+      "words": 586
+    },
+    {
+      "path": "governance/artifact_review.md",
+      "bytes": 2298,
+      "sha256": "5ab750090e5e9ed1a0833015980323f0083568043c25ada7b1bc05506cd59dad",
+      "words": 385
+    },
+    {
+      "path": "governance/audit/audit_evidence.md",
+      "bytes": 5420,
+      "sha256": "1eeaeeb4374b5ecc183ba2a97fb53f14319b66682b358d50451cf9942ea1ff8c",
+      "words": 666
+    },
+    {
+      "path": "governance/audit/audit_summary.md",
+      "bytes": 5721,
+      "sha256": "1beff1ee04ccaf1833ae6470a39425422df2555c91b3cbc4753308deed4a470e",
+      "words": 815
+    },
+    {
+      "path": "governance/audit/p1_verification.md",
+      "bytes": 13026,
+      "sha256": "34afab51c6ff58f30bce6df42accea9cd9fee5dcd5e628cdaf8a9e2e0f62765a",
+      "words": 1665
+    },
+    {
+      "path": "governance/audit/p2_readiness.md",
+      "bytes": 8888,
+      "sha256": "e10b54e8df12d1cac4fc4078016dabd970e19f9b6332688f732a35251fd0864d",
+      "words": 1119
+    },
+    {
+      "path": "governance/audit_corrections.md",
+      "bytes": 5022,
+      "sha256": "fb90052c06b26d7838827682b5049fa69d1e45e7e57b8748fc4633db6c05aad5",
+      "words": 646
+    },
+    {
+      "path": "governance/backup_restore.md",
+      "bytes": 2014,
+      "sha256": "a724efb2141285fc7f2833737946d74f1afc5c47dff4d5d349a5304783dc1156",
+      "words": 300
     },
     {
       "path": "governance/decisions.md",
@@ -74,10 +1454,76 @@
       "words": 421
     },
     {
+      "path": "governance/execution_status.md",
+      "bytes": 4827,
+      "sha256": "67abbbbe5bc7cbf79f80ed70d8e85153522d5a59c0c26456b008d048154d77e3",
+      "words": 680
+    },
+    {
       "path": "governance/glossary.md",
       "bytes": 1974,
       "sha256": "92455dbfedd707171637d31d34303cf4672a15d8b69e5146a96cbde766666d03",
       "words": 292
+    },
+    {
+      "path": "governance/issue_process.md",
+      "bytes": 2634,
+      "sha256": "0ca762f7814f00208b2bc2a6dde3be7e8b5b814b823f0ff047ce455dafad3fff",
+      "words": 421
+    },
+    {
+      "path": "governance/project_charter.md",
+      "bytes": 3194,
+      "sha256": "84adc9d54397bd183f5a38d753a962255b4effc395ebb4670da9797b964de9e8",
+      "words": 411
+    },
+    {
+      "path": "governance/project_status.md",
+      "bytes": 4534,
+      "sha256": "3a1d33e29a6999d4b9496eefb1b129098b0bc78598e683ff7e9225b4dedf2cb4",
+      "words": 552
+    },
+    {
+      "path": "governance/quota_limits.md",
+      "bytes": 2110,
+      "sha256": "0cb1f17d5cbc39405f9b813840f777284164dc434972f234f15b02daf2434b98",
+      "words": 337
+    },
+    {
+      "path": "governance/release_management.md",
+      "bytes": 3678,
+      "sha256": "4344ca1a29fbeb1a0f8d2d1c603fd706afea83399d187ac95f5a418fa2341d87",
+      "words": 537
+    },
+    {
+      "path": "governance/reproducible_installation.md",
+      "bytes": 2688,
+      "sha256": "640580081ed458ab497aa9936aeac8879757d4589c4079035f8802f8e627161a",
+      "words": 365
+    },
+    {
+      "path": "governance/risk_register.md",
+      "bytes": 2537,
+      "sha256": "be481cd26a1c21596c652b703c0ac5d2a847c203e4c61b828569ad4c389442f4",
+      "words": 371
+    },
+    {
+      "path": "governance/sbom.md",
+      "bytes": 2145,
+      "sha256": "4f7c0e31e2bc2bf58978b4f6c86dad625cbbd80b1f6ae5a7ea37c58a2812b138",
+      "words": 390
+    },
+    {
+      "path": "governance/superplan.md",
+      "bytes": 4024,
+      "sha256": "2e77fb8bdd62363675064775299510c61c84d170da0d6473de5e8e67eb12f954",
+      "words": 543
+    },
+    {
+      "path": "governance/update_policy.md",
+      "bytes": 2642,
+      "sha256": "8501b02084e7461e9b10fd125749f24074232ad155ec5fd4648c8fb742f4a85c",
+      "words": 382
     },
     {
       "path": "maps/mapping_strategy.md",
@@ -98,16 +1544,16 @@
       "words": 330
     },
     {
-      "path": "ops/opencode_configuration.md",
-      "bytes": 2523,
-      "sha256": "3cd051a032936ac479a9084a185c62630c501c1633dfd0e55594af9651d34040",
-      "words": 328
-    },
-    {
       "path": "ops/open_code_start_here.md",
       "bytes": 2502,
       "sha256": "7b072924484edac078c05bcd085351dd5e946df2de1ada5d3645478beba18adf",
       "words": 308
+    },
+    {
+      "path": "ops/opencode_configuration.md",
+      "bytes": 2523,
+      "sha256": "3cd051a032936ac479a9084a185c62630c501c1633dfd0e55594af9651d34040",
+      "words": 328
     },
     {
       "path": "ops/phase_gate_report_template.md",
@@ -122,16 +1568,22 @@
       "words": 113
     },
     {
-      "path": "governance/project_charter.md",
-      "bytes": 3194,
-      "sha256": "84adc9d54397bd183f5a38d753a962255b4effc395ebb4670da9797b964de9e8",
-      "words": 411
+      "path": "P1_HARDENING_REPORT.md",
+      "bytes": 18209,
+      "sha256": "cc8b8e8e0b4d201516075bd8803e51f8d573a1bc69b83bfbc60566ade737783e",
+      "words": 2353
     },
     {
-      "path": "governance/project_status.md",
-      "bytes": 3756,
-      "sha256": "e5738597628a7ab871b7f2f579bd3779c1127fd19b526063bd1a4244b6c95af0",
-      "words": 470
+      "path": "P1_IMPLEMENTATION_REPORT.md",
+      "bytes": 11014,
+      "sha256": "d8c58c4923904492372134154fa9d031334e7fd300762bbb3789effcd0bec16d",
+      "words": 1368
+    },
+    {
+      "path": "P1P2_IMPLEMENTATION_AUDIT_REPORT.md",
+      "bytes": 12801,
+      "sha256": "42d171ff96fc5ea69f21078d78cb87eef634cf15ef4d9aac0d49ce58779818a2",
+      "words": 1631
     },
     {
       "path": "prompts/opencode_workflows.md",
@@ -164,10 +1616,22 @@
       "words": 268
     },
     {
+      "path": "research/external_review.md",
+      "bytes": 3508,
+      "sha256": "9446871997de7439554ae666cac3e47d6a07288d1d7febbf8a9ace300c561478",
+      "words": 439
+    },
+    {
       "path": "research/literature_review.md",
       "bytes": 4374,
       "sha256": "b6c83154773cb2890f4a7a50b52cc08f5245a2208535b0c41611edb23e7e9fe8",
       "words": 557
+    },
+    {
+      "path": "research/negative_results.md",
+      "bytes": 2888,
+      "sha256": "819220ccc68aaffba51760a52718acacc6f0d94efd35c737ee09b83e82c8c880",
+      "words": 386
     },
     {
       "path": "research/paper_plan.md",
@@ -194,16 +1658,22 @@
       "words": 258
     },
     {
-      "path": "governance/risk_register.md",
-      "bytes": 2537,
-      "sha256": "be481cd26a1c21596c652b703c0ac5d2a847c203e4c61b828569ad4c389442f4",
-      "words": 371
+      "path": "research/statistical_analysis.md",
+      "bytes": 5187,
+      "sha256": "a374f0579996e78daf1576a39d7bd92b7ee31d6e0f58066c9caaec6fd7e30fdc",
+      "words": 661
     },
     {
       "path": "roadmap/master_roadmap.md",
       "bytes": 4018,
       "sha256": "8eb99ec2ed2f098e7c5d0a4767e8fdd1fe7f5df799e61330b193d318b0493386",
       "words": 496
+    },
+    {
+      "path": "scenarios/fixtures/README.md",
+      "bytes": 335,
+      "sha256": "3e8b8129df16ac3e9333bbd5dac2ba78eadf97d44ea4098e43ca7d6ac0bc1ad3",
+      "words": 52
     },
     {
       "path": "scenarios/mvp_scenario_spec.md",
@@ -218,46 +1688,16 @@
       "words": 548
     },
     {
-      "path": "governance/superplan.md",
-      "bytes": 4024,
-      "sha256": "2e77fb8bdd62363675064775299510c61c84d170da0d6473de5e8e67eb12f954",
-      "words": 543
+      "path": "testing/fixtures/README.md",
+      "bytes": 367,
+      "sha256": "dca1b5212a0a797f33a27957529fb13f7218d30f5b612ee40df0cca4e8e4b369",
+      "words": 60
     },
     {
       "path": "testing/validation_plan.md",
       "bytes": 3314,
       "sha256": "a2a59e957193c0bec8d4174cd868672234a3da32c6d9552f3f75a73180216e7e",
       "words": 417
-    },
-    {
-      "path": "P1_IMPLEMENTATION_REPORT.md",
-      "bytes": 10125,
-      "sha256": "1d539e90a23f048c5885922ed3975bd95f2d51bf4c273e7db28cbd7bf6a01c46",
-      "words": 1243
-    },
-    {
-      "path": "governance/audit/p1_verification.md",
-      "bytes": 12811,
-      "sha256": "7140fcaf2554a1fddc148bf7aeda15c0ba4b0f5fa57d2b9c67c1fc8811e2b846",
-      "words": 1636
-    },
-    {
-      "path": "governance/audit/p2_readiness.md",
-      "bytes": 8223,
-      "sha256": "6186ed4eaec2cca9004983a0fa2792059e712dbbda3a287fa0e1e5cc80e9bdbb",
-      "words": 1039
-    },
-    {
-      "path": "governance/audit/audit_evidence.md",
-      "bytes": 5420,
-      "sha256": "1eeaeeb4374b5ecc183ba2a97fb53f14319b66682b358d50451cf9942ea1ff8c",
-      "words": 666
-    },
-    {
-      "path": "governance/audit/audit_summary.md",
-      "bytes": 5721,
-      "sha256": "1beff1ee04ccaf1833ae6470a39425422df2555c91b3cbc4753308deed4a470e",
-      "words": 815
     }
   ]
 }
