@@ -28,7 +28,6 @@ from adapters.water.water_adapter import WNTR_AVAILABLE, WNTR_VERSION
 from domain.asset import AssetDomain, AssetType
 from domain.port import PortDirection
 from domain.provenance import Provenance
-from domain.topology import TopologyDomain
 from domain.units import KILOPASCAL
 
 

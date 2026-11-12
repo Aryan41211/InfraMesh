@@ -11,14 +11,12 @@ from __future__ import annotations
 
 from typing import Optional
 
-import pytest
 
 from adapters.base import AdapterResult, AdapterStatus
 from domain.dependency import Dependency, DependencyResponse
 from domain.ids import AssetId, DependencyId, PortId
-from domain.port import PortDirection, ServicePort
 from domain.provenance import Provenance
-from domain.units import KILOWATT, Quantity
+from domain.units import KILOWATT
 
 from scenarios.runner import ComparisonResult, ScenarioRunner
 from scenarios.scenario import Scenario, ScenarioEvent, EventType, ScenarioRun

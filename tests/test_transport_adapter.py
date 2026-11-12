@@ -191,7 +191,7 @@ def test_validate_detects_false_intersection():
     adapter.build(None)
 
     # Attempting to add an edge with an unknown endpoint raises ValueError
-    from domain.topology import TopologyEdge, EdgeDirection, TopologyDomain
+    from domain.topology import TopologyEdge, EdgeDirection
 
     bad_edge = TopologyEdge(
         edge_id="topo:transport:bad_edge",

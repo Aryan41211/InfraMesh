@@ -23,13 +23,11 @@ except ImportError:  # pragma: no cover - exercised only without pandapower
 from adapters.power import PowerAdapter, PowerAdapterConfig
 from adapters.power.power_adapter import PANDAPOWER_AVAILABLE, PANDAPOWER_VERSION
 from domain.asset import AssetDomain, AssetType
-from domain.dependency import Dependency, DependencyResponse
-from domain.ids import AssetId
+from domain.dependency import DependencyResponse
 from domain.port import PortDirection
 from domain.provenance import Provenance
 from domain.serialization import model_hash
-from domain.topology import TopologyDomain
-from domain.units import KILOWATT, MEGAWATT, PU
+from domain.units import KILOWATT, MEGAWATT
 
 
 # ---------------------------------------------------------------------------

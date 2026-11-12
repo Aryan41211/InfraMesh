@@ -20,16 +20,13 @@ from domain.ids import AssetId
 from recovery.repair_task import RepairTask, RepairStatus
 from recovery.repair_resource import RepairResource, Skill, travel_time_hours
 from recovery.policy import (
-    RecoveryPolicy,
-    PolicyResult,
-    RepairSchedule,
     PolicyType,
     FIFOPolicy,
     ShortestDurationPolicy,
     CriticalityFirstPolicy,
     DependencyAwarePolicy,
 )
-from recovery.scheduler import Scheduler, ScheduleResult
+from recovery.scheduler import Scheduler
 
 
 # ---------------------------------------------------------------------------

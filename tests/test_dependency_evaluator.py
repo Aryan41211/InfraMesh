@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import pytest
 
-from domain.asset import AssetDomain
 from domain.dependency import Dependency, DependencyResponse
 from domain.ids import AssetId, DependencyId, PortId
 from domain.port import PortDirection, ServicePort
@@ -23,10 +22,7 @@ from domain.serialization import model_hash
 from domain.units import KILOWATT, Quantity
 
 from dependencies.evaluator import (
-    CascadeExplanation,
-    CascadeStep,
     DependencyEvaluator,
-    EvaluationResult,
 )
 from dependencies.response import ResponseFunction, ResponseType
 

@@ -9,12 +9,11 @@ P1 hardening sprint. They are adapter-independent domain tests.
 
 from __future__ import annotations
 
-import hashlib
 import json
-import math
 import subprocess
 import sys
 from dataclasses import FrozenInstanceError
+from pathlib import Path
 from types import MappingProxyType
 
 import pytest
@@ -45,14 +44,6 @@ from domain.serialization import (
     run_hash,
     scenario_hash,
 )
-from domain.topology import (
-    EdgeDirection,
-    Topology,
-    TopologyDomain,
-    TopologyEdge,
-    TopologyNode,
-    TopologyNodeType,
-)
 from domain.units import (
     CUBIC_METER,
     CUBIC_METER_PER_HOUR,
@@ -62,7 +53,6 @@ from domain.units import (
     KILOPASCAL,
     KILOPASCAL_GAUGE,
     MEGAWATT,
-    MEGAWATT_HOUR,
     PSI,
     PSI_GAUGE,
     PU,
@@ -219,7 +209,6 @@ def test_properties_dict_order_independence():
 
 def test_cross_process_hash_stability():
     """The same asset produces the same hash in a separate Python process."""
-    aid = AssetId.generate()
     asset_code = (
         "from domain.asset import Asset, AssetDomain, AssetType; "
         "from domain.ids import AssetId; "
@@ -234,7 +223,7 @@ def test_cross_process_hash_stability():
         capture_output=True,
         text=True,
         check=True,
-        cwd="C:/projects/InfraMesh",
+        cwd=str(Path(__file__).resolve().parents[1]),
     )
     in_process_hash = model_hash(
         Asset(

@@ -21,9 +21,7 @@ import pytest
 from adapters.base import AdapterResult, AdapterStatus
 from domain.dependency import Dependency, DependencyResponse
 from domain.ids import AssetId, DependencyId, PortId
-from domain.port import PortDirection, ServicePort
-from domain.provenance import Provenance
-from domain.units import KILOWATT, Quantity
+from domain.units import KILOWATT
 
 from simulation.coordinator import (
     CoordinatorConfig,
@@ -263,7 +261,7 @@ def test_run_with_adapters():
     power_adapter.validate()
     coordinator.register_adapter("power", power_adapter)
 
-    manifest = coordinator.run(scenario_hash="test-scenario")
+    coordinator.run(scenario_hash="test-scenario")
 
     assert coordinator.status == CoordinatorStatus.COMPLETED
     # 3 macro boundaries (t=0, 300, 600) → 3 calls per adapter
@@ -304,7 +302,6 @@ def test_run_manifest_has_valid_hash():
 
 def test_run_with_dependency_cycle_raises():
     """Run raises RuntimeError when dependency graph contains a cycle."""
-    from domain.asset import Asset, AssetDomain, AssetType
     from domain.ids import AssetId
 
     coordinator = SimulationCoordinator(
@@ -396,8 +393,8 @@ def test_macro_step_affects_event_count():
         CoordinatorConfig(horizon_seconds=600, macro_step_seconds=100)
     )
 
-    m1 = coordinator1.run(scenario_hash="test")
-    m2 = coordinator2.run(scenario_hash="test")
+    coordinator1.run(scenario_hash="test")
+    coordinator2.run(scenario_hash="test")
 
     # coordinator2 should process more events (more macro boundaries)
     assert coordinator2.events_processed > coordinator1.events_processed

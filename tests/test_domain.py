@@ -6,8 +6,8 @@ units, provenance, serialization/content hashing and synthetic fixtures.
 
 import pytest
 
-from domain.asset import Asset, AssetDomain, AssetType, AssetStatus
-from domain.dependency import Dependency, DependencyResponse
+from domain.asset import Asset, AssetDomain, AssetType
+from domain.dependency import Dependency
 from domain.fixtures import build_synthetic_district
 from domain.graph import CycleError, DependencyGraph
 from domain.ids import AssetId, DependencyId, PortId
@@ -23,12 +23,9 @@ from domain.topology import (
     TopologyNodeType,
 )
 from domain.units import (
-    Dimension,
     KILOWATT,
     KILOPASCAL,
     MEGAWATT,
-    PSI,
-    Unit,
     Quantity,
 )
 
