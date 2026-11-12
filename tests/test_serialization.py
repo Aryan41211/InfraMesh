@@ -52,10 +52,19 @@ from domain.topology import (
     TopologyNodeType,
 )
 from domain.units import (
+    CUBIC_METER,
+    CUBIC_METER_PER_HOUR,
+    DIMENSIONLESS,
     KILOWATT,
+    KILOWATT_HOUR,
     KILOPASCAL,
+    KILOPASCAL_GAUGE,
     MEGAWATT,
+    MEGAWATT_HOUR,
     PSI,
+    PSI_GAUGE,
+    PU,
+    UNITLESS,
     Unit,
     Quantity,
 )
@@ -490,6 +499,98 @@ def test_pressure_unit_dimensional_compatibility(kpa, psi):
     # Cross-dimension: rejected
     with pytest.raises(ValueError, match="incompatible dimensions"):
         q_kpa.convert_to(KILOWATT)
+
+
+# ---------------------------------------------------------------------------
+# Unit hardening tests (offset, gauge/absolute, power/energy, flow/volume,
+# temporal support)
+# ---------------------------------------------------------------------------
+
+
+def test_offset_unit_rejected_on_conversion():
+    """Offset units (e.g. Celsius) are explicitly rejected in MVP."""
+    celsius = Unit(
+        symbol="C", name="celsius", dimension=DIMENSIONLESS, to_base=1.0, offset=273.15
+    )
+    q = Quantity(25.0, celsius, "instantaneous")
+    with pytest.raises(ValueError, match="Offset unit"):
+        q.to_base()
+
+
+def test_gauge_and_absolute_pressure_incompatible():
+    """Gauge pressure (psig) and absolute pressure (kPa) are incompatible."""
+    q_gauge = Quantity(50.0, PSI_GAUGE, "instantaneous")
+    q_abs = Quantity(50.0, KILOPASCAL, "instantaneous")
+    with pytest.raises(ValueError, match="incompatible dimensions"):
+        q_gauge + q_abs
+    with pytest.raises(ValueError, match="incompatible dimensions"):
+        q_gauge.convert_to(KILOPASCAL)
+
+
+def test_gauge_pressure_same_basis_compatible():
+    """Two gauge pressure units of the same basis are compatible."""
+    q1 = Quantity(50.0, PSI_GAUGE, "instantaneous")
+    q2 = Quantity(100.0, KILOPASCAL_GAUGE, "instantaneous")
+    # Same dimension (PRESSURE), same gauge basis: compatible
+    assert q1.unit.is_compatible_with(q2.unit)
+
+
+def test_power_vs_energy_incompatible():
+    """Power (kW) and energy (kWh) are distinct dimensions."""
+    q_power = Quantity(100.0, KILOWATT, "instantaneous")
+    q_energy = Quantity(100.0, KILOWATT_HOUR, "instantaneous")
+    with pytest.raises(ValueError, match="incompatible dimensions"):
+        q_power + q_energy
+    with pytest.raises(ValueError, match="incompatible dimensions"):
+        q_power.convert_to(KILOWATT_HOUR)
+
+
+def test_flow_rate_vs_volume_incompatible():
+    """Flow rate (m3/h) and volume (m3) are distinct dimensions."""
+    q_flow = Quantity(100.0, CUBIC_METER_PER_HOUR, "instantaneous")
+    q_volume = Quantity(100.0, CUBIC_METER, "instantaneous")
+    with pytest.raises(ValueError, match="incompatible dimensions"):
+        q_flow + q_volume
+    with pytest.raises(ValueError, match="incompatible dimensions"):
+        q_flow.convert_to(CUBIC_METER)
+
+
+def test_temporal_support_mismatch_rejected():
+    """Quantities with different temporal support cannot be added."""
+    q_inst = Quantity(100.0, KILOWATT, "instantaneous")
+    q_total = Quantity(100.0, KILOWATT, "interval_total")
+    with pytest.raises(ValueError, match="temporal support"):
+        q_inst + q_total
+
+
+def test_temporal_support_same_basis_addable():
+    """Quantities with the same temporal support can be added."""
+    q1 = Quantity(100.0, KILOWATT, "instantaneous")
+    q2 = Quantity(50.0, KILOWATT, "instantaneous")
+    result = q1 + q2
+    assert result.value == 150.0
+    assert result.temporal_support == "instantaneous"
+
+
+def test_per_unit_is_dimensionless():
+    """Per-unit (pu) is dimensionless with to_base=1.0."""
+    assert PU.dimension is DIMENSIONLESS
+    assert PU.to_base == 1.0
+    q = Quantity(0.85, PU, "instantaneous")
+    assert q.convert_to(UNITLESS).value == 0.85
+
+
+def test_kilowatt_to_megawatt_conversion():
+    """kW to MW conversion works (same dimension, multiplicative)."""
+    q = Quantity(2000.0, KILOWATT, "instantaneous")
+    assert q.convert_to(MEGAWATT).value == 2.0
+
+
+def test_psi_to_kilopascal_conversion():
+    """PSI to kPa conversion works (same dimension, same gauge basis)."""
+    q = Quantity(14.5038, PSI, "instantaneous")
+    result = q.convert_to(KILOPASCAL)
+    assert result.value == pytest.approx(100.0, rel=1e-4)
 
 
 # ---------------------------------------------------------------------------
