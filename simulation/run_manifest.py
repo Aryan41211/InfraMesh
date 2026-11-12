@@ -1,0 +1,76 @@
+"""Run manifest: immutable, hash-addressed record of a simulation run.
+
+The run manifest captures everything needed to reproduce a run:
+scenario version/hash, dataset IDs/hashes, model/schema versions,
+adapter/solver/coordinator versions, configuration hash, seed, and
+artefact manifests. Run inputs are immutable; results are append-only.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+from domain.serialization import model_hash
+
+
+@dataclass(frozen=True)
+class RunManifest:
+    """Immutable record of a simulation run.
+
+    All fields are content-describing; wall-clock timestamps are
+    excluded from the manifest hash so that re-running the same
+    configuration produces an identical hash.
+    """
+
+    run_id: str
+    scenario_id: str
+    scenario_version: str
+    scenario_hash: str
+    dataset_ids: list[str] = field(default_factory=list)
+    dataset_hashes: list[str] = field(default_factory=list)
+    model_schema_version: str = "1.0"
+    adapter_versions: dict[str, str] = field(default_factory=dict)
+    solver_versions: dict[str, str] = field(default_factory=dict)
+    coordinator_version: str = "1.0"
+    configuration_hash: Optional[str] = None
+    seed: Optional[int] = None
+    simulation_start_time: float = 0.0
+    simulation_end_time: float = 0.0
+    macro_step_seconds: int = 300
+    artefact_manifest: dict[str, str] = field(default_factory=dict)
+    status: str = "completed"
+    error_class: Optional[str] = None
+
+    def manifest_hash(self) -> str:
+        """Return the SHA-256 hash of this manifest content.
+
+        The hash includes all content-describing fields. Wall-clock
+        timestamps are not stored, so re-running the same configuration
+        produces an identical hash.
+        """
+        return model_hash(self)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the manifest to a dictionary."""
+        return {
+            "run_id": self.run_id,
+            "scenario_id": self.scenario_id,
+            "scenario_version": self.scenario_version,
+            "scenario_hash": self.scenario_hash,
+            "dataset_ids": self.dataset_ids,
+            "dataset_hashes": self.dataset_hashes,
+            "model_schema_version": self.model_schema_version,
+            "adapter_versions": self.adapter_versions,
+            "solver_versions": self.solver_versions,
+            "coordinator_version": self.coordinator_version,
+            "configuration_hash": self.configuration_hash,
+            "seed": self.seed,
+            "simulation_start_time": self.simulation_start_time,
+            "simulation_end_time": self.simulation_end_time,
+            "macro_step_seconds": self.macro_step_seconds,
+            "artefact_manifest": self.artefact_manifest,
+            "status": self.status,
+            "error_class": self.error_class,
+            "manifest_hash": self.manifest_hash(),
+        }

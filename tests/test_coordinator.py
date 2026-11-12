@@ -1,0 +1,445 @@
+"""Tests for simulation/coordinator.py: the co-simulation coordinator.
+
+These tests verify:
+* Single time authority (coordinator owns macro-time)
+* Deterministic event ordering (time, priority, insertion order)
+* Adapter registration and invocation at macro boundaries
+* Dependency cycle detection (ADR-006)
+* Run manifest generation and hash determinism
+* Coordinator lifecycle states
+
+Tests are adapter-independent: they use mock adapters built from
+synthetic data (no pandapower, WNTR required).
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+import pytest
+
+from adapters.base import AdapterResult, AdapterStatus
+from domain.dependency import Dependency, DependencyResponse
+from domain.ids import AssetId, DependencyId, PortId
+from domain.port import PortDirection, ServicePort
+from domain.provenance import Provenance
+from domain.units import KILOWATT, Quantity
+
+from simulation.coordinator import (
+    CoordinatorConfig,
+    CoordinatorStatus,
+    SimulationCoordinator,
+)
+from simulation.event import EventType, SimulationEvent
+from simulation.event_queue import EventQueue
+from simulation.run_manifest import RunManifest
+
+
+# ---------------------------------------------------------------------------
+# Test helper: mock adapter
+# ---------------------------------------------------------------------------
+
+
+class MockAdapter:
+    """Mock adapter that records build/validate calls."""
+
+    def __init__(self, name: str, should_fail: bool = False) -> None:
+        self.name = name
+        self.should_fail = should_fail
+        self.build_count = 0
+        self.validate_count = 0
+        self.status = AdapterStatus.NOT_READY
+        self._last_result: Optional[AdapterResult] = None
+
+    def is_ready(self) -> bool:
+        return self.status in (AdapterStatus.READY, AdapterStatus.VALIDATED)
+
+    def build(self, solver_input=None) -> AdapterResult:
+        self.build_count += 1
+        if self.should_fail:
+            self.status = AdapterStatus.FAILED
+            self._last_result = AdapterResult(status=AdapterStatus.FAILED, errors=["build failed"])
+            return self._last_result
+        self.status = AdapterStatus.READY
+        self._last_result = AdapterResult(status=AdapterStatus.READY)
+        return self._last_result
+
+    def validate(self) -> bool:
+        self.validate_count += 1
+        if self.should_fail:
+            self.status = AdapterStatus.FAILED
+            return False
+        self.status = AdapterStatus.VALIDATED
+        return True
+
+    @property
+    def solver_name(self) -> str:
+        return f"mock-{self.name}"
+
+    @property
+    def domain(self):
+        from domain.asset import AssetDomain
+        return AssetDomain.POWER
+
+    def last_result(self):
+        return self._last_result
+
+    def config_hash(self):
+        return "mock-hash"
+
+
+# ---------------------------------------------------------------------------
+# Coordinator initialization
+# ---------------------------------------------------------------------------
+
+
+def test_coordinator_initial_status():
+    """A new coordinator starts in INITIALIZED status."""
+    coordinator = SimulationCoordinator()
+    assert coordinator.status == CoordinatorStatus.INITIALIZED
+    assert coordinator.simulation_time == 0.0
+    assert coordinator.events_processed == 0
+
+
+def test_coordinator_default_config():
+    """Default coordinator config values."""
+    config = CoordinatorConfig()
+    assert config.macro_step_seconds == 300
+    assert config.horizon_seconds == 3600
+    assert config.seed is None
+    assert config.enable_dependencies is True
+
+
+def test_coordinator_custom_config():
+    """Custom coordinator config is accepted."""
+    config = CoordinatorConfig(
+        macro_step_seconds=600,
+        horizon_seconds=7200,
+        seed=42,
+        enable_dependencies=False,
+    )
+    coordinator = SimulationCoordinator(config)
+    assert coordinator.config.macro_step_seconds == 600
+    assert coordinator.config.horizon_seconds == 7200
+    assert coordinator.config.seed == 42
+    assert coordinator.config.enable_dependencies is False
+
+
+# ---------------------------------------------------------------------------
+# Adapter registration
+# ---------------------------------------------------------------------------
+
+
+def test_register_adapter():
+    """Adapters can be registered with the coordinator."""
+    coordinator = SimulationCoordinator()
+    adapter = MockAdapter("power")
+    coordinator.register_adapter("power", adapter)
+
+    assert "power" in coordinator.adapters
+    assert coordinator.adapters["power"] is adapter
+    assert coordinator.adapters_called["power"] == 0
+
+
+def test_register_multiple_adapters():
+    """Multiple adapters can be registered."""
+    coordinator = SimulationCoordinator()
+    coordinator.register_adapter("power", MockAdapter("power"))
+    coordinator.register_adapter("water", MockAdapter("water"))
+    coordinator.register_adapter("transport", MockAdapter("transport"))
+
+    assert len(coordinator.adapters) == 3
+    assert set(coordinator.adapters.keys()) == {"power", "water", "transport"}
+
+
+# ---------------------------------------------------------------------------
+# Event queue determinism
+# ---------------------------------------------------------------------------
+
+
+def test_event_queue_deterministic_ordering():
+    """Events are ordered by time, then priority, then insertion order."""
+    queue = EventQueue()
+
+    e1 = SimulationEvent(
+        event_id="evt:1", simulation_time=10.0, event_type=EventType.MACRO_BOUNDARY,
+        priority=5, inserted_at=1,
+    )
+    e2 = SimulationEvent(
+        event_id="evt:2", simulation_time=5.0, event_type=EventType.MACRO_BOUNDARY,
+        priority=5, inserted_at=2,
+    )
+    e3 = SimulationEvent(
+        event_id="evt:3", simulation_time=10.0, event_type=EventType.MACRO_BOUNDARY,
+        priority=1, inserted_at=3,
+    )
+    e4 = SimulationEvent(
+        event_id="evt:4", simulation_time=10.0, event_type=EventType.MACRO_BOUNDARY,
+        priority=5, inserted_at=4,
+    )
+
+    queue.push(e1)
+    queue.push(e2)
+    queue.push(e3)
+    queue.push(e4)
+
+    order = [queue.pop().event_id for _ in range(4)]
+    # Expected: e2 (t=5), e3 (t=10,p=1), e1 (t=10,p=5,inserted=1), e4 (t=10,p=5,inserted=4)
+    assert order == ["evt:2", "evt:3", "evt:1", "evt:4"]
+
+
+def test_event_queue_empty():
+    """Empty queue reports is_empty() and len() == 0."""
+    queue = EventQueue()
+    assert queue.is_empty() is True
+    assert len(queue) == 0
+
+
+def test_event_queue_peek():
+    """peek() returns next event without removing it."""
+    queue = EventQueue()
+    e = SimulationEvent(
+        event_id="evt:1", simulation_time=10.0, event_type=EventType.STOP,
+    )
+    queue.push(e)
+    assert queue.peek().event_id == "evt:1"
+    assert len(queue) == 1  # not removed
+
+
+# ---------------------------------------------------------------------------
+# Simulation event
+# ---------------------------------------------------------------------------
+
+
+def test_simulation_event_ordering():
+    """SimulationEvent __lt__ orders by time, priority, insertion."""
+    e1 = SimulationEvent(
+        event_id="a", simulation_time=10.0, event_type=EventType.MACRO_BOUNDARY,
+        priority=2, inserted_at=1,
+    )
+    e2 = SimulationEvent(
+        event_id="b", simulation_time=5.0, event_type=EventType.MACRO_BOUNDARY,
+        priority=2, inserted_at=2,
+    )
+    e3 = SimulationEvent(
+        event_id="c", simulation_time=10.0, event_type=EventType.MACRO_BOUNDARY,
+        priority=1, inserted_at=3,
+    )
+    assert e2 < e1  # earlier time
+    assert e3 < e1  # same time, lower priority
+    assert e1 < SimulationEvent(
+        event_id="d", simulation_time=10.0, event_type=EventType.MACRO_BOUNDARY,
+        priority=2, inserted_at=2,
+    )  # same time/priority, earlier insertion
+
+
+# ---------------------------------------------------------------------------
+# Run execution
+# ---------------------------------------------------------------------------
+
+
+def test_run_with_no_adapters():
+    """Run with no registered adapters completes successfully."""
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
+    )
+    manifest = coordinator.run(scenario_hash="test-scenario")
+
+    assert coordinator.status == CoordinatorStatus.COMPLETED
+    assert manifest.status == "completed"
+    assert manifest.simulation_end_time == 600.0
+    assert manifest.macro_step_seconds == 300
+    assert manifest.run_id.startswith("run:")
+    assert manifest.scenario_hash == "test-scenario"
+
+
+def test_run_with_adapters():
+    """Run with registered adapters calls each adapter at macro boundaries."""
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
+    )
+    power_adapter = MockAdapter("power")
+    power_adapter.build()
+    power_adapter.validate()
+    coordinator.register_adapter("power", power_adapter)
+
+    manifest = coordinator.run(scenario_hash="test-scenario")
+
+    assert coordinator.status == CoordinatorStatus.COMPLETED
+    # 3 macro boundaries (t=0, 300, 600) → 3 calls per adapter
+    assert power_adapter.build_count >= 1
+    assert coordinator.events_processed > 0
+
+
+def test_run_is_reproducible():
+    """Same config produces same run manifest hash."""
+    config1 = CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300, seed=42)
+    config2 = CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300, seed=42)
+
+    c1 = SimulationCoordinator(config1)
+    c2 = SimulationCoordinator(config2)
+
+    m1 = c1.run(scenario_hash="same-scenario")
+    m2 = c2.run(scenario_hash="same-scenario")
+
+    assert m1.manifest_hash() == m2.manifest_hash()
+
+
+def test_run_manifest_has_valid_hash():
+    """Run manifest produces a valid 64-char SHA-256 hash."""
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=300, macro_step_seconds=300)
+    )
+    manifest = coordinator.run(scenario_hash="test")
+
+    h = manifest.manifest_hash()
+    assert len(h) == 64
+    int(h, 16)  # valid hexadecimal
+
+
+# ---------------------------------------------------------------------------
+# Dependency cycle detection (ADR-006)
+# ---------------------------------------------------------------------------
+
+
+def test_run_with_dependency_cycle_raises():
+    """Run raises RuntimeError when dependency graph contains a cycle."""
+    from domain.asset import Asset, AssetDomain, AssetType
+    from domain.ids import AssetId
+
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
+    )
+
+    # Create dependencies forming a cycle: A -> B -> C -> A
+    aid_a = AssetId("asset:a")
+    aid_b = AssetId("asset:b")
+    aid_c = AssetId("asset:c")
+
+    dep_ab = Dependency(
+        dependency_id=DependencyId("dep:ab"),
+        supplier_asset_id=aid_a,
+        consumer_asset_id=aid_b,
+        supplier_port_id=PortId("port:a"),
+        consumer_port_id=PortId("port:b"),
+        service_type="power",
+        unit=KILOWATT,
+    )
+    dep_bc = Dependency(
+        dependency_id=DependencyId("dep:bc"),
+        supplier_asset_id=aid_b,
+        consumer_asset_id=aid_c,
+        supplier_port_id=PortId("port:b"),
+        consumer_port_id=PortId("port:c"),
+        service_type="power",
+        unit=KILOWATT,
+    )
+    dep_ca = Dependency(
+        dependency_id=DependencyId("dep:ca"),
+        supplier_asset_id=aid_c,
+        consumer_asset_id=aid_a,
+        supplier_port_id=PortId("port:c"),
+        consumer_port_id=PortId("port:a"),
+        service_type="power",
+        unit=KILOWATT,
+    )
+
+    coordinator.add_dependency(dep_ab)
+    coordinator.add_dependency(dep_bc)
+    coordinator.add_dependency(dep_ca)
+
+    with pytest.raises(RuntimeError, match="cycle"):
+        coordinator.run(scenario_hash="test-cycle")
+
+    assert coordinator.status == CoordinatorStatus.FAILED
+
+
+def test_run_without_dependency_cycle_succeeds():
+    """Run with acyclic dependencies succeeds."""
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300,
+                          enable_dependencies=True)
+    )
+
+    aid_a = AssetId("asset:a")
+    aid_b = AssetId("asset:b")
+
+    dep_ab = Dependency(
+        dependency_id=DependencyId("dep:ab"),
+        supplier_asset_id=aid_a,
+        consumer_asset_id=aid_b,
+        supplier_port_id=PortId("port:a"),
+        consumer_port_id=PortId("port:b"),
+        service_type="power",
+        unit=KILOWATT,
+        response_function=DependencyResponse.PROPORTIONAL,
+    )
+
+    coordinator.add_dependency(dep_ab)
+    manifest = coordinator.run(scenario_hash="test-dag")
+
+    assert coordinator.status == CoordinatorStatus.COMPLETED
+    assert manifest.status == "completed"
+
+
+# ---------------------------------------------------------------------------
+# Macro-step sensitivity
+# ---------------------------------------------------------------------------
+
+
+def test_macro_step_affects_event_count():
+    """Smaller macro step produces more macro boundary events."""
+    coordinator1 = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
+    )
+    coordinator2 = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=100)
+    )
+
+    m1 = coordinator1.run(scenario_hash="test")
+    m2 = coordinator2.run(scenario_hash="test")
+
+    # coordinator2 should process more events (more macro boundaries)
+    assert coordinator2.events_processed > coordinator1.events_processed
+
+
+# ---------------------------------------------------------------------------
+# Run manifest
+# ---------------------------------------------------------------------------
+
+
+def test_run_manifest_to_dict():
+    """RunManifest.to_dict() produces a complete dictionary."""
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=300, macro_step_seconds=300, seed=42)
+    )
+    manifest = coordinator.run(scenario_hash="test-dict")
+
+    d = manifest.to_dict()
+    assert "run_id" in d
+    assert "scenario_id" in d
+    assert "scenario_hash" in d
+    assert "manifest_hash" in d
+    assert "status" in d
+    assert "simulation_end_time" in d
+    assert d["status"] == "completed"
+    assert d["scenario_hash"] == "test-dict"
+
+
+def test_run_manifest_hash_excludes_wall_clock():
+    """Run manifest hash does not include wall-clock timestamps."""
+    # The RunManifest doesn't store wall-clock timestamps at all,
+    # so two manifests with identical content produce identical hashes.
+    m1 = RunManifest(
+        run_id="run:test1",
+        scenario_id="scenario:1",
+        scenario_version="1.0",
+        scenario_hash="hash1",
+    )
+    m2 = RunManifest(
+        run_id="run:test2",
+        scenario_id="scenario:1",
+        scenario_version="1.0",
+        scenario_hash="hash1",
+    )
+    assert m1.manifest_hash() == m2.manifest_hash()

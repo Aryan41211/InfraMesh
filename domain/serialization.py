@@ -43,8 +43,10 @@ from .units import Quantity, Unit
 # Default exclusion set for the legacy content_hash() function.
 # schema_version is excluded here to preserve existing behaviour: two
 # assets that differ only in schema_version have the same content hash.
+# run_id is an identity field, not content, so it is excluded.
 CONTENT_HASH_DEFAULT_EXCLUDED_FIELDS: set[str] = {
     "id",
+    "run_id",
     "created_at",
     "updated_at",
     "schema_version",
@@ -52,8 +54,10 @@ CONTENT_HASH_DEFAULT_EXCLUDED_FIELDS: set[str] = {
 
 # model_hash() uses a smaller exclusion set so that schema_version IS part
 # of the model identity: a schema-version change produces a different hash.
+# run_id is an identity field, not content, so it is excluded.
 MODEL_HASH_EXCLUDED_FIELDS: set[str] = {
     "id",
+    "run_id",
     "created_at",
     "updated_at",
 }
