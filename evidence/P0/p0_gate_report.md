@@ -39,7 +39,7 @@ P0 is NOT complete merely because this report exists. Exit requires evidence + u
 | FastAPI | 0.162.3 | `experiment_fastapi.py` | PASS — routes via TestClient |
 | PostgreSQL/PostGIS | 18.3/13.23 | `experiment_postgres.py` | BLOCKED — PostGIS unconfirmed (auth) |
 | Co-simulation spike | custom | `cosim_spike.py` + tests | PASS — 13/13 tests |
-| Hydraulic baseline (Net3) | WNTR 1.5.0 | `hydraulic_baseline_review.py` | COMPLETE — Node 10 negative pressure (DDA deficit) |
+| Hydraulic baseline (Net3) | WNTR 1.5.0 | `hydraulic_baseline_review.py` | COMPLETE — 8 sub-atmospheric readings on zero-demand suction node 10 (structural, not a DDA deficit) |
 
 ## 4. Dataset and licensing decisions
 
