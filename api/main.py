@@ -11,24 +11,46 @@ Designed per architecture/system_architecture.md:
 
 from __future__ import annotations
 
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.routes import assets, scenarios, simulations, metrics
 
+# Local development origins. Override with a comma-separated
+# INFRAMESH_CORS_ORIGINS environment variable (see .env.example); the
+# wildcard is deliberately not used so credentialed browser requests cannot
+# be answered for arbitrary sites.
+DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+)
+
+
+def cors_origins() -> list[str]:
+    """Return the configured CORS allow-list (comma separated)."""
+    raw = os.environ.get("INFRAMESH_CORS_ORIGINS", "")
+    origins = [item.strip() for item in raw.split(",") if item.strip()]
+    return origins or list(DEFAULT_CORS_ORIGINS)
+
+
 app = FastAPI(
     title="InfraMesh API",
-    description="City-Scale Critical Infrastructure Digital Twin API",
+    description=(
+        "Simulation-first urban infrastructure testbed API. Not a live "
+        "operational digital twin or validated city model."
+    ),
     version="1.0.0",
 )
 
 # CORS middleware for frontend communication
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Configure for production
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=cors_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 # Include route routers

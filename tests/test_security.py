@@ -96,10 +96,49 @@ def test_error_no_internal_paths():
 
 
 def test_cors_headers():
-    """CORS headers are present on API responses."""
-    response = client.options("/api/v1/assets/")
-    # CORS preflight should be handled
-    assert response.status_code in (200, 405)
+    """CORS preflight from a configured origin is allowed."""
+    from api.main import cors_origins
+
+    origin = cors_origins()[0]
+    response = client.options(
+        "/api/v1/assets/",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin
+
+
+def test_cors_rejects_unknown_origin():
+    """An unlisted origin receives no CORS authorisation header."""
+    response = client.get(
+        "/api/v1/assets/",
+        headers={"Origin": "https://evil.example"},
+    )
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_cors_origins_parsed_from_environment(monkeypatch):
+    """A comma-separated override replaces the development defaults."""
+    from api.main import cors_origins
+
+    monkeypatch.setenv(
+        "INFRAMESH_CORS_ORIGINS",
+        "http://127.0.0.1:5173, https://example.org ",
+    )
+    assert cors_origins() == ["http://127.0.0.1:5173", "https://example.org"]
+
+
+def test_cors_does_not_use_wildcard_with_credentials():
+    """The allow-list is explicit; wildcard + credentials is never combined."""
+    from starlette.middleware.cors import CORSMiddleware
+
+    middleware = next(m for m in app.user_middleware if m.cls is CORSMiddleware)
+    options = middleware.kwargs
+    assert "*" not in options["allow_origins"]
+    assert options["allow_credentials"] is False
 
 
 # ---------------------------------------------------------------------------
