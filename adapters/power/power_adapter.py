@@ -14,7 +14,7 @@ See adapters/power/README.md for installation and licensing requirements.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Optional
 
 from domain.asset import Asset, AssetDomain, AssetType, AssetStatus
@@ -23,7 +23,6 @@ from domain.dependency import DependencyResponse
 from domain.ids import AssetId, DependencyId, PortId
 from domain.port import PortDirection, ServicePort
 from domain.provenance import Provenance
-from domain.serialization import model_hash
 from domain.topology import (
     EdgeDirection,
     Topology,
@@ -32,7 +31,7 @@ from domain.topology import (
     TopologyNode,
     TopologyNodeType,
 )
-from domain.units import KILOWATT, MEGAWATT, PU, Quantity, Unit
+from domain.units import KILOWATT, MEGAWATT, PU, Quantity
 
 from adapters.base import (
     AdapterResult,

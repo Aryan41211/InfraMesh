@@ -23,7 +23,6 @@ from domain.dependency import Dependency, DependencyResponse
 from domain.ids import AssetId, DependencyId, PortId
 from domain.port import PortDirection, ServicePort
 from domain.provenance import Provenance
-from domain.serialization import model_hash
 from domain.topology import (
     EdgeDirection,
     Topology,
@@ -32,7 +31,7 @@ from domain.topology import (
     TopologyNode,
     TopologyNodeType,
 )
-from domain.units import SECOND, UNITLESS, Quantity, Unit
+from domain.units import SECOND, UNITLESS, Quantity
 
 from adapters.base import (
     AdapterResult,
