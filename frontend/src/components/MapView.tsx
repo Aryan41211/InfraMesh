@@ -10,13 +10,22 @@ const DOMAIN_COLORS: Record<string, string> = {
   facility: '#f59e0b',
 };
 
+const DOMAIN_MATCH: (string | string[])[] = ['match', ['get', 'domain']];
+for (const [domain, color] of Object.entries(DOMAIN_COLORS)) {
+  DOMAIN_MATCH.push(domain, color);
+}
+DOMAIN_MATCH.push('#6b7280');
+
 export function MapView() {
   const mapRef = useRef<HTMLDivElement | null>(null);
+  const mapInstanceRef = useRef<maplibregl.Map | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [assets, setAssets] = useState<Asset[]>([]);
 
   useEffect(() => {
-    listAssets().then((r) => setAssets(r.data));
+    listAssets()
+      .then((r) => setAssets(r.data))
+      .catch(() => setAssets([]));
   }, []);
 
   useEffect(() => {
@@ -24,36 +33,36 @@ export function MapView() {
 
     const map = new maplibregl.Map({
       container: mapRef.current,
-      style:
-        'https://demotiles.maplibre.org/style.json',
+      style: 'https://demotiles.maplibre.org/style.json',
       center: [73.85, 18.52],
       zoom: 11,
     });
+    mapInstanceRef.current = map;
 
+    let cancelled = false;
     map.on('load', () => {
-      setLoaded(true);
-      renderAssets(map, assets);
+      if (!cancelled) setLoaded(true);
     });
 
     return () => {
+      cancelled = true;
+      mapInstanceRef.current = null;
       map.remove();
     };
   }, []);
 
   useEffect(() => {
-    if (!loaded) return;
-    const map = document.getElementById('maplibre-map');
-    // Re-render would require map instance; skip for simplicity
+    const map = mapInstanceRef.current;
+    if (!loaded || !map) return;
+    renderAssets(map, assets);
   }, [assets, loaded]);
 
   const renderAssets = (map: maplibregl.Map, assets: Asset[]) => {
-    try {
-      if (map.getSource('assets')) {
-        map.removeLayer('assets-layer');
-        map.removeSource('assets');
-      }
-    } catch {
-      // ignore
+    if (map.getLayer('assets-layer')) {
+      map.removeLayer('assets-layer');
+    }
+    if (map.getSource('assets')) {
+      map.removeSource('assets');
     }
 
     const features = assets
@@ -88,7 +97,7 @@ export function MapView() {
     if (features.length === 0) return;
 
     map.addSource('assets', {
-      type: 'GeoJSON',
+      type: 'geojson',
       data: {
         type: 'FeatureCollection',
         features,
@@ -100,23 +109,13 @@ export function MapView() {
       type: 'circle',
       source: 'assets',
       paint: {
-        'circle-color': [
-          'match',
-          ['get', 'domain'],
-          'power', '#3b82f6',
-          'water', '#0ea5e9',
-          'transport', '#10b981',
-          'facility', '#f59e0b',
-          '#6b7280',
-        ],
+        'circle-color': DOMAIN_MATCH as unknown as maplibregl.ExpressionSpecification,
         'circle-radius': 8,
         'circle-stroke-color': '#ffffff',
         'circle-stroke-width': 2,
       },
     });
   };
-
-  if (!mapRef.current) return null;
 
   return (
     <div className="w-full h-[600px] rounded-lg shadow border border-slate-200 relative">
@@ -128,6 +127,12 @@ export function MapView() {
       )}
       <div className="absolute top-3 right-3 z-10 flex gap-2">
         <button
+          onClick={() => {
+            const map = mapInstanceRef.current;
+            if (map) {
+              map.easeTo({ center: [73.85, 18.52], zoom: 11 });
+            }
+          }}
           className="bg-white px-3 py-2 rounded-lg shadow text-slate-700 text-sm hover:bg-slate-50"
         >
           Reset View
