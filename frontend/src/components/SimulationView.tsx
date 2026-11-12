@@ -174,7 +174,7 @@ export function SimulationView() {
       {selectedRunId && runDetail && (
         <div className="mt-8 bg-white p-6 rounded-lg shadow border border-slate-200">
           <div className="flex justify-between items-center mb-4">
-            <h2 className="text-lg font-bold">Run Details</div>
+            <h2 className="text-lg font-bold">Run Details</h2>
             <button
               onClick={() => {
                 setSelectedRunId('');

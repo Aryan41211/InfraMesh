@@ -146,6 +146,11 @@ Thumbs.db
 *.sublime-project
 *.sublime-workspace
 
+# Frontend
+frontend/node_modules/
+frontend/package-lock.json
+frontend/dist/
+
 # Large datasets and generated outputs (directory-specific rules)
 # Small approved fixtures in data/fixtures/, testing/fixtures/,
 # scenarios/fixtures/ are explicitly allowed and trackable.
