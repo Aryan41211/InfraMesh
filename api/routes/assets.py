@@ -64,6 +64,12 @@ async def create_asset(asset_data: dict[str, Any]) -> dict[str, Any]:
     from domain.provenance import Provenance
     from domain.units import Quantity, Unit  # noqa: F401
 
+    # Validate required fields
+    if not asset_data.get("asset_id", "").strip():
+        raise HTTPException(status_code=400, detail="asset_id must not be empty")
+    if not asset_data.get("label", "").strip():
+        raise HTTPException(status_code=400, detail="label must not be empty")
+
     try:
         asset = Asset(
             asset_id=AssetId(asset_data["asset_id"]),
