@@ -1,0 +1,335 @@
+#!/usr/bin/env pwsh
+#===============================================================================
+# InfraMesh Local Development Launch Script
+#
+# Starts the InfraMesh backend (FastAPI) and frontend (Vite) for local
+# development on Windows 11.
+#
+# Usage:
+#   .\start.ps1
+#
+# Prerequisites:
+#   - Python 3.12+ with pip
+#   - Node.js 18+ with npm
+#   - Frontend dependencies installed (run: cd frontend && npm install)
+#===============================================================================
+
+$ErrorActionPreference = "Stop"
+Set-StrictMode -Version 3.0
+
+#-------------------------------------------------------------------------------
+# Configuration
+#-------------------------------------------------------------------------------
+$SCRIPT_DIR = Split-Path -Parent $MyInvocation.MyCommand.Definition
+$BACKEND_DIR = $SCRIPT_DIR
+$FRONTEND_DIR = Join-Path $SCRIPT_DIR "frontend"
+$LOG_DIR = Join-Path $SCRIPT_DIR "logs"
+$ENV_FILE = Join-Path $SCRIPT_DIR ".env"
+$ENV_EXAMPLE_FILE = Join-Path $SCRIPT_DIR ".env.example"
+
+$BACKEND_PORT = 8000
+$FRONTEND_PORT = 5173
+$BACKEND_URL = "http://localhost:$BACKEND_PORT"
+$FRONTEND_URL = "http://localhost:$FRONTEND_PORT"
+$API_URL = "$BACKEND_URL/api/v1"
+$HEALTH_ENDPOINT = "$BACKEND_URL/health"
+
+$BACKEND_CMD = "python"
+$BACKEND_ARGS = @("-m", "uvicorn", "api.main:app", "--host", "127.0.0.1", "--port", "$BACKEND_PORT", "--reload")
+$FRONTEND_CMD = "npm"
+$FRONTEND_ARGS = @("run", "dev")
+
+#-------------------------------------------------------------------------------
+# State tracking
+#-------------------------------------------------------------------------------
+$backendProcess = $null
+$frontendProcess = $null
+$logFiles = @()
+
+#-------------------------------------------------------------------------------
+# Helper functions
+#-------------------------------------------------------------------------------
+
+function Write-Header {
+    Write-Host ""
+    Write-Host "================================================================================" -ForegroundColor Cyan
+    Write-Host "  InfraMesh - City-Scale Critical Infrastructure Digital Twin" -ForegroundColor Cyan
+    Write-Host "  Local Development Server" -ForegroundColor Cyan
+    Write-Host "================================================================================" -ForegroundColor Cyan
+    Write-Host ""
+}
+
+function Write-Section($title) {
+    Write-Host ""
+    Write-Host "--- $title ---" -ForegroundColor Green
+}
+
+function Write-Success($message) {
+    Write-Host "  [OK] $message" -ForegroundColor Green
+}
+
+function Write-Warning($message) {
+    Write-Host "  [WARN] $message" -ForegroundColor Yellow
+}
+
+function Write-Error-Msg($message) {
+    Write-Host "  [ERROR] $message" -ForegroundColor Red
+}
+
+function Write-Info($message) {
+    Write-Host "  [INFO] $message" -ForegroundColor Gray
+}
+
+function Ensure-Loopback {
+    # Ensure 127.0.0.1 resolves (Windows sometimes has issues)
+    try {
+        [System.Net.Dns]::GetHostEntry("127.0.0.1") | Out-Null
+    } catch {
+        Write-Warning "127.0.0.1 not resolving. Adding to hosts file may be required."
+    }
+}
+
+function Wait-For-Port {
+    param(
+        [string]$Url,
+        [int]$TimeoutSeconds = 30,
+        [string]$Label = "service"
+    )
+
+    $startTime = Get-Date
+    $endTime = $startTime.AddSeconds($TimeoutSeconds)
+
+    while ((Get-Date) -lt $endTime) {
+        try {
+            $response = Invoke-RestMethod -Uri $Url -Method Get -TimeoutSec 2 -ErrorAction SilentlyContinue
+            if ($response) {
+                Write-Success "$Label is ready at $Url"
+                return $true
+            }
+        } catch {
+            # Service not ready yet
+        }
+        Start-Sleep -Milliseconds 500
+    }
+
+    Write-Error-Msg "$Label did not become ready at $Url within $TimeoutSeconds seconds"
+    return $false
+}
+
+function Start-Backend {
+    Write-Section "Starting Backend (FastAPI)"
+
+    # Check Python
+    $pythonVersion = & $BACKEND_CMD --version 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error-Msg "Python is not installed or not in PATH. Please install Python 3.12+."
+        return $false
+    }
+    Write-Info "Python: $pythonVersion"
+
+    # Check FastAPI
+    try {
+        & $BACKEND_CMD -c "import fastapi; print(fastapi.__version__)" | Out-Null
+        Write-Success "FastAPI is installed"
+    } catch {
+        Write-Error-Msg "FastAPI is not installed. Run: pip install fastapi uvicorn"
+        return $false
+    }
+
+    # Create log directory
+    if (-not (Test-Path $LOG_DIR)) {
+        New-Item -ItemType Directory -Path $LOG_DIR | Out-Null
+    }
+
+    $backendLog = Join-Path $LOG_DIR "backend.log"
+    $logFiles += $backendLog
+
+    Write-Info "Starting backend on $BACKEND_URL..."
+    $backendProcess = Start-Process -FilePath $BACKEND_CMD -ArgumentList $BACKEND_ARGS -WorkingDirectory $BACKEND_DIR -RedirectStandardOutput $backendLog -RedirectStandardError $backendLog -PassThru
+
+    # Wait for backend to be ready
+    $backendReady = Wait-For-Port -Url $HEALTH_ENDPOINT -TimeoutSeconds 30 -Label "Backend"
+    if (-not $backendReady) {
+        Write-Error-Msg "Backend failed to start. Check logs at $backendLog"
+        return $false
+    }
+
+    return $true
+}
+
+function Start-Frontend {
+    Write-Section "Starting Frontend (Vite)"
+
+    # Check Node.js
+    $nodeVersion = & node --version 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error-Msg "Node.js is not installed or not in PATH. Please install Node.js 18+."
+        return $false
+    }
+    Write-Info "Node.js: $nodeVersion"
+
+    $npmVersion = & npm --version 2>&1
+    Write-Info "npm: $npmVersion"
+
+    # Check node_modules
+    if (-not (Test-Path (Join-Path $FRONTEND_DIR "node_modules"))) {
+        Write-Error-Msg "Frontend dependencies not installed. Run: cd frontend && npm install"
+        return $false
+    }
+
+    $frontendLog = Join-Path $LOG_DIR "frontend.log"
+    $logFiles += $frontendLog
+
+    Write-Info "Starting frontend on $FRONTEND_URL..."
+    $frontendProcess = Start-Process -FilePath $FRONTEND_CMD -ArgumentList $FRONTEND_ARGS -WorkingDirectory $FRONTEND_DIR -RedirectStandardOutput $frontendLog -RedirectStandardError $frontendLog -PassThru
+
+    # Wait for frontend to be ready (Vite dev server)
+    $frontendReady = Wait-For-Port -Url $FRONTEND_URL -TimeoutSeconds 60 -Label "Frontend"
+    if (-not $frontendReady) {
+        Write-Error-Msg "Frontend failed to start. Check logs at $frontendLog"
+        return $false
+    }
+
+    return $true
+}
+
+function Show-StartupInfo {
+    Write-Section "InfraMesh is Running"
+
+    Write-Host ""
+    Write-Host "  Services:" -ForegroundColor Cyan
+    Write-Host "    Backend (FastAPI):  $BACKEND_URL" -ForegroundColor White
+    Write-Host "    Frontend (Vite):    $FRONTEND_URL" -ForegroundColor White
+    Write-Host "    API Docs:           $BACKEND_URL/docs" -ForegroundColor White
+    Write-Host ""
+    Write-Host "  Open the frontend URL in your browser to use InfraMesh." -ForegroundColor Gray
+    Write-Host ""
+    Write-Host "  Logs:" -ForegroundColor Cyan
+    Write-Host "    Backend: $backendLog" -ForegroundColor Gray
+    Write-Host "    Frontend: $frontendLog" -ForegroundColor Gray
+    Write-Host ""
+    Write-Host "  Press Ctrl+C to stop all services." -ForegroundColor Yellow
+    Write-Host ""
+}
+
+function Cleanup {
+    Write-Section "Shutting Down"
+
+    if ($backendProcess -and -not $backendProcess.HasExited) {
+        Write-Info "Stopping backend (PID $($backendProcess.Id))..."
+        try {
+            Stop-Process -Id $backendProcess.Id -Force -ErrorAction SilentlyContinue
+        } catch {}
+    }
+
+    if ($frontendProcess -and -not $frontendProcess.HasExited) {
+        Write-Info "Stopping frontend (PID $($frontendProcess.Id))..."
+        try {
+            Stop-Process -Id $frontendProcess.Id -Force -ErrorAction SilentlyContinue
+        } catch {}
+    }
+
+    Write-Success "All services stopped."
+    Write-Host ""
+}
+
+#-------------------------------------------------------------------------------
+# Environment setup
+#-------------------------------------------------------------------------------
+
+function Load-Environment {
+    if (-not (Test-Path $ENV_FILE)) {
+        if (Test-Path $ENV_EXAMPLE_FILE) {
+            Write-Warning ".env not found. Copying from .env.example..."
+            Copy-Item -Path $ENV_EXAMPLE_FILE -Destination $ENV_FILE
+        } else {
+            Write-Warning "No .env or .env.example found. Using defaults."
+        }
+    }
+
+    # Load environment variables from .env file (simple key=value parser)
+    if (Test-Path $ENV_FILE) {
+        $envContent = Get-Content -Path $ENV_FILE -Raw
+        $lines = $envContent -split "`n"
+        foreach ($line in $lines) {
+            $line = $line.Trim()
+            if ($line -and -not $line.StartsWith("#")) {
+                if ($line -match "^([^=]+)=(.*)$") {
+                    $key = $Matches[1].Trim()
+                    $value = $Matches[2].Trim().Trim('"')
+                    [System.Environment]::SetEnvironmentVariable($key, $value, [System.EnvironmentVariableTarget]::Process)
+                }
+            }
+        }
+        Write-Success "Environment loaded from .env"
+    }
+}
+
+#-------------------------------------------------------------------------------
+# Main
+#-------------------------------------------------------------------------------
+
+Write-Header
+
+Ensure-Loopback
+Load-Environment
+
+# Validate prerequisites
+$errors = @()
+
+if (-not (Test-Path (Join-Path $FRONTEND_DIR "node_modules"))) {
+    $errors += "Frontend dependencies not installed. Run: cd frontend && npm install"
+}
+
+if ($errors.Count -gt 0) {
+    Write-Section "Prerequisites Check - FAILED"
+    foreach ($e in $errors) {
+        Write-Error-Msg $e
+    }
+    Write-Host ""
+    Write-Host "Please resolve the above issues and run .\start.ps1 again." -ForegroundColor Yellow
+    exit 1
+}
+
+Write-Section "Prerequisites Check - PASSED"
+
+# Start services
+$backendOk = Start-Backend
+if (-not $backendOk) {
+    Cleanup
+    exit 1
+}
+
+$frontendOk = Start-Frontend
+if (-not $frontendOk) {
+    Cleanup
+    exit 1
+}
+
+Show-StartupInfo
+
+# Register cleanup on exit
+Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action {
+    Cleanup
+} | Out-Null
+
+# Keep the script running until Ctrl+C
+try {
+    while ($true) {
+        Start-Sleep -Seconds 5
+
+        # Check if processes are still running
+        if ($backendProcess -and $backendProcess.HasExited) {
+            Write-Error-Msg "Backend process exited unexpectedly. Check logs at $backendLog"
+            break
+        }
+        if ($frontendProcess -and $frontendProcess.HasExited) {
+            Write-Error-Msg "Frontend process exited unexpectedly. Check logs at $frontendLog"
+            break
+        }
+    }
+} catch {
+    # Ctrl+C or other interrupt
+} finally {
+    Cleanup
+}
