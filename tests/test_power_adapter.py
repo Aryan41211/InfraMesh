@@ -13,8 +13,12 @@ These tests verify the power adapter contract. They validate:
 
 from __future__ import annotations
 
-import pandapower as pp
 import pytest
+
+try:  # optional solver dependency
+    import pandapower as pp
+except ImportError:  # pragma: no cover - exercised only without pandapower
+    pp = None
 
 from adapters.power import PowerAdapter, PowerAdapterConfig
 from adapters.power.power_adapter import PANDAPOWER_AVAILABLE, PANDAPOWER_VERSION
@@ -156,6 +160,7 @@ def test_config_hash_changes_with_config():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
 def test_build_with_pandapower_input_when_available_works():
     """build(None) works (synthetic); build(object) works when pandapower installed."""
     adapter = PowerAdapter()
@@ -175,9 +180,8 @@ def test_build_with_pandapower_input_when_available_works():
 
 
 def test_pandapower_available_flag():
-    """PANDAPOWER_AVAILABLE reflects the environment (True here)."""
-    # pandapower is installed in this environment, so the flag must be True.
-    assert PANDAPOWER_AVAILABLE is True
+    """PANDAPOWER_AVAILABLE reflects whether pandapower can be imported."""
+    assert PANDAPOWER_AVAILABLE is (pp is not None)
 
 
 # ---------------------------------------------------------------------------
