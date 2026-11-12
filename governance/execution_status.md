@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-11-12  
 **Current branch:** main  
-**HEAD:** 0570657  
-**Total commits:** 49  
+**HEAD:** a6f1e62  
+**Total commits:** 50  
 **Working tree:** clean  
 **origin/main:** synchronized
 
@@ -16,8 +16,8 @@
 | P2 — Independent domain adapters | COMPLETE | Power (pandapower), Water (WNTR/EPANET), Transport (NetworkX) adapters with synthetic fixture support; all degrade gracefully when solver not installed | 55 |
 | P3 — Co-simulation coordinator | COMPLETE | One clock, deterministic event ordering, macro-step policy, adapter calls, run manifest | 18 |
 | P4 — Dependencies and first scenario | COMPLETE | Service-port DAG, response curves, thresholds, delays, hysteresis, backup endurance, causal explanations, isolated-vs-coupled comparison | 23 |
-| P5 — Recovery policies | IN_PROGRESS | Repair-task/resource model, travel-time, FIFO/shortest-duration/criticality-first/dependency-aware greedy | — |
-| P6 — Metrics, sensitivity and optimization | NOT_STARTED | Service curves, resilience integrals, T90, sensitivity, uncertainty | — |
+| P5 — Recovery policies | COMPLETE | Repair-task/resource model, travel-time, FIFO/shortest-duration/criticality-first/dependency-aware greedy policies | 19 |
+| P6 — Metrics, sensitivity and optimization | IN_PROGRESS | Service curves, resilience integrals, T90 with dwell, deficits, sensitivity and uncertainty | — |
 | P7 — UI and mapping | NOT_STARTED | MapLibre context map, provenance layers, scenario/run inspection | — |
 | P8 — Research validation | NOT_STARTED | Related-work matrix, statistical analysis, negative results | — |
 | P9 — Hardening and safe release | NOT_STARTED | Security tests, dependency/license scan, SBOM, backup/restore | — |
@@ -25,7 +25,7 @@
 
 ## Test Suite
 
-- **Total tests:** 189 (all passing)
+- **Total tests:** 208 (all passing)
 - **test_domain.py:** 22
 - **test_p1_audit.py:** 10
 - **test_serialization.py:** 61
@@ -36,6 +36,7 @@
 - **test_coordinator.py:** 18
 - **test_dependency_evaluator.py:** 14
 - **test_scenario.py:** 9
+- **test_recovery.py:** 19
 
 ## Open P0 Conditions (blocking P2 benchmark validation)
 
@@ -52,4 +53,7 @@
 
 ## Next Task
 
-Implement P5 — Recovery policies: repair-task/resource model, travel-time approximation, FIFO/shortest-duration/criticality-first/dependency-aware greedy policies. Gate: feasible schedules and paired comparison under fixed resources.
+Implement P6 — Metrics, sensitivity and optimization: service curves,
+resilience integrals, T90 with dwell, deficits, sensitivity and
+uncertainty. Evaluate CP-SAT/MILP only where formulation/integer
+scaling are justified.
