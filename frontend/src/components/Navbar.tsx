@@ -1,9 +1,7 @@
-import { Link, useLocation, NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { PanelLeft, Map, LayoutDashboard, Settings, Activity } from 'lucide-react';
 
 export function Navbar() {
-  const location = useLocation();
-
   const navItems = [
     { path: '/', label: 'Dashboard', icon: LayoutDashboard },
     { path: '/assets', label: 'Assets', icon: PanelLeft },
