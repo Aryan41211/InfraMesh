@@ -194,3 +194,38 @@ will build against. No physical accuracy claims are made; calibration
 requires observed data (out of scope for MVP).
 
 **Ready for P2 (domain adapters) pending user acceptance.**
+
+---
+
+## Appendix A — Independent audit findings (2026-11-12)
+
+An independent audit of this report was performed against the `domain/`
+package and test suite; full records live in `governance/audit/`
+(`p1_verification.md`, `p2_readiness.md`, `audit_evidence.md`,
+`audit_summary.md`) and the verification tests in `tests/test_p1_audit.py`.
+
+**Audit verdict:** P1 implementation verified complete and tested
+(32/32 tests: 22 P1 tests + 10 audit verification tests). P1 ready for P2
+pending user acceptance and resolution of the open P0 conditions.
+
+**Findings:**
+
+- **F-1 (minor, documentation):** Report §2.10 states the synthetic fixture
+  has "transport: 3 nodes/2 segments"; `domain/fixtures.py` implements 2 road
+  nodes / 1 road segment and 1 power load (not 2). The `fixtures.py` docstring
+  also lists a third dependency ("road closure → crew travel") that is not
+  implemented (only power→pump and pump→water pressure exist). Actual fixture:
+  17 assets (5 power, 7 water, 3 transport, 2 facilities), 4 ports, 2
+  dependencies (both ASSUMED), 6 topology nodes, 3 edges, stable SHA-256
+  content hash. Recommend aligning report §2.10/§3 and `fixtures.py` docstring
+  with code.
+- **F-2 (minor, housekeeping):** `pack_manifest.json` (revision 2026-11-10)
+  omits this report and the audit artifacts; manifest regenerated per
+  `governance/audit_corrections.md`.
+- **F-3 (expected, not a defect):** P2 domain adapters are absent by design
+  (deferred to P2); no `adapters/` package exists.
+
+**Audit evidence:** zero FastAPI/pandapower/WNTR/NetworkX imports in
+`domain/` (static AST scan); `python -m pytest tests/test_domain.py
+tests/test_p1_audit.py` → 32 passed; deterministic content hash confirmed on
+rebuild of `build_synthetic_district()`.
