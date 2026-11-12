@@ -48,7 +48,7 @@
 - Several papers were checked only through metadata/abstract; see `references/source_audit.md`.
 - Dataset selection remains P0. No source dataset is claimed as downloaded/validated.
 - Versions are a snapshot at audit time; re-check before installation.
-- The project remains unimplemented until repository evidence exists.
+- At the 2026-11-10 audit the project was unimplemented; implementation evidence now exists (see `governance/execution_status.md`).
 
 ## 2026-11-12 — P1/P2 implementation audit
 
@@ -59,3 +59,37 @@ open P0 benchmark/licensing conditions. Findings: F-1 fixture scope overstated
 in report/fixtures.py docstring; F-2 pack manifest stale; F-3 P2 adapters
 absent by design (deferred phase). `pack_manifest.json` regenerated; audit
 artifacts filed under `governance/audit/`.
+
+## 2026-11-12 — Post-release numerical and documentation audit
+
+Corrected solver-result documentation after reproducing both feasibility
+fixtures with the exact documented configuration and reading raw solver fields.
+
+- **WNTR Net3:** earlier status text claimed "169 nodes with negative pressure".
+  The correct result is **8 negative-pressure observations on one node (node 10)**
+  out of a 169-timestep × 97-node result matrix; 169 is the timestep count, not a
+  node count. Pressure is gauge head in **metres** and flow is **m³/s** (WNTR
+  returns SI regardless of GPM inputs); prior "psi" and "L/s" labels were wrong.
+  Node 10 is the zero-base-demand suction side of Pump 10, so the reading is
+  structural pump-suction head, not a demand-driven deficit and not an InfraMesh
+  defect. A separate PDD experiment (required pressure 20 m) produced identical
+  pressure results; higher required pressures introduced demand shortfalls but
+  did not remove the node-10 anomaly.
+- **IEEE 30-bus:** the 1.082 pu maximum voltage is the intentional generator
+  set-point at bus 10, not an anomaly. Against ±10% there is no violation; 5
+  buses exceed 1.05 pu under a stricter ±5% band. Line `max_i_ka` is the
+  placeholder `99999.0`, so line loading percentages are not physically
+  meaningful; actual maximum line current is 0.7223 kA and maximum transformer
+  loading is 45.92%.
+- **Phase accounting:** the roadmap defines exactly 11 phases (P0–P10). The P1
+  hardening sprint is a workstream within P1, not a twelfth phase; status tables
+  now use 11 rows.
+- **Regression coverage:** added `tests/test_solver_numerics.py` (11 tests) to
+  lock the audited numerical behaviour; total suite is 267 tests.
+- **Metrics correctness:** `ResilienceResult.resilience_score` now normalises
+  service loss by `baseline_availability × horizon` instead of horizon alone,
+  with regression tests for non-unit baselines.
+- **Pack manifest:** regenerated from git-tracked Markdown only (72 files),
+  removing 210 `frontend/node_modules` README entries. Added
+  `ops/regenerate_pack_manifest.py` for reproducibility.
+
