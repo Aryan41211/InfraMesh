@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, Play, Clock, AlertTriangle } from 'lucide-react';
+import { Plus, Play, Clock } from 'lucide-react';
 import {
   createScenario,
   addScenarioEvent,
@@ -102,7 +102,10 @@ export function ScenarioBuilder() {
                   type="text"
                   value={newScenario.scenario_id}
                   onChange={(e) =>
-                    setNewScenario({ ...newScenario, scenario_id: e.target.value })
+                    setNewScenario({
+                      ...newScenario,
+                      scenario_id: e.target.value,
+                    })
                   }
                   className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
                   placeholder="e.g. scenario:power_disruption_1"
@@ -124,7 +127,10 @@ export function ScenarioBuilder() {
                 <textarea
                   value={newScenario.description}
                   onChange={(e) =>
-                    setNewScenario({ ...newScenario, description: e.target.value })
+                    setNewScenario({
+                      ...newScenario,
+                      description: e.target.value,
+                    })
                   }
                   className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
                   rows={2}
@@ -132,7 +138,9 @@ export function ScenarioBuilder() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1">Horizon (seconds)</label>
+                  <label className="block text-sm font-medium mb-1">
+                    Horizon (seconds)
+                  </label>
                   <input
                     type="number"
                     value={newScenario.horizon_seconds}
@@ -146,14 +154,17 @@ export function ScenarioBuilder() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">Macro Step (seconds)</label>
+                  <label className="block text-sm font-medium mb-1">
+                    Macro Step (seconds)
+                  </label>
                   <input
                     type="number"
                     value={newScenario.macro_step_seconds}
                     onChange={(e) =>
                       setNewScenario({
                         ...newScenario,
-                        macro_step_seconds: parseInt(e.target.value) || 300,
+                        macro_step_seconds:
+                          parseInt(e.target.value) || 300,
                       })
                     }
                     className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
@@ -182,52 +193,73 @@ export function ScenarioBuilder() {
                     value={newEvent.event_id}
                     onChange={(e) =>
                       setNewEvent({ ...newEvent, event_id: e.target.value })
-                  }
-                  className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
-                  placeholder="e.g. evt:disruption_1"
-                />
-              </div>
+                    }
+                    className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
+                    placeholder="e.g. evt:disruption_1"
+                  />
+                </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">Time (seconds)</label>
+                  <label className="block text-sm font-medium mb-1">
+                    Time (seconds)
+                  </label>
                   <input
                     type="number"
                     value={newEvent.simulation_time}
                     onChange={(e) =>
                       setNewEvent({
                         ...newEvent,
-                        simulation_time: parseFloat(e.target.value) || 0,
+                        simulation_time:
+                          parseFloat(e.target.value) || 0,
                       })
-                  }
-                  className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
-                />
+                    }
+                    className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1">Event Type</label>
+                  <label className="block text-sm font-medium mb-1">
+                    Event Type
+                  </label>
                   <select
                     value={newEvent.event_type}
                     onChange={(e) =>
-                      setNewEvent({ ...newEvent, event_type: e.target.value as any })
+                      setNewEvent({
+                        ...newEvent,
+                        event_type: e.target.value as any,
+                      })
                     }
                     className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="power_disruption">Power Disruption</option>
-                    <option value="water_disruption">Water Disruption</option>
+                    <option value="power_disruption">
+                      Power Disruption
+                    </option>
+                    <option value="water_disruption">
+                      Water Disruption
+                    </option>
                     <option value="road_closure">Road Closure</option>
-                    <option value="repair_complete">Repair Complete</option>
+                    <option value="repair_complete">
+                      Repair Complete
+                    </option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">Target Asset</label>
+                  <label className="block text-sm font-medium mb-1">
+                    Target Asset
+                  </label>
                   <input
                     type="text"
                     value={newEvent.target_asset_id}
                     onChange={(e) =>
-                      setNewEvent({ ...newEvent, target_asset_id: e.target.value })
-                  }
-                  className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
-                  placeholder="e.g. asset:pump_ab"
-                />
+                      setNewEvent({
+                        ...newEvent,
+                        target_asset_id: e.target.value,
+                      })
+                    }
+                    className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
+                    placeholder="e.g. asset:pump_ab"
+                  />
+                </div>
               </div>
               <button
                 type="submit"
@@ -262,9 +294,7 @@ export function ScenarioBuilder() {
                         {s.scenario_id} • {s.event_count} events
                       </div>
                     </div>
-                    <div className="text-xs text-slate-400">
-                      {s.version}
-                    </div>
+                    <div className="text-xs text-slate-400">{s.version}</div>
                   </div>
                 </div>
               ))}
@@ -278,17 +308,27 @@ export function ScenarioBuilder() {
 
           {selectedScenarioId && (
             <div className="mt-6 bg-blue-50 p-4 rounded-lg border border-blue-200">
-              <h3 className="font-medium text-blue-900 mb-3">Selected: {selectedScenarioId}</h3>
+              <h3 className="font-medium text-blue-900 mb-3">
+                Selected: {selectedScenarioId}
+              </h3>
               <div className="mb-3">
-                <label className="block text-xs font-medium text-blue-700 mb-1">Events ({events.length})</label>
+                <label className="block text-xs font-medium text-blue-700 mb-1">
+                  Events ({events.length})
+                </label>
                 <div className="space-y-1">
                   {events.map((e: ScenarioEvent) => (
-                    <div key={e.event_id} className="text-xs bg-white p-2 rounded border border-slate-200">
-                      {e.simulation_time}s — {e.event_type} → {e.target_asset_id}
+                    <div
+                      key={e.event_id}
+                      className="text-xs bg-white p-2 rounded border border-slate-200"
+                    >
+                      {e.simulation_time}s — {e.event_type} →{' '}
+                      {e.target_asset_id}
                     </div>
                   ))}
                   {events.length === 0 && (
-                    <div className="text-xs text-slate-400">No events added yet</div>
+                    <div className="text-xs text-slate-400">
+                      No events added yet
+                    </div>
                   )}
                 </div>
               </div>
@@ -297,7 +337,11 @@ export function ScenarioBuilder() {
                 disabled={loading}
                 className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2"
               >
-                {loading ? 'Running...' : (
+                {loading ? (
+                  <>
+                    <Play className="w-4 h-4" /> Running...
+                  </>
+                ) : (
                   <>
                     <Play className="w-4 h-4" /> Run Scenario
                   </>
@@ -308,20 +352,43 @@ export function ScenarioBuilder() {
 
           {runResult && (
             <div className="mt-6 bg-green-50 p-4 rounded-lg border border-green-200">
-              <h3 className="font-medium text-green-900 mb-3">Run Complete</h3>
+              <h3 className="font-medium text-green-900 mb-3">
+                Run Complete
+              </h3>
               <div className="space-y-1 text-sm">
-                <div><span className="font-medium">Mode:</span> {runResult.run_mode}</div>
-                <div><span className="font-medium">End Time:</span> {runResult.simulation_end_time}s</div>
-                <div><span className="font-medium">Events Processed:</span> {runResult.events_processed}</div>
-                <div><span className="font-medium">Run Hash:</span> {runResult.run_hash?.slice(0, 16)}...</div>
+                <div>
+                  <span className="font-medium">Mode:</span>{' '}
+                  {runResult.run_mode}
+                </div>
+                <div>
+                  <span className="font-medium">End Time:</span>{' '}
+                  {runResult.simulation_end_time}s
+                </div>
+                <div>
+                  <span className="font-medium">Events Processed:</span>{' '}
+                  {runResult.events_processed}
+                </div>
+                <div>
+                  <span className="font-medium">Run Hash:</span>{' '}
+                  {runResult.run_hash?.slice(0, 16)}...
+                </div>
               </div>
               <div className="mt-3">
-                <h4 className="text-xs font-medium text-green-700 mb-2">Service Deficits</h4>
+                <h4 className="text-xs font-medium text-green-700 mb-2">
+                  Service Deficits
+                </h4>
                 <div className="space-y-1">
-                  {Object.entries(runResult.service_deficits || {}).map(([port, deficit]) => (
-                    <div key={port} className="text-xs bg-white p-2 rounded border border-slate-200 flex justify-between">
+                  {Object.entries(
+                    runResult.service_deficits || {}
+                  ).map(([port, deficit]) => (
+                    <div
+                      key={port}
+                      className="text-xs bg-white p-2 rounded border border-slate-200 flex justify-between"
+                    >
                       <span>{port}</span>
-                      <span className="font-mono">{Number(deficit).toFixed(3)}</span>
+                      <span className="font-mono">
+                        {Number(deficit).toFixed(3)}
+                      </span>
                     </div>
                   ))}
                 </div>
