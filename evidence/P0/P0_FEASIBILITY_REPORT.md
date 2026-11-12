@@ -104,8 +104,9 @@ All experiments run in `.venv_p0` (project-local, not committed), using only bui
 ### 5.2 WNTR / EPANET — extended-period hydraulics (EXPERIMENT: `evidence/P0/experiment_wntr.py`)
 - Built-in fixture: `wntr/library/networks/Net3.inp` — 92 junctions, 117 pipes, 3 tanks, 2 pumps, 2 reservoirs.
 - `WNTRSimulator.run_sim()` completed: **True**.
-- Pressure result shape: (169 time steps, 97 nodes); flow result shape: (169, 119 links).
-- Min pressure: -0.66 psi; max: 93.35 psi (negative values indicate demand-driven deficits in the test network, expected for a raw fixture).
+- Pressure result shape: (169 time steps, 97 nodes); flow result shape: (169, 119 links). The 97 nodes are 92 junctions + 3 tanks + 2 reservoirs.
+- WNTR returns SI results regardless of the GPM input units: node pressure is gauge head in **metres** and link flow is **m3/s** (not psi or L/s).
+- Min pressure: -0.66 m; max: 93.35 m. The only sub-atmospheric readings are **8 observations on a single zero-demand node** (node 10, the suction side of Pump 10). This is structural pump-suction head, not a demand-driven deficit; it persists under a pressure-dependent-demand (PDD) re-run and is uncalibrated raw-fixture behaviour, not an InfraMesh defect.
 - **Result: VERIFIED.** WNTR 1.5.0 runs EPANET-compatible extended-period hydraulics and returns time-indexed pressure/flow outputs.
 
 ### 5.3 NetworkX — road graph, closures, routing (EXPERIMENT: `evidence/P0/experiment_networkx.py`)
