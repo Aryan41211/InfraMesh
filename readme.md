@@ -10,8 +10,10 @@
 .\start.ps1
 ```
 
-- Backend: <http://localhost:8000> (health at `/health`, docs at `/docs`)
-- Frontend: <http://localhost:5173>
+- Backend: <http://127.0.0.1:8000> (health at `/health`, docs at `/docs`)
+- Frontend: <http://127.0.0.1:5173>
+
+The launcher binds both services to IPv4 loopback: on Windows `localhost` resolves to `::1` first, which adds a ~2 s fallback delay and fails readiness probes against an IPv4-only listener.
 
 Configuration is read from `.env` (see `.env.example`). Install dependencies with `pip install -r requirements.txt` and `npm ci` inside `frontend/` if they are not already present.
 

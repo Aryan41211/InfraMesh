@@ -3,7 +3,6 @@
 **Last updated:** 2026-11-12  
 **Current branch:** main  
 **HEAD / origin/main:** synchronized (verify with `git rev-parse HEAD origin/main`)  
-**Total commits:** 90 at the time of this update  
 **Working tree:** clean
 
 ## Phase Summary — All 11 Phases Implemented
@@ -27,7 +26,7 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 267 (all passing locally)
+- **Total tests:** 270 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 18
 - test_coordinator.py: 18
@@ -38,7 +37,7 @@ workstream *within* P1, not a separate phase.
 - test_power_adapter.py: 17
 - test_recovery.py: 19
 - test_scenario.py: 9
-- test_security.py: 9
+- test_security.py: 12
 - test_serialization.py: 61
 - test_solver_numerics.py: 11
 - test_transport_adapter.py: 14
@@ -130,12 +129,14 @@ workstream *within* P1, not a separate phase.
 | POST | /api/v1/metrics/deficit |
 | POST | /api/v1/metrics/t90 |
 
-## Local Launch
+## Local Launch (verified 2026-11-12)
 
-- `.\start.ps1` starts backend (FastAPI on :8000) and frontend (Vite on :5173)
-- `.env.example` provides configuration template
-- Backend health: `GET http://localhost:8000/health` → `{"status": "healthy"}`
-- API docs: `http://localhost:8000/docs`
+- `.\start.ps1` starts backend (FastAPI on 127.0.0.1:8000) and frontend (Vite on 127.0.0.1:5173)
+- `.env.example` provides configuration template (CORS allow-list via `INFRAMESH_CORS_ORIGINS`)
+- Backend health: `GET http://127.0.0.1:8000/health` → `{"status": "healthy"}`
+- API docs: `http://127.0.0.1:8000/docs`
+- Vite proxies `/api` to the backend on `127.0.0.1:8000`, so the browser UI is same-origin
+- Ctrl+C (or a service exiting) stops both process trees
 
 ## All Phases Implemented
 
