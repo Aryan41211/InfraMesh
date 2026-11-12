@@ -7,7 +7,10 @@
 `governance/project_status.md`, `evidence/P0/p0_gate_report.md`,
 `P1_IMPLEMENTATION_REPORT.md` §6, `architecture/system_architecture.md` module map,
 `architecture/data_model.md`, `governance/risk_register.md`  
-**Auditor verdict:** P2 readiness — **CONDITIONAL YES** (same verdict as P1 report §6).
+**Verification verdict:** P2 readiness — **CONDITIONAL YES** (same verdict as P1 report §6).  
+This verification is an internal consistency check performed by the project
+maintainer; it is not an independent external audit unless an external
+reviewer has independently confirmed it.
 
 ---
 
@@ -68,7 +71,7 @@ a reference fixture for adapter development and regression tests.
 |---|---|---|
 | No `adapters/` package (`adapters/power/`, `adapters/water/`, `adapters/transport/` absent) | `P1_IMPLEMENTATION_REPORT.md` §1; roadmap §P2 | Yes — core P2 deliverable missing |
 | No benchmark power/water case selected or license-approved | `evidence/P0/p0_gate_report.md` §2 rows 1-3; §4 (SimBench / EPANET candidates NOT selected) | Yes — open P0 condition; P2 reference cases undefined |
-| PostGIS unconfirmed; SQLite/file prototype adopted | `evidence/P0/p0_gate_report.md` §5; ADR-008 | Conditional — prototype acceptable with migration path |
+| PostGIS deferred; SQLite/file prototype adopted | `evidence/P0/p0_gate_report.md` §5; ADR-008 | Conditional — prototype acceptable with migration path; PostGIS is deferred, not an unresolved blocker |
 | Simulation coordinator (P3) absent; coupling semantics unvalidated | `P1_IMPLEMENTATION_REPORT.md` §5; `governance/project_status.md` §Not yet done | Conditional for P2 gate (adapter self-validation is enough) |
 | Novelty not established (related-work review pending) | `P1_IMPLEMENTATION_REPORT.md` §5; risk R-08 | No — research-stage concern |
 
@@ -103,10 +106,17 @@ a reference fixture for adapter development and regression tests.
 ## 6. Verdict
 
 **CONDITIONAL YES.** The contracts P2 depends on are complete, typed, validated
-and reproducible (P1 complete, 32/32 tests across P1 suite + audit suite).
-Nothing in P1 blocks starting P2 work. P2 cannot pass its gate until:
+and reproducible (P1 complete, tests across test_domain.py, test_p1_audit.py
+and test_serialization.py all passing). Nothing in P1 blocks starting P2 work.
+P2 cannot pass its gate until:
 (a) the open P0 benchmark/licensing conditions are resolved, and
 (b) each adapter passes standalone validation before any coupling.
+
+**P2 adapter development using approved fixtures:** P2 adapter development may
+proceed using the approved small synthetic fixtures (`domain/fixtures.py`) as
+reference inputs. Benchmark-specific conclusions (e.g. performance numbers,
+validation against SimBench or WNTR test networks) remain blocked until exact
+benchmark cases are selected and license-approved (open P0 condition).
 
 ## 7. Recommended P2 entry sequence
 

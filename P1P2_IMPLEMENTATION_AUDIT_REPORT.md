@@ -9,11 +9,14 @@
 
 ## 1. Audit scope and method
 
-This report documents an independent, claim-by-claim implementation audit of
-P1 (canonical infrastructure model and fixtures) against `P1_IMPLEMENTATION_REPORT.md`,
-plus a P2 readiness assessment (independent domain adapters: power, water,
-transport). The audit verifies that the implementation matches its own
-documentation, the project architecture, and the mandatory phase-gate rules.
+This report documents an internal, claim-by-claim verification of the P1
+implementation (canonical infrastructure model and fixtures) against
+`P1_IMPLEMENTATION_REPORT.md`, plus a P2 readiness assessment (independent
+domain adapters: power, water, transport). The verification checks that the
+implementation matches its own documentation, the project architecture, and
+the mandatory phase-gate rules. This is an internal consistency check
+performed by the project maintainer; it is not an independent external audit
+unless an external reviewer has independently confirmed it.
 
 ### Method
 1. Read every source file under audit in full: `domain/*.py` (10 files),

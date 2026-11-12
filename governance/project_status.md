@@ -1,9 +1,9 @@
 # Project Status — Source of Truth
 
 **Last pack audit:** 2026-11-10  
-**Implementation status:** P1 complete — canonical infrastructure model implemented, tested and independently audited (32/32 tests including the P1 audit verification suite; see governance/audit/). Ready for P2 pending user acceptance.  
+**Implementation status:** P1 complete — canonical infrastructure model implemented, tested and internally verified (93 tests across test_domain.py, test_p1_audit.py and test_serialization.py; see governance/audit/). Hardening applied: fixture composition corrected (F-1 resolved), typed property schemas, hardened serialization (model/scenario/run/result hashes), unit hardening (offset/gauge/power-energy/flow-volume), dependency invariants, immutability. Ready for P2 pending user acceptance.  
 **Active phase:** P1 complete; P2 — independent domain adapters (pending user acceptance and open P0 conditions: benchmark case selection and licensing).  
-**Current deliverable:** canonical asset/service/dependency domain model with synthetic fixtures and test suite; P1/P2 audit recorded in governance/audit/ (findings F-1, F-2, F-3).
+**Current deliverable:** canonical asset/service/dependency domain model with synthetic fixtures and test suite; P1 hardening recorded in P1_HARDENING_REPORT.md and governance/audit/ (F-1 resolved, F-2 resolved, F-3 expected).
 
 ## Confirmed in this pack
 
@@ -11,10 +11,10 @@
 - Key literature/datasets are identified with verification depth in `references/source_audit.md`.
 - Major broken/outdated links and architecture ambiguities were corrected.
 - Roadmap and phase-gate templates are defined.
-- P0 feasibility report created: `evidence/P0/P0_FEASIBILITY_REPORT.md` with five simulator compatibility experiments (pandapower, WNTR/EPANET, NetworkX, FastAPI, PostgreSQL) — four PASS, one BLOCKED (PostGIS confirmation).
+- P0 feasibility report created: `evidence/P0/P0_FEASIBILITY_REPORT.md` with five simulator compatibility experiments (pandapower, WNTR/EPANET, NetworkX, FastAPI, PostgreSQL) — four PASS, one deferred (PostGIS; SQLite/file prototype adopted per ADR-008, PostGIS deferred to a later phase).
 - Core simulator stack verified on Python 3.12.10: pandapower 3.5.6, WNTR 1.5.0, NetworkX 3.7, FastAPI 0.162.3, GeoPandas 1.2.0, Shapely 2.2.0, pyproj 3.8.0.
 - P1 canonical domain model implemented in `domain/`: IDs, provenance, units, assets, service ports, topology, dependencies, DAG validation, serialization/content hash, synthetic fixtures.
-- P1 test suite `tests/test_domain.py`: 22 tests, all passing.
+- P1 test suite `tests/test_domain.py`: 22 tests, all passing; plus `tests/test_p1_audit.py` (10 tests) and `tests/test_serialization.py` (61 tests), all passing.
 
 ## Not yet done — do not claim complete
 

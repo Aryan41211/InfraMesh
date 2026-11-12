@@ -4,7 +4,7 @@
 **Phase audited:** P1 — Canonical model and fixtures  
 **Audit report date:** 2026-11-12  
 **Audited artifact:** `P1_IMPLEMENTATION_REPORT.md` (DRAFT, pending user acceptance) + `domain/` package + `tests/test_domain.py` + `tests/test_p1_audit.py`  
-**Auditor outcome:** P1 implementation is complete, tested, and consistent with its report, subject to findings F-1 and F-2 below.
+**Verification outcome:** P1 implementation is complete, tested, and consistent with its report, subject to findings F-1 (resolved) and F-2 (resolved) below. This verification is an internal consistency check performed by the project maintainer; it is not an independent external audit unless an external reviewer has independently confirmed it.
 
 ---
 

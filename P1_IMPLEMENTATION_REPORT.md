@@ -214,12 +214,15 @@ No physical accuracy claims are made; calibration requires observed data
 
 ---
 
-## Appendix A — Independent audit findings (2026-11-12)
+## Appendix A — Internal verification findings (2026-11-12)
 
-An independent audit of this report was performed against the `domain/`
+An internal verification of this report was performed against the `domain/`
 package and test suite; full records live in `governance/audit/`
 (`p1_verification.md`, `p2_readiness.md`, `audit_evidence.md`,
 `audit_summary.md`) and the verification tests in `tests/test_p1_audit.py`.
+This is an internal consistency check performed by the project maintainer;
+it is not an independent external audit unless an external reviewer has
+independently confirmed it.
 
 **Audit verdict:** P1 implementation verified complete and tested
 (32/32 tests: 22 P1 tests + 10 audit verification tests). P1 ready for P2
