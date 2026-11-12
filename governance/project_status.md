@@ -1,9 +1,9 @@
 # Project Status — Source of Truth
 
 **Last pack audit:** 2026-11-10  
-**Implementation status:** P1 in progress — canonical infrastructure model implemented and tested.  
-**Active phase:** P1 — canonical model and fixtures.  
-**Current deliverable:** canonical asset/service/dependency domain model with synthetic fixtures and test suite.
+**Implementation status:** P1 complete — canonical infrastructure model implemented, tested and independently audited (32/32 tests including the P1 audit verification suite; see governance/audit/). Ready for P2 pending user acceptance.  
+**Active phase:** P1 complete; P2 — independent domain adapters (pending user acceptance and open P0 conditions: benchmark case selection and licensing).  
+**Current deliverable:** canonical asset/service/dependency domain model with synthetic fixtures and test suite; P1/P2 audit recorded in governance/audit/ (findings F-1, F-2, F-3).
 
 ## Confirmed in this pack
 
