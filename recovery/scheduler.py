@@ -9,7 +9,7 @@ Gate: feasible schedules and paired comparison under fixed resources.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 
 from .policy import (
@@ -17,10 +17,6 @@ from .policy import (
     PolicyResult,
     RepairSchedule,
     PolicyType,
-    FIFOPolicy,
-    ShortestDurationPolicy,
-    CriticalityFirstPolicy,
-    DependencyAwarePolicy,
 )
 from .repair_resource import RepairResource, travel_time_hours
 from .repair_task import RepairTask, RepairStatus

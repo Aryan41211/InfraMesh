@@ -12,13 +12,12 @@ each affected consumer port.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Optional
 
 from domain.dependency import Dependency, DependencyResponse
 from domain.graph import DependencyGraph, CycleError
-from domain.ids import AssetId, DependencyId, PortId
-from domain.port import PortDirection, ServicePort
-from domain.provenance import Provenance
+from domain.ids import PortId
+from domain.port import ServicePort
 from domain.serialization import model_hash
 
 from .response import ResponseFunction, ResponseType

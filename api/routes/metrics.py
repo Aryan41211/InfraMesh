@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from metrics.service_curve import ServiceCurve, ServiceCurvePoint
+from metrics.service_curve import ServiceCurve
 from metrics.resilience import ResilienceMetrics
 from metrics.deficit import DeficitMetrics
 from metrics.t90 import compute_t90

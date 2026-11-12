@@ -12,7 +12,6 @@ from fastapi import APIRouter, HTTPException
 from simulation.coordinator import (
     SimulationCoordinator,
     CoordinatorConfig,
-    CoordinatorStatus,
 )
 
 router = APIRouter()

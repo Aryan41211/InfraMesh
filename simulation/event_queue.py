@@ -8,7 +8,6 @@ always produces the same dequeue order.
 from __future__ import annotations
 
 import heapq
-from typing import Any
 
 from .event import SimulationEvent
 

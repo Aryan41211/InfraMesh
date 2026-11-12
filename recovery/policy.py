@@ -16,9 +16,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
 
-from domain.ids import AssetId
 
-from .repair_task import RepairTask, RepairStatus
+from .repair_task import RepairTask
 
 
 class PolicyType(str, Enum):

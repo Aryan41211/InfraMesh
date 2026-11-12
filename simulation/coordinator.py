@@ -12,15 +12,14 @@ No cyclic coupling: the coordinator evaluates dependencies in DAG order
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Optional
 
-from adapters.base import BaseAdapter, AdapterResult, AdapterStatus
+from adapters.base import BaseAdapter
 from domain.dependency import Dependency
 from domain.graph import DependencyGraph, CycleError
 from domain.serialization import model_hash
-from domain.units import Quantity, Unit
 
 from .event import EventType, SimulationEvent
 from .event_queue import EventQueue
