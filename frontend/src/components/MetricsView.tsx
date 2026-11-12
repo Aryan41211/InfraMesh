@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Activity, TrendingUp, Clock, Target } from 'lucide-react';
+import { useState } from 'react';
+import { Activity, TrendingUp, Target } from 'lucide-react';
 import {
   computeResilience,
   computeDeficit,
