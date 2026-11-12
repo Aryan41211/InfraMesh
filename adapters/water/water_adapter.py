@@ -510,7 +510,7 @@ class WaterAdapter(BaseAdapter):
                 label=rname,
                 status=AssetStatus.ACTIVE,
                 provenance=prov,
-                properties={"level_m": float(reservoir.init_level)},
+                properties={"level_m": float(reservoir.base_head)},
             )
             assets.append(asset)
             ports.append(
