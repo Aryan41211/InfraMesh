@@ -1,9 +1,9 @@
 {
   "pack_name": "InfraMesh Audited Project Context Pack",
-  "revision_date": "2026-11-10",
+  "revision_date": "2026-11-12",
   "manifest_version": 1,
-  "file_count": 36,
-  "markdown_file_count": 36,
+  "file_count": 41,
+  "markdown_file_count": 41,
   "checksum_algorithm": "SHA-256",
   "checksums_cover": "All Markdown files; this manifest is excluded from its own checksum list.",
   "verification": {
@@ -15,9 +15,9 @@
   "files": [
     {
       "path": "agents.md",
-      "bytes": 4908,
-      "sha256": "6d02d43ccde4abe7ecd1ebfe3cd04d68e0d2a7685329797ff14ed39cd9463b15",
-      "words": 688
+      "bytes": 5613,
+      "sha256": "e316838226982d1c12d35b03851a60d0eb441e5e44fefe9a88f39d21ec42a199",
+      "words": 783
     },
     {
       "path": "architecture/api_contracts.md",
@@ -45,14 +45,14 @@
     },
     {
       "path": "governance/audit_corrections.md",
-      "bytes": 4471,
-      "sha256": "2a6639b8cdddad4490f4b4667756e1ee99be1afca933399cfd031115d44a1722",
-      "words": 581
+      "bytes": 5022,
+      "sha256": "fb90052c06b26d7838827682b5049fa69d1e45e7e57b8748fc4633db6c05aad5",
+      "words": 646
     },
     {
       "path": "data/data_sources_and_links.md",
       "bytes": 5173,
-      "sha256": "0ea6db953b01ce078f24d00afb26aac296cdd825b687635a7f9d5514c2666a64",
+      "sha256": "fb26beaaa4d23002c759cd84410167b187a395d5ee4c88fc2f70485ca367da0d",
       "words": 669
     },
     {
@@ -100,13 +100,13 @@
     {
       "path": "ops/opencode_configuration.md",
       "bytes": 2523,
-      "sha256": "41628e61bba4ca728a2c97a027c7319797c005707d5d25d3343709b39f72e36d",
+      "sha256": "3cd051a032936ac479a9084a185c62630c501c1633dfd0e55594af9651d34040",
       "words": 328
     },
     {
       "path": "ops/open_code_start_here.md",
-      "bytes": 2436,
-      "sha256": "dc592ce7bfe2d26acffee65b6b0f85a0d152208a961e64623ceb025f8388d665",
+      "bytes": 2502,
+      "sha256": "7b072924484edac078c05bcd085351dd5e946df2de1ada5d3645478beba18adf",
       "words": 308
     },
     {
@@ -129,26 +129,26 @@
     },
     {
       "path": "governance/project_status.md",
-      "bytes": 2069,
-      "sha256": "7f262d0f41800e1121293be76a93cbe42e3ea04bd3580782f93c103e6e96cb53",
-      "words": 276
+      "bytes": 3756,
+      "sha256": "e5738597628a7ab871b7f2f579bd3779c1127fd19b526063bd1a4244b6c95af0",
+      "words": 470
     },
     {
       "path": "prompts/opencode_workflows.md",
-      "bytes": 3302,
-      "sha256": "9d518c6f898d76b98f5d6f8edd7c267cb614154a87968d79f7cc6d7e68b95f30",
+      "bytes": 3357,
+      "sha256": "33ef980b5e83fdb30fa2177911273fa81e23118acdfd4c5251389d157d92de6d",
       "words": 423
     },
     {
       "path": "readme.md",
-      "bytes": 3444,
-      "sha256": "b5288e6c493bdb395464b25d4f690abdb564a7950e639489dde894ff307ba424",
-      "words": 435
+      "bytes": 3651,
+      "sha256": "5f174bdd9144ead00e415e0ee3c72f1d9aeb72a7d86ef17921dc4507a3767998",
+      "words": 447
     },
     {
       "path": "references/reference_bibliography.md",
       "bytes": 4310,
-      "sha256": "d2d8b13bdffd8fcd786e68043765d0acdc49c8f2cf865048a90632c39d4ef2e2",
+      "sha256": "bf1d52dd2885ca918d4b54d058b5c05c40034732e7d6e23ce62862af179fbd35",
       "words": 496
     },
     {
@@ -201,8 +201,8 @@
     },
     {
       "path": "roadmap/master_roadmap.md",
-      "bytes": 4007,
-      "sha256": "31828cf8e5e93ca531915ebe8fe1bf58c63fd34af369a59850e8879f77272920",
+      "bytes": 4018,
+      "sha256": "8eb99ec2ed2f098e7c5d0a4767e8fdd1fe7f5df799e61330b193d318b0493386",
       "words": 496
     },
     {
@@ -220,7 +220,7 @@
     {
       "path": "governance/superplan.md",
       "bytes": 4024,
-      "sha256": "a0b86d88b2ed32156ba15f8806da0d6905dd5189cd28909ff9961071af4fea23",
+      "sha256": "2e77fb8bdd62363675064775299510c61c84d170da0d6473de5e8e67eb12f954",
       "words": 543
     },
     {
@@ -228,6 +228,36 @@
       "bytes": 3314,
       "sha256": "a2a59e957193c0bec8d4174cd868672234a3da32c6d9552f3f75a73180216e7e",
       "words": 417
+    },
+    {
+      "path": "P1_IMPLEMENTATION_REPORT.md",
+      "bytes": 10125,
+      "sha256": "1d539e90a23f048c5885922ed3975bd95f2d51bf4c273e7db28cbd7bf6a01c46",
+      "words": 1243
+    },
+    {
+      "path": "governance/audit/p1_verification.md",
+      "bytes": 12811,
+      "sha256": "7140fcaf2554a1fddc148bf7aeda15c0ba4b0f5fa57d2b9c67c1fc8811e2b846",
+      "words": 1636
+    },
+    {
+      "path": "governance/audit/p2_readiness.md",
+      "bytes": 8223,
+      "sha256": "6186ed4eaec2cca9004983a0fa2792059e712dbbda3a287fa0e1e5cc80e9bdbb",
+      "words": 1039
+    },
+    {
+      "path": "governance/audit/audit_evidence.md",
+      "bytes": 5420,
+      "sha256": "1eeaeeb4374b5ecc183ba2a97fb53f14319b66682b358d50451cf9942ea1ff8c",
+      "words": 666
+    },
+    {
+      "path": "governance/audit/audit_summary.md",
+      "bytes": 5721,
+      "sha256": "1beff1ee04ccaf1833ae6470a39425422df2555c91b3cbc4753308deed4a470e",
+      "words": 815
     }
   ]
 }
