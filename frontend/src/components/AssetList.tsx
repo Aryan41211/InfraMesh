@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Search, Plus, Filter } from 'lucide-react';
+import { Search, Plus } from 'lucide-react';
 import { listAssets, createAsset, listDomains } from '../services/api';
 import type { Asset } from '../types';
 
@@ -128,7 +128,13 @@ export function AssetList() {
               </tr>
             </thead>
             <tbody>
-              {filteredAssets.length === 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                    Loading assets...
+                  </td>
+                </tr>
+              ) : filteredAssets.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
                     No assets found
