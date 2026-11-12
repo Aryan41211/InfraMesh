@@ -1,7 +1,6 @@
 """Tests for adapters/water/water_adapter.py.
 
-These tests verify the water adapter contract using synthetic fixture
-data (no WNTR required). They validate:
+These tests verify the water adapter contract. They validate:
 
 * Synthetic build composition (1 reservoir, 1 tank, 2 junctions, 2 pipes, 1 pump)
 * Service port creation with correct units and directions
@@ -14,10 +13,12 @@ data (no WNTR required). They validate:
 
 from __future__ import annotations
 
+import wntr
+import wntr.network
 import pytest
 
 from adapters.water import WaterAdapter, WaterAdapterConfig
-from adapters.water.water_adapter import WNTR_AVAILABLE
+from adapters.water.water_adapter import WNTR_AVAILABLE, WNTR_VERSION
 from domain.asset import AssetDomain, AssetType
 from domain.port import PortDirection
 from domain.provenance import Provenance
@@ -152,28 +153,27 @@ def test_config_hash_changes_with_config():
 # ---------------------------------------------------------------------------
 
 
-def test_build_with_wntr_input_when_unavailable_returns_failed():
-    """build(None) works (synthetic); build(object) when WNTR missing fails."""
+def test_build_with_wntr_input_when_available_works():
+    """build(None) works (synthetic); build(object) works when WNTR installed."""
     adapter = WaterAdapter()
 
     # build() with None -> synthetic (works)
     result = adapter.build(None)
     assert result.status == "ready"
 
-    # build() with a fake WNTR object -> FAILED
-    class FakeWn:
-        pass
-
-    result2 = adapter.build(FakeWn())
-    assert result2.status == "failed"
-    assert len(result2.errors) > 0
-    assert "WNTR is not installed" in result2.errors[0]
+    # build() with a real WNTR network -> works
+    inp = "C:/Users/aryan/AppData/Local/Programs/Python/Python312/Lib/site-packages/wntr/library/networks/Net3.inp"
+    wn = wntr.network.WaterNetworkModel(inp)
+    result2 = adapter.build(wn)
+    assert result2.status == "ready"
+    assert len(result2.assets) >= 5
+    assert result2.solver_version == WNTR_VERSION
 
 
 def test_wntr_available_flag():
-    """WNTR_AVAILABLE reflects the environment (False here)."""
-    # WNTR is not installed in this environment, so the flag must be False.
-    assert WNTR_AVAILABLE is False
+    """WNTR_AVAILABLE reflects the environment (True here)."""
+    # WNTR is installed in this environment, so the flag must be True.
+    assert WNTR_AVAILABLE is True
 
 
 # ---------------------------------------------------------------------------

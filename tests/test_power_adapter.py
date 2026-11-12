@@ -1,7 +1,6 @@
 """Tests for adapters/power/power_adapter.py.
 
-These tests verify the power adapter contract using synthetic fixture
-data (no pandapower required). They validate:
+These tests verify the power adapter contract. They validate:
 
 * Synthetic build composition (2 buses, 1 line, 1 generator, 1 load)
 * Service port creation with correct units and directions
@@ -14,10 +13,11 @@ data (no pandapower required). They validate:
 
 from __future__ import annotations
 
+import pandapower as pp
 import pytest
 
 from adapters.power import PowerAdapter, PowerAdapterConfig
-from adapters.power.power_adapter import PANDAPOWER_AVAILABLE
+from adapters.power.power_adapter import PANDAPOWER_AVAILABLE, PANDAPOWER_VERSION
 from domain.asset import AssetDomain, AssetType
 from domain.dependency import Dependency, DependencyResponse
 from domain.ids import AssetId
@@ -156,29 +156,28 @@ def test_config_hash_changes_with_config():
 # ---------------------------------------------------------------------------
 
 
-def test_build_with_pandapower_input_when_unavailable_returns_failed():
-    """build(None) works (synthetic); build(object) when pandapower missing fails."""
+def test_build_with_pandapower_input_when_available_works():
+    """build(None) works (synthetic); build(object) works when pandapower installed."""
     adapter = PowerAdapter()
 
     # build() with None -> synthetic (works)
     result = adapter.build(None)
     assert result.status == "ready"
 
-    # build() with a fake pandapower net object -> FAILED
-    class FakeNet:
-        pass
-
-    result2 = adapter.build(FakeNet())
-    assert result2.status == "failed"
-    assert len(result2.errors) > 0
-    assert "pandapower is not installed" in result2.errors[0]
+    # build() with a real pandapower network -> works
+    net = pp.create_empty_network()
+    pp.create_bus(net, vn_kv=20.0)
+    pp.create_bus(net, vn_kv=20.0)
+    result2 = adapter.build(net)
+    assert result2.status == "ready"
+    assert len(result2.assets) >= 2
+    assert result2.solver_version == PANDAPOWER_VERSION
 
 
 def test_pandapower_available_flag():
-    """PANDAPOWER_AVAILABLE reflects the environment (False here)."""
-    # This test documents the environment state; pandapower is not
-    # installed in this environment, so the flag must be False.
-    assert PANDAPOWER_AVAILABLE is False
+    """PANDAPOWER_AVAILABLE reflects the environment (True here)."""
+    # pandapower is installed in this environment, so the flag must be True.
+    assert PANDAPOWER_AVAILABLE is True
 
 
 # ---------------------------------------------------------------------------
