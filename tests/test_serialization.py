@@ -14,6 +14,8 @@ import json
 import math
 import subprocess
 import sys
+from dataclasses import FrozenInstanceError
+from types import MappingProxyType
 
 import pytest
 from hypothesis import given, strategies as st
@@ -886,3 +888,85 @@ def test_schema_rejects_missing_required():
     schema = PropertySchema(required={"nominal_voltage_kv"})
     with pytest.raises(ValueError, match="Required property"):
         schema.validate({})
+
+
+# ---------------------------------------------------------------------------
+# Immutability / mutation-resistance tests
+# ---------------------------------------------------------------------------
+
+
+def test_asset_properties_read_only_after_validation():
+    """Asset.properties cannot be mutated after construction."""
+    aid = AssetId.generate()
+    a = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+        properties={"nominal_voltage_kv": 132.0},
+    )
+    assert isinstance(a.properties, MappingProxyType)
+    with pytest.raises((TypeError, Exception)):
+        a.properties["new_key"] = "value"
+
+
+def test_asset_frozen_fields_cannot_be_reassigned():
+    """Frozen dataclass fields cannot be reassigned after construction."""
+    aid = AssetId.generate()
+    a = Asset(
+        asset_id=aid,
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+    )
+    with pytest.raises(FrozenInstanceError):
+        a.label = "bus 2"
+
+
+def test_service_port_frozen():
+    """ServicePort is a frozen dataclass."""
+    aid = AssetId.generate()
+    port = ServicePort(
+        port_id=PortId.generate(aid, "p1"),
+        asset_id=aid,
+        direction=PortDirection.PROVIDES,
+        service_type="power",
+        unit=KILOWATT,
+    )
+    with pytest.raises(FrozenInstanceError):
+        port.availability = 0.5
+
+
+def test_dependency_frozen():
+    """Dependency is a frozen dataclass."""
+    sup = AssetId.generate()
+    con = AssetId.generate()
+    dep = Dependency(
+        dependency_id=DependencyId.generate(),
+        supplier_asset_id=sup,
+        consumer_asset_id=con,
+        supplier_port_id=PortId.generate(sup, "p1"),
+        consumer_port_id=PortId.generate(con, "p2"),
+        service_type="power",
+        unit=KILOWATT,
+    )
+    with pytest.raises(FrozenInstanceError):
+        dep.delay_seconds = 10.0
+
+
+def test_quantity_frozen():
+    """Quantity is a frozen dataclass."""
+    q = Quantity(100.0, KILOWATT, "instantaneous")
+    with pytest.raises(FrozenInstanceError):
+        q.value = 200.0
+
+
+def test_synthetic_district_assets_share_ids():
+    """Fixture assets use deterministic source-derived IDs (reproducible)."""
+    d1 = build_synthetic_district()
+    d2 = build_synthetic_district()
+    assert [a.asset_id for a in d1.assets] == [a.asset_id for a in d2.assets]
+    assert [p.port_id for p in d1.ports] == [p.port_id for p in d2.ports]
+    assert [dep.dependency_id for dep in d1.dependencies] == [
+        dep.dependency_id for dep in d2.dependencies
+    ]

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+from types import MappingProxyType
 from typing import Any, Optional
 
 from .ids import AssetId
@@ -206,6 +207,9 @@ class Asset:
                 )
         else:
             schema.validate(self.properties)
+        # Freeze properties into a read-only mapping so that no caller can
+        # mutate them after validation and bypass domain invariants.
+        object.__setattr__(self, "properties", MappingProxyType(dict(self.properties)))
 
     @property
     def source_lineage(self) -> Optional[tuple[str, str]]:

@@ -24,8 +24,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass
 from enum import Enum
+from types import MappingProxyType
 from typing import Any, Optional
 
 from .units import Quantity, Unit
@@ -116,8 +118,8 @@ def _serialize_value(value: Any, excluded: Optional[set[str]] = None) -> Any:
     # Dataclass instances (AssetId, PortId, Asset, ServicePort, ...).
     if is_dataclass(value):
         return _serialize_dataclass(value, excluded)
-    # Dicts -> sorted keys for determinism.
-    if isinstance(value, dict):
+    # Mappings (dict, MappingProxyType) -> sorted keys for determinism.
+    if isinstance(value, Mapping):
         return {k: _serialize_value(v, excluded) for k, v in sorted(value.items())}
     # Lists/tuples -> preserve order.
     if isinstance(value, (list, tuple, set, frozenset)):
