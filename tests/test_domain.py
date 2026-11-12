@@ -309,6 +309,7 @@ def test_provenance_choices():
         "benchmark",
         "derived",
         "simulated",
+        "synthetic",
         "assumed",
     }
 
