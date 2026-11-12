@@ -1,15 +1,26 @@
-# InfraMesh — Audited Project Context Pack
+# InfraMesh — Simulation-First Infrastructure Testbed
 
 **Purpose:** a research-oriented, simulation-first platform for studying cross-sector dependencies and cascading service disruptions across urban critical infrastructure.
 
-**Pack status:** planning and research context only. It is not a completed implementation, validated city model, or operational infrastructure dataset.
+**Status:** the full local implementation is present — canonical domain model, power/water/transport adapters, co-simulation coordinator, dependencies and scenarios, recovery policies, metrics, FastAPI backend and React/TypeScript frontend. All **11 roadmap phases (P0–P10)** are implemented and the local test suite passes (267 tests). This is **not** a validated city model, a live operational digital twin, or an operational infrastructure dataset; benchmark selection, calibration and external review remain open.
+
+## Quick start (Windows)
+
+```powershell
+.\start.ps1
+```
+
+- Backend: <http://localhost:8000> (health at `/health`, docs at `/docs`)
+- Frontend: <http://localhost:5173>
+
+Configuration is read from `.env` (see `.env.example`). Install dependencies with `pip install -r requirements.txt` and `npm ci` inside `frontend/` if they are not already present.
 
 ## Start here
 
 1. Read [`agents.md`](agents.md) — binding OpenCode project instructions.
 2. Read [`governance/project_status.md`](governance/project_status.md) and [`governance/project_charter.md`](governance/project_charter.md) — current truth and scope.
-3. Read [`governance/decisions.md`](governance/decisions.md), [`governance/risk_register.md`](governance/risk_register.md), and [`roadmap/master_roadmap.md`](roadmap/master_roadmap.md).
-4. For the first session, read [`ops/open_code_start_here.md`](ops/open_code_start_here.md) and execute **P0 only**.
+3. Read [`governance/execution_status.md`](governance/execution_status.md) — phase status, test totals and the audited numerical sign-off for the power/water fixtures.
+4. Read [`governance/decisions.md`](governance/decisions.md), [`governance/risk_register.md`](governance/risk_register.md), and [`roadmap/master_roadmap.md`](roadmap/master_roadmap.md) — the roadmap defines exactly 11 phases, P0–P10.
 5. Use [`references/source_audit.md`](references/source_audit.md) to distinguish reviewed full texts from metadata-only checks.
 6. Follow [`GIT_WORKFLOW.md`](GIT_WORKFLOW.md) — the permanent, mandatory Git workflow for every session.
 
@@ -27,9 +38,9 @@
 
 ## What InfraMesh is — and is not
 
-InfraMesh begins as a **simulation-oriented urban infrastructure testbed**. It combines openly available geographic context (for example, OSM roads/buildings) with separately sourced benchmark or synthetic utility networks. The first demonstrator studies a clearly labelled synthetic district and controlled disruption scenarios.
+InfraMesh is a **simulation-oriented urban infrastructure testbed**. It combines openly available geographic context (for example, OSM roads/buildings) with separately sourced benchmark or synthetic utility networks. The first demonstrator studies a clearly labelled synthetic district and controlled disruption scenarios.
 
-It is **not** initially a live operational digital twin. It will not ingest SCADA telemetry, control real assets, or claim to represent exact locations, topology, capacity or operating state of Pune's electricity, water or transport infrastructure. A real map background does not make the utility networks on top of it real.
+It is **not** a live operational digital twin. It does not ingest SCADA telemetry, control real assets, or claim to represent exact locations, topology, capacity or operating state of Pune's electricity, water or transport infrastructure. A real map background does not make the utility networks on top of it real. IEEE 30-bus and WNTR Net3 are uncalibrated feasibility fixtures, not MVP benchmark inputs.
 
 ## Core research question
 
