@@ -20,7 +20,6 @@ from typing import Any, Optional
 
 from .ids import AssetId
 from .provenance import Provenance
-from .units import Unit
 
 
 class AssetDomain(str, Enum):  # type: ignore[misc]

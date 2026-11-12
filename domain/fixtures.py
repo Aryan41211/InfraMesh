@@ -14,9 +14,8 @@ Design rules:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
-from .asset import Asset, AssetDomain, AssetType, AssetStatus
+from .asset import Asset, AssetDomain, AssetType
 from .dependency import Dependency, DependencyResponse
 from .provenance import Provenance
 from .ids import AssetId, DependencyId, PortId

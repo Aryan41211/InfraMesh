@@ -13,7 +13,7 @@ Design rules (cosimulation_design.md §5; mvp_domain_spec.md §5):
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
 
