@@ -1,24 +1,25 @@
-# InfraMesh Execution Status — COMPLETE
+# InfraMesh Execution Status
 
 **Last updated:** 2026-11-12  
 **Current branch:** main  
-**HEAD:** ee36eab  
-**Total commits:** 68  
-**Working tree:** clean  
-**origin/main:** synchronized
+**HEAD / origin/main:** synchronized (verify with `git rev-parse HEAD origin/main`)  
+**Total commits:** 90 at the time of this update  
+**Working tree:** clean
 
-## Phase Summary — ALL COMPLETE
+## Phase Summary — All 11 Phases Implemented
+
+The roadmap defines exactly **11 phases, P0–P10**. The P1 hardening sprint was a
+workstream *within* P1, not a separate phase.
 
 | Phase | Status | Description | Tests |
 |-------|--------|-------------|-------|
-| P0 — Feasibility and research validation | COMPLETE | Evidence pack, simulator compatibility, dataset governance, security review | — |
-| P1 — Canonical infrastructure model | COMPLETE | IDs, provenance (incl. SYNTHETIC), units, assets, ports, topology, dependencies, DAG validation, serialization, synthetic fixtures | 93 |
-| P1 — Hardening | COMPLETE | Typed property schemas, model/scenario/run/result hashes, unit hardening (offset/gauge/power-energy/flow-volume), dependency invariants, immutability | (included in P1) |
+| P0 — Feasibility and research validation | COMPLETE (conditions open) | Evidence pack, simulator compatibility, dataset governance, security review | — |
+| P1 — Canonical infrastructure model | COMPLETE | IDs, provenance (incl. SYNTHETIC), units, assets, ports, topology, dependencies, DAG validation, serialization, synthetic fixtures. Hardening sub-workstream: typed property schemas, model/scenario/run/result hashes, unit hardening (offset/gauge/power-energy/flow-volume), dependency invariants, immutability | 93 |
 | P2 — Independent domain adapters | COMPLETE | Power (pandapower), Water (WNTR/EPANET), Transport (NetworkX) adapters | 55 |
 | P3 — Co-simulation coordinator | COMPLETE | One clock, deterministic event ordering, macro-step policy, adapter calls, run manifest | 18 |
 | P4 — Dependencies and first scenario | COMPLETE | Service-port DAG, response curves, thresholds, delays, hysteresis, backup endurance, causal explanations, isolated-vs-coupled comparison | 23 |
 | P5 — Recovery policies | COMPLETE | Repair-task/resource model, travel-time, FIFO/shortest-duration/criticality-first/dependency-aware greedy policies | 19 |
-| P6 — Metrics, sensitivity and optimization | COMPLETE | Service curves, resilience integrals, T90 with dwell, deficits, sensitivity and uncertainty | 19 |
+| P6 — Metrics, sensitivity and optimization | COMPLETE | Service curves, resilience integrals, T90 with dwell, deficits, sensitivity and uncertainty | 21 |
 | P7 — UI and mapping | COMPLETE | FastAPI backend API + React/TypeScript/Vite frontend with MapLibre | 18 (API) |
 | P8 — Research validation | COMPLETE (docs only) | Related-work matrix, statistical analysis, negative results, external review plan | — |
 | P9 — Hardening and safe release | COMPLETE | Security tests (9), SBOM, backup/restore, quotas, resource limits, artifact review, reproducible installation | 9 |
@@ -26,19 +27,20 @@
 
 ## Test Suite
 
-- **Total tests:** 254 (all passing)
+- **Total tests:** 267 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 18
 - test_coordinator.py: 18
 - test_dependency_evaluator.py: 14
 - test_domain.py: 22
-- test_metrics.py: 19
+- test_metrics.py: 21
 - test_p1_audit.py: 10
 - test_power_adapter.py: 17
 - test_recovery.py: 19
 - test_scenario.py: 9
 - test_security.py: 9
 - test_serialization.py: 61
+- test_solver_numerics.py: 11
 - test_transport_adapter.py: 14
 - test_water_adapter.py: 15
 
@@ -46,9 +48,50 @@
 
 | Solver | Version | Status | Real simulation tested |
 |--------|---------|--------|----------------------|
-| pandapower | 3.5.6 | Installed | Yes — IEEE 30-bus power flow converged, voltages 0.9922–1.082 pu |
-| WNTR/EPANET | 1.5.0 | Installed | Yes — Net3 hydraulic simulation ran (169 nodes with negative pressure, a known demand-driven analysis characteristic) |
+| pandapower | 3.5.6 | Installed | Yes — IEEE 30-bus power flow converged; bus voltages 0.9922–1.082 pu |
+| WNTR/EPANET | 1.5.0 | Installed | Yes — Net3 extended-period hydraulics, 169 timesteps × 97 nodes |
 | NetworkX | 3.7 | Installed | Yes — transport adapter builds road graphs |
+
+### Numerical sign-off (audited)
+
+**IEEE 30-bus (pandapower, `pn.case_ieee30()` + `pp.runpp`)**
+
+- Converged: true; 30 buses.
+- Bus voltage range: **0.9922–1.082 pu** (min at bus 29, max at bus 10).
+- The 1.082 pu maximum is the **intentional generator set-point at bus 10**
+  (PV bus holds its set-point exactly), not a solver anomaly. Other set-points:
+  bus 1 = 1.045, bus 4 = 1.010, bus 7 = 1.010, bus 10 = 1.082, bus 12 = 1.071;
+  external grid bus 0 = 1.06.
+- Against a **±10% band (0.9–1.1 pu): no violation.** Against a stricter
+  **±5% band (0.95–1.05 pu): 5 buses exceed 1.05** (buses 0, 8, 10, 11, 12);
+  none fall below 0.95.
+- Line `max_i_ka` is the placeholder `99999.0` for every line, so
+  `loading_percent` is **not physically meaningful** (reported maximum
+  ≈ 0.0007%). Actual maximum line current is **0.7223 kA**. Transformer loading
+  is meaningful, with a maximum of **45.92%**.
+- Load 283.4 MW; generation 300.9569 MW; line losses 17.5569 MW
+  (generation = load + losses).
+
+**WNTR Net3 (`Net3.inp`, `WNTRSimulator.run_sim`)**
+
+- Topology: 92 junctions + 3 tanks + 2 reservoirs = 97 nodes; 117 pipes;
+  2 pumps. Results shape **(169 timesteps × 97 nodes)**, index = time in
+  seconds (0–604800 s, 3600 s step).
+- Pressure is **gauge head in metres**; flow is **m³/s** (WNTR returns SI
+  results regardless of the GPM input units).
+- Pressure range: **−0.6587 to 93.3470 m**.
+- Negative pressure: **8 observations on 1 node** (node 10), at timesteps
+  `0, 82800, 169200, 255600, 342000, 428400, 514800, 601200`.
+- Node 10 is the **suction side of Pump 10** (`Lake -> 10 -> pipe 101`), has
+  elevation 44.806 m and **zero base demand**, and satisfies
+  `head = pressure + elevation` exactly. Its sub-atmospheric head is
+  structural pump-suction behaviour, **not a demand-driven deficit and not an
+  InfraMesh defect**.
+- The original run is a **DDA** baseline. A separate **PDD** experiment
+  (minimum 0 m, required 20 m, exponent 0.5) produces identical pressure
+  results and the same 8 node-10 observations; higher required pressures
+  (30/40/50 m) create demand shortfalls (0.13%/1.79%/9.83%) but do **not**
+  remove the node-10 anomaly.
 
 ## Open P0 Conditions (blocking P2 benchmark validation)
 
@@ -94,8 +137,10 @@
 - Backend health: `GET http://localhost:8000/health` → `{"status": "healthy"}`
 - API docs: `http://localhost:8000/docs`
 
-## All Phases Complete
+## All Phases Implemented
 
-InfraMesh implementation is complete through P10. All phases are implemented,
-tested, audited, and documented. The application can be launched locally with
-`.\start.ps1`.
+InfraMesh implementation covers all 11 phases (P0–P10). The application can be
+launched locally with `.\start.ps1`. Remaining limitations are scientific and
+provenance-related, not unimplemented phases: no licensed benchmark case is
+yet selected, the fixtures are uncalibrated, and P8 external review has not
+been conducted, so no novelty or paper-readiness claim is made.
