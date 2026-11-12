@@ -68,6 +68,98 @@ _VALID_TYPE_BY_DOMAIN = {
 }
 
 
+@dataclass(frozen=True)
+class PropertySchema:
+    """Typed schema for domain-specific asset properties.
+
+    ``required`` keys must be present in ``properties``.
+    ``prohibited`` keys must not be present.
+    ``types`` maps property keys to their expected Python type; any
+    property key not listed here is rejected (no unrestricted
+    arbitrary properties bypass domain validation).
+    """
+
+    required: frozenset[str] = frozenset()
+    prohibited: frozenset[str] = frozenset()
+    types: dict[str, type] = field(default_factory=dict)
+
+    def validate(self, properties: dict[str, Any]) -> None:
+        for key in self.required:
+            if key not in properties:
+                raise ValueError(
+                    f"Required property '{key}' missing for asset properties"
+                )
+        for key in self.prohibited:
+            if key in properties:
+                raise ValueError(
+                    f"Prohibited property '{key}' present in asset properties"
+                )
+        for key, expected_type in self.types.items():
+            if key in properties and not isinstance(
+                properties[key], expected_type
+            ):
+                raise ValueError(
+                    f"Property '{key}' must be {expected_type.__name__}, "
+                    f"got {type(properties[key]).__name__}"
+                )
+        for key in properties:
+            if key not in self.types:
+                raise ValueError(
+                    f"Undeclared property '{key}' not allowed; declare it "
+                    f"in the property schema for this asset type"
+                )
+
+
+# Property schemas by (domain, asset_type). Every supported asset type has
+# an entry; assets of types without a schema may not carry properties.
+_PROPERTY_SCHEMAS: dict[tuple[AssetDomain, AssetType], PropertySchema] = {
+    # --- Power ---
+    (AssetDomain.POWER, AssetType.BUS): PropertySchema(
+        types={"nominal_voltage_kv": float},
+    ),
+    (AssetDomain.POWER, AssetType.LINE): PropertySchema(
+        types={"length_km": float, "impedance": float},
+    ),
+    (AssetDomain.POWER, AssetType.TRANSFORMER): PropertySchema(
+        types={"rating_mva": float, "ratio": float},
+    ),
+    (AssetDomain.POWER, AssetType.GENERATOR): PropertySchema(
+        types={"capacity_mw": float},
+    ),
+    (AssetDomain.POWER, AssetType.LOAD): PropertySchema(
+        types={"demand_mw": float},
+    )
+    # --- Water ---
+    , (AssetDomain.WATER, AssetType.JUNCTION): PropertySchema(
+        types={"elevation_m": float},
+    ),
+    (AssetDomain.WATER, AssetType.PIPE): PropertySchema(
+        types={"diameter_mm": float, "length_km": float, "roughness": float},
+    ),
+    (AssetDomain.WATER, AssetType.PUMP): PropertySchema(
+        types={"power_kw": float, "head_m": float},
+    ),
+    (AssetDomain.WATER, AssetType.RESERVOIR): PropertySchema(
+        types={"level_m": float},
+    ),
+    (AssetDomain.WATER, AssetType.TANK): PropertySchema(
+        types={"diameter_m": float, "level_m": float},
+    )
+    # --- Transport ---
+    , (AssetDomain.TRANSPORT, AssetType.ROAD_NODE): PropertySchema(),
+    (AssetDomain.TRANSPORT, AssetType.ROAD_SEGMENT): PropertySchema(
+        types={"length_m": float, "width_m": float},
+    )
+    # --- Facilities ---
+    , (AssetDomain.FACILITY, AssetType.FACILITY): PropertySchema(
+        types={"demand_mw": float},
+    ),
+    (AssetDomain.FACILITY, AssetType.DEPOT): PropertySchema(
+        types={"capacity": float},
+    ),
+}
+
+
 class AssetStatus(str, Enum):  # type: ignore[misc]
     ACTIVE = "active"
     INACTIVE = "inactive"
@@ -105,6 +197,15 @@ class Asset:
             )
         if self.confidence is not None and not 0.0 <= self.confidence <= 1.0:
             raise ValueError("confidence must be in [0, 1]")
+        schema = _PROPERTY_SCHEMAS.get((self.domain, self.asset_type))
+        if schema is None:
+            if self.properties:
+                raise ValueError(
+                    f"No property schema for {self.domain.value}/"
+                    f"{self.asset_type.value}; properties must be empty"
+                )
+        else:
+            schema.validate(self.properties)
 
     @property
     def source_lineage(self) -> Optional[tuple[str, str]]:

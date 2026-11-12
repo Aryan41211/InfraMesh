@@ -19,7 +19,14 @@ import pytest
 from hypothesis import given, strategies as st
 from hypothesis import HealthCheck, Phase, settings
 
-from domain.asset import Asset, AssetDomain, AssetType
+from domain.asset import (
+    Asset,
+    AssetDomain,
+    AssetType,
+    PropertySchema,
+    _PROPERTY_SCHEMAS,
+    _VALID_TYPE_BY_DOMAIN,
+)
 from domain.dependency import Dependency, DependencyResponse
 from domain.fixtures import build_synthetic_district
 from domain.ids import AssetId, DependencyId, PortId
@@ -182,14 +189,14 @@ def test_properties_dict_order_independence():
         domain=AssetDomain.WATER,
         asset_type=AssetType.PIPE,
         label="pipe 1",
-        properties={"diameter_mm": 500, "material": "steel", "length_km": 2.5},
+        properties={"diameter_mm": 500.0, "length_km": 2.5, "roughness": 0.03},
     )
     a2 = Asset(
         asset_id=aid,
         domain=AssetDomain.WATER,
         asset_type=AssetType.PIPE,
         label="pipe 1",
-        properties={"length_km": 2.5, "material": "steel", "diameter_mm": 500},
+        properties={"roughness": 0.03, "diameter_mm": 500.0, "length_km": 2.5},
     )
     assert model_hash(a1) == model_hash(a2)
 
@@ -495,3 +502,88 @@ def test_synthetic_district_content_hash_stable():
     d1 = build_synthetic_district()
     d2 = build_synthetic_district()
     assert d1.content_hash == d2.content_hash
+
+
+# ---------------------------------------------------------------------------
+# Asset property schema validation
+# ---------------------------------------------------------------------------
+
+
+def test_valid_typed_properties_accepted():
+    """Typed properties matching the schema are accepted."""
+    Asset(
+        asset_id=AssetId.generate(),
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+        properties={"nominal_voltage_kv": 132.0},
+    )
+
+
+def test_empty_properties_accepted():
+    """Empty properties dict is accepted for all asset types."""
+    Asset(
+        asset_id=AssetId.generate(),
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus 1",
+        properties={},
+    )
+
+
+def test_undeclared_property_rejected():
+    """Property keys not declared in the schema are rejected."""
+    with pytest.raises(ValueError, match="Undeclared property"):
+        Asset(
+            asset_id=AssetId.generate(),
+            domain=AssetDomain.POWER,
+            asset_type=AssetType.BUS,
+            label="bus 1",
+            properties={"unknown_key": "value"},
+        )
+
+
+def test_wrong_property_type_rejected():
+    """Property values not matching declared types are rejected."""
+    with pytest.raises(ValueError, match="must be float"):
+        Asset(
+            asset_id=AssetId.generate(),
+            domain=AssetDomain.POWER,
+            asset_type=AssetType.BUS,
+            label="bus 1",
+            properties={"nominal_voltage_kv": "not a float"},
+        )
+
+
+def test_properties_rejected_for_type_without_schema():
+    """Non-empty properties rejected when no schema exists for the type."""
+    # All current types have schemas; verify every supported
+    # (domain, type) pair has a schema entry.
+    for domain in AssetDomain:
+        for asset_type in _VALID_TYPE_BY_DOMAIN[domain]:
+            assert (
+                domain,
+                asset_type,
+            ) in _PROPERTY_SCHEMAS, f"Missing schema for {domain}/{asset_type}"
+
+
+def test_transport_road_node_no_properties_schema():
+    """ROAD_NODE has an empty schema (no typed properties)."""
+    schema = _PROPERTY_SCHEMAS[(AssetDomain.TRANSPORT, AssetType.ROAD_NODE)]
+    assert schema.types == {}
+    assert schema.required == frozenset()
+    assert schema.prohibited == frozenset()
+
+
+def test_schema_rejects_prohibited_property():
+    """Prohibited properties are rejected."""
+    schema = PropertySchema(prohibited={"internal_id"})
+    with pytest.raises(ValueError, match="Prohibited property"):
+        schema.validate({"internal_id": 1})
+
+
+def test_schema_rejects_missing_required():
+    """Required properties missing are rejected."""
+    schema = PropertySchema(required={"nominal_voltage_kv"})
+    with pytest.raises(ValueError, match="Required property"):
+        schema.validate({})
