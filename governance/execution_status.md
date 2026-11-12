@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-11-12  
 **Current branch:** main  
-**HEAD:** 00cd722  
-**Total commits:** 52  
+**HEAD:** 81f2a44  
+**Total commits:** 53  
 **Working tree:** clean  
 **origin/main:** synchronized
 
@@ -19,8 +19,8 @@
 | P5 — Recovery policies | COMPLETE | Repair-task/resource model, travel-time, FIFO/shortest-duration/criticality-first/dependency-aware greedy policies | 19 |
 | P6 — Metrics, sensitivity and optimization | COMPLETE | Service curves, resilience integrals, T90 with dwell, deficits, sensitivity and uncertainty | 19 |
 | P7 — UI and mapping | COMPLETE | FastAPI backend API + React/TypeScript/Vite frontend with MapLibre | 18 (API) |
-| P8 — Research validation | IN_PROGRESS | Related-work matrix, statistical analysis, sensitivity, negative results, external review | — |
-| P9 — Hardening and safe release | NOT_STARTED | Security tests, dependency/license scan, SBOM, backup/restore | — |
+| P8 — Research validation | COMPLETE (docs only) | Related-work matrix, statistical analysis, negative results, external review plan | — |
+| P9 — Hardening and safe release | IN_PROGRESS | Security tests, dependency/license scan, SBOM, backup/restore, quotas, resource limits | — |
 | P10 — Release and maintenance | NOT_STARTED | Versioned release, reproducibility steps | — |
 
 ## Test Suite
@@ -47,5 +47,6 @@
 
 ## Next Task
 
-Implement P8 — Research validation: related-work matrix, held-out topology/scenario
-checks, statistical analysis, sensitivity, negative results, external review.
+Implement P9 — Hardening and safe release: security tests, dependency/license
+scan, SBOM, backup/restore, quotas/resource limits, artifact review,
+reproducible installation.
