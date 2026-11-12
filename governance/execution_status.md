@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-11-12  
 **Current branch:** main  
-**HEAD:** e9e7d04  
-**Total commits:** 41  
+**HEAD:** 2f332f1  
+**Total commits:** 46  
 **Working tree:** clean  
 **origin/main:** synchronized
 
@@ -14,8 +14,8 @@
 | P0 — Feasibility and research validation | COMPLETE | Evidence pack, simulator compatibility, dataset governance, security review | — |
 | P1 — Canonical infrastructure model | COMPLETE | IDs, provenance, units, assets, ports, topology, dependencies, DAG validation, serialization, synthetic fixtures | 93 |
 | P2 — Independent domain adapters | COMPLETE | Power (pandapower), Water (WNTR/EPANET), Transport (NetworkX) adapters with synthetic fixture support; all degrade gracefully when solver not installed | 55 |
-| P3 — Co-simulation coordinator | IN_PROGRESS | One clock, deterministic event ordering, macro-step policy, adapter calls, run manifest | — |
-| P4 — Dependencies and first scenario | NOT_STARTED | Service-port DAG, response curves, thresholds, delays, hysteresis, backup endurance | — |
+| P3 — Co-simulation coordinator | COMPLETE | One clock, deterministic event ordering, macro-step policy, adapter calls, run manifest | 18 |
+| P4 — Dependencies and first scenario | IN_PROGRESS | Service-port DAG, response curves, thresholds, delays, hysteresis, backup endurance | — |
 | P5 — Recovery policies | NOT_STARTED | Repair-task/resource model, travel-time, FIFO/shortest-duration/criticality-first/dependency-aware greedy | — |
 | P6 — Metrics, sensitivity and optimization | NOT_STARTED | Service curves, resilience integrals, T90, sensitivity, uncertainty | — |
 | P7 — UI and mapping | NOT_STARTED | MapLibre context map, provenance layers, scenario/run inspection | — |
@@ -25,7 +25,7 @@
 
 ## Test Suite
 
-- **Total tests:** 148 (all passing)
+- **Total tests:** 166 (all passing)
 - **test_domain.py:** 22
 - **test_p1_audit.py:** 10
 - **test_serialization.py:** 61
@@ -33,6 +33,7 @@
 - **test_power_adapter.py:** 17
 - **test_water_adapter.py:** 15
 - **test_transport_adapter.py:** 14
+- **test_coordinator.py:** 18
 
 ## Open P0 Conditions (blocking P2 benchmark validation)
 
@@ -49,4 +50,4 @@
 
 ## Next Task
 
-Implement P3 — Co-simulation coordinator: deterministic event scheduler, macro-step policy, adapter invocation, run manifest.
+Implement P4 — Dependencies and first scenario: service-port DAG evaluation, response curves (linear/step/proportional), thresholds, delays, hysteresis, backup endurance, causal explanations, isolated-vs-coupled comparison.
