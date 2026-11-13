@@ -514,3 +514,51 @@ def test_coordinator_multi_domain_is_reproducible():
 
     assert m1.manifest_hash() == m2.manifest_hash()
     assert m1.simulation_end_time == m2.simulation_end_time == 600.0
+
+
+# ---------------------------------------------------------------------------
+# Checkpoint / restore
+# ---------------------------------------------------------------------------
+
+
+def test_checkpoint_restore_roundtrip():
+    """checkpoint() and restore_from_checkpoint() preserve coordinator state."""
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300, seed=42)
+    )
+    coordinator.simulation_time = 300.0
+    coordinator.port_availability = {
+        PortId("port:abc"): 0.5,
+        PortId("port:def"): 1.0,
+    }
+    coordinator.adapters_called = {"power": 2, "water": 1}
+    coordinator.events_processed = 5
+    coordinator.status = CoordinatorStatus.RUNNING
+
+    checkpoint = coordinator.checkpoint()
+
+    # Modify state, then restore.
+    coordinator.simulation_time = 999.0
+    coordinator.port_availability = {PortId("port:xyz"): 0.0}
+    coordinator.status = CoordinatorStatus.FAILED
+
+    coordinator.restore_from_checkpoint(checkpoint)
+
+    assert coordinator.simulation_time == 300.0
+    assert coordinator.port_availability[PortId("port:abc")] == 0.5
+    assert coordinator.port_availability[PortId("port:def")] == 1.0
+    assert coordinator.adapters_called == {"power": 2, "water": 1}
+    assert coordinator.events_processed == 5
+    assert coordinator.status == CoordinatorStatus.RUNNING
+
+
+def test_checkpoint_missing_fields_raises():
+    """restore_from_checkpoint raises ValueError for missing fields."""
+    coordinator = SimulationCoordinator()
+
+    try:
+        coordinator.restore_from_checkpoint({"simulation_time": 0.0})
+        assert False, "should have raised ValueError"
+    except ValueError as exc:
+        assert "port_availability" in str(exc)
+        assert "status" in str(exc)
