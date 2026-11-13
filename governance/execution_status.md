@@ -26,10 +26,10 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 320 (all passing locally)
+- **Total tests:** 322 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 18
-- test_coordinator.py: 18
+- test_coordinator.py: 20
 - test_dependency_evaluator.py: 14
 - test_domain.py: 22
 - test_metrics.py: 21
@@ -46,6 +46,14 @@ workstream *within* P1, not a separate phase.
 - test_transport_adapter.py: 14
 - test_water_adapter.py: 15
 - test_hydraulic_assessment.py: 10
+
+### Cross-domain integration test
+
+`test_coordinator.py` includes two cross-domain integration tests that
+register the real (synthetic-build) power, water and transport adapters
+with the coordinator and verify each adapter is invoked at every macro
+boundary, and that the run is reproducible. No solver installations are
+required.
 
 ## Solver Status (verified by actual execution)
 

@@ -440,3 +440,77 @@ def test_run_manifest_hash_excludes_wall_clock():
         scenario_hash="hash1",
     )
     assert m1.manifest_hash() == m2.manifest_hash()
+
+# ---------------------------------------------------------------------------
+# Cross-domain integration (no solver installations required)
+# ---------------------------------------------------------------------------
+
+
+def _build_synthetic_adapters():
+    """Build power, water and transport adapters from synthetic fixtures."""
+    from adapters.power import PowerAdapter
+    from adapters.transport import TransportAdapter
+    from adapters.water import WaterAdapter
+
+    power = PowerAdapter()
+    power.build()
+
+    water = WaterAdapter()
+    water.build()
+
+    transport = TransportAdapter()
+    transport.build()
+
+    return power, water, transport
+
+
+def test_coordinator_runs_multiple_domains_deterministically():
+    """Power, water and transport adapters all run at macro boundaries.
+
+    Uses synthetic adapter builds (no pandapower/WNTR required) to verify
+    the coordinator can register and invoke multiple domain adapters
+    together, which is the core cross-infrastructure execution path.
+    """
+    power, water, transport = _build_synthetic_adapters()
+
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
+    )
+    coordinator.register_adapter("power", power)
+    coordinator.register_adapter("water", water)
+    coordinator.register_adapter("transport", transport)
+
+    manifest = coordinator.run(scenario_hash="cross-domain")
+
+    assert coordinator.status == CoordinatorStatus.COMPLETED
+    assert manifest.status == "completed"
+    # 3 macro boundaries (t=0, 300, 600) -> each adapter called 3 times.
+    assert coordinator.adapters_called["power"] == 3
+    assert coordinator.adapters_called["water"] == 3
+    assert coordinator.adapters_called["transport"] == 3
+    assert manifest.adapter_versions == {
+        "power": "pandapower",
+        "water": "WNTR",
+        "transport": "NetworkX",
+    }
+
+
+def test_coordinator_multi_domain_is_reproducible():
+    """Same multi-domain config produces the same manifest hash."""
+    def run_once():
+        power, water, transport = _build_synthetic_adapters()
+        c = SimulationCoordinator(
+            CoordinatorConfig(
+                horizon_seconds=600, macro_step_seconds=300, seed=42
+            )
+        )
+        c.register_adapter("power", power)
+        c.register_adapter("water", water)
+        c.register_adapter("transport", transport)
+        return c.run(scenario_hash="repro")
+
+    m1 = run_once()
+    m2 = run_once()
+
+    assert m1.manifest_hash() == m2.manifest_hash()
+    assert m1.simulation_end_time == m2.simulation_end_time == 600.0
