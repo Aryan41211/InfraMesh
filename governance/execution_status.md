@@ -26,7 +26,7 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 345 (all passing locally)
+- **Total tests:** 348 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 18
 - test_coordinator.py: 20
@@ -43,7 +43,7 @@ workstream *within* P1, not a separate phase.
 - test_security.py: 12
 - test_serialization.py: 61
 - test_solver_numerics.py: 11
-- test_transport_accessibility.py: 10
+- test_transport_accessibility.py: 13
 - test_transport_adapter.py: 14
 - test_water_adapter.py: 15
 - test_hydraulic_assessment.py: 15
@@ -187,6 +187,11 @@ metrics:
 - Segment-closure impact: nodes isolated from the new largest component
   and accessibility degradation (fraction of largest-component edges
   closed).
+
+The transport adapter also provides ``TransportAdapter.run_accessibility()``,
+which runs ``assess_accessibility()`` on a NetworkX road graph and stores
+the graph and assessment, and ``TransportAdapter.get_accessibility_assessment()``
+to retrieve the cached result.
 
 ### Resilience analytics (metrics/monte_carlo.py)
 
