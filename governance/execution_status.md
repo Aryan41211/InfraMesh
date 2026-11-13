@@ -26,13 +26,14 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 308 (all passing locally)
+- **Total tests:** 320 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 18
 - test_coordinator.py: 18
 - test_dependency_evaluator.py: 14
 - test_domain.py: 22
 - test_metrics.py: 21
+- test_monte_carlo.py: 12
 - test_p1_audit.py: 10
 - test_power_adapter.py: 17
 - test_power_flow_assessment.py: 18
@@ -143,6 +144,17 @@ metrics:
 - Segment-closure impact: nodes isolated from the new largest component
   and accessibility degradation (fraction of largest-component edges
   closed).
+
+### Resilience analytics (metrics/monte_carlo.py)
+
+A Monte Carlo resilience experiment runner (``MonteCarloResilience``)
+repeats a resilience computation over many stochastic trials using
+derived per-trial seeds from a master seed, and reports mean, standard
+deviation and a two-sided 95% normal-approximation confidence interval
+(``mean ± 1.96 × std / sqrt(n)``) for resilience score, total service
+loss and resilience integral. All trials are reproducible given the same
+master seed; scores are bounded in [0, 1] and a single trial yields zero
+std with a point confidence interval.
 
 ## Open P0 Conditions (blocking P2 benchmark validation)
 
