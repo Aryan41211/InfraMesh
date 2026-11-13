@@ -26,7 +26,7 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 270 (all passing locally)
+- **Total tests:** 288 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 18
 - test_coordinator.py: 18
@@ -35,6 +35,7 @@ workstream *within* P1, not a separate phase.
 - test_metrics.py: 21
 - test_p1_audit.py: 10
 - test_power_adapter.py: 17
+- test_power_flow_assessment.py: 18
 - test_recovery.py: 19
 - test_scenario.py: 9
 - test_security.py: 12
@@ -70,6 +71,22 @@ workstream *within* P1, not a separate phase.
   is meaningful, with a maximum of **45.92%**.
 - Load 283.4 MW; generation 300.9569 MW; line losses 17.5569 MW
   (generation = load + losses).
+
+### Power-flow assessment (adapters/power/flow_assessment.py)
+
+The IEEE 30-bus power flow was additionally assessed with
+``PowerAdapter.assess_power_flow()`` / ``assess_power_flow()``, which
+reads raw solver fields and reports:
+
+- Converged: true.
+- Voltage: max 1.082 pu (bus 10), min 0.9922 pu (bus 29); no bus violates
+  the +/-10% band; 5 buses exceed 1.05 pu under +/-5% (buses 0, 8, 10, 11, 12).
+- Line thermal: every line carries the placeholder 99999.0 kA rating, so
+  ratings are treated as unknown and no line is flagged as thermally
+  overloaded against a meaningful rating; max line current 0.7223 kA.
+- Transformer: max loading 45.92%; no transformer overloads.
+- PV set-points: all 5 PV buses hold their set-points exactly.
+- Power balance: generation = load + losses (balance error ~0).
 
 **WNTR Net3 (`Net3.inp`, `WNTRSimulator.run_sim`)**
 
