@@ -26,7 +26,7 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 340 (all passing locally)
+- **Total tests:** 345 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 18
 - test_coordinator.py: 20
@@ -46,7 +46,7 @@ workstream *within* P1, not a separate phase.
 - test_transport_accessibility.py: 10
 - test_transport_adapter.py: 14
 - test_water_adapter.py: 15
-- test_hydraulic_assessment.py: 10
+- test_hydraulic_assessment.py: 15
 
 ### Cross-domain integration test
 
@@ -164,6 +164,12 @@ raw solver fields and reports:
 - Pipe velocity: max 2.856 m/s, within the default 3 m/s limit.
 - Pressure-deficit vs required 20 m: node 10 (and other low-lying
   junctions) below required; deficit quantified in metre-cells.
+
+The water adapter also provides ``WaterAdapter.run_hydraulics(wn)``, which
+runs ``WNTRSimulator(wn).run_sim()`` and stores the network, results and
+assessment, and ``WaterAdapter.get_hydraulic_assessment()`` to retrieve
+the cached result. ``WaterAdapter.assess_hydraulics()`` with no arguments
+uses the stored network and results.
 
 ### Transport accessibility assessment (adapters/transport/accessibility.py)
 
