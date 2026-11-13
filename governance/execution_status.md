@@ -26,7 +26,7 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 360 (all passing locally)
+- **Total tests:** 365 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 30
 - test_coordinator.py: 20
@@ -37,7 +37,7 @@ workstream *within* P1, not a separate phase.
 - test_monte_carlo.py: 12
 - test_p1_audit.py: 10
 - test_power_adapter.py: 17
-- test_power_flow_assessment.py: 23
+- test_power_flow_assessment.py: 28
 - test_recovery.py: 19
 - test_scenario.py: 9
 - test_security.py: 12
@@ -127,6 +127,16 @@ The power adapter also provides ``PowerAdapter.run_power_flow(net)``, which
 runs ``pp.runpp(net)`` and stores the solved network and assessment, and
 ``PowerAdapter.get_power_flow_assessment()`` to retrieve the cached result.
 ``PowerAdapter.assess_power_flow()`` with no argument uses the stored net.
+
+### Power-flow contingency analysis (adapters/power/flow_assessment.py)
+
+The module also provides ``contingency_analysis()`` for N-1 contingency
+studies: for each line, the line is temporarily removed, the power flow is
+re-run, and the result is assessed for voltage-limit violations and thermal
+overloads. The original network is not modified. Results include per-line
+convergence status, severity classification (voltage or thermal violation),
+and aggregate statistics (severity rate, non-convergence rate, extreme
+voltages).
 
 **WNTR Net3 (`Net3.inp`, `WNTRSimulator.run_sim`)**
 
