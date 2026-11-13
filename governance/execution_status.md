@@ -26,10 +26,10 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 376 (all passing locally)
+- **Total tests:** 378 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 30
-- test_coordinator.py: 20
+- test_coordinator.py: 22
 - test_dependency_evaluator.py: 14
 - test_dependency_propagation.py: 13
 - test_domain.py: 22
@@ -244,6 +244,17 @@ The recovery API exposes repair-task scheduling and policy comparison:
   dependency-aware).
 - ``POST /recovery/compare`` — run the same tasks with multiple
   policies and compare makespan, downtime and completion.
+
+### Simulation checkpoints (simulation/coordinator.py)
+
+The coordinator supports simulation checkpoints and state restoration:
+
+- ``checkpoint()`` — captures simulation time, port availability,
+  adapter call counts, event count and status as a serializable
+  dictionary.
+- ``restore_from_checkpoint()`` — restores coordinator state from a
+  previously captured checkpoint, enabling resumption of a simulation
+  from a saved point without re-running from t0.
 
 ### Geospatial validation (domain/geospatial.py)
 
