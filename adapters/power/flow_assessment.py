@@ -22,6 +22,7 @@ treated as "unknown", not as "infinitely capable".
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -305,3 +306,207 @@ def assess_power_flow(
         )
 
     return assessment
+
+
+# ---------------------------------------------------------------------------
+# Contingency analysis (N-1)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class ContingencyResult:
+    """Result of a single N-1 contingency assessment.
+
+    Attributes:
+        contingency_line: name of the line that was removed.
+        converged: whether the power flow converged with the line out.
+        assessment: full :class:`PowerFlowAssessment` for the contingency.
+        voltage_violations_10pct: bus count outside +/-10% band.
+        voltage_violations_5pct: bus count outside +/-5% band.
+        max_voltage_pu: maximum bus voltage in pu.
+        min_voltage_pu: minimum bus voltage in pu.
+        overloaded_lines: lines above their meaningful (non-placeholder)
+            rating.
+    """
+
+    contingency_line: str
+    converged: bool
+    assessment: PowerFlowAssessment
+    voltage_violations_10pct: int
+    voltage_violations_5pct: int
+    max_voltage_pu: Optional[float]
+    min_voltage_pu: Optional[float]
+    overloaded_lines: list[str]
+
+    @property
+    def causes_voltage_violation(self) -> bool:
+        """True if any bus violates the +/-10% band."""
+        return self.voltage_violations_10pct > 0
+
+    @property
+    def causes_thermal_overload(self) -> bool:
+        """True if any line is thermally overloaded."""
+        return len(self.overloaded_lines) > 0
+
+    @property
+    def is_severe(self) -> bool:
+        """True if the contingency causes voltage or thermal violations."""
+        return self.causes_voltage_violation or self.causes_thermal_overload
+
+
+@dataclass
+class ContingencySummary:
+    """Aggregate result of an N-1 contingency analysis.
+
+    Attributes:
+        contingencies_assessed: number of contingencies assessed.
+        converged_count: number that converged.
+        non_converged_lines: lines whose outage caused non-convergence.
+        severe_contingencies: lines whose outage causes violations.
+        severe_contingency_lines: names of severe contingency lines.
+        max_post_contingency_voltage: highest post-contingency voltage.
+        min_post_contingency_voltage: lowest post-contingency voltage.
+        results: per-contingency results.
+    """
+
+    contingencies_assessed: int
+    converged_count: int
+    non_converged_lines: list[str]
+    severe_contingencies: int
+    severe_contingency_lines: list[str]
+    max_post_contingency_voltage: Optional[float]
+    min_post_contingency_voltage: Optional[float]
+    results: list[ContingencyResult]
+
+    @property
+    def non_convergence_rate(self) -> float:
+        """Fraction of contingencies that did not converge."""
+        if self.contingencies_assessed == 0:
+            return 0.0
+        return (self.contingencies_assessed - self.converged_count) / (
+            self.contingencies_assessed
+        )
+
+    @property
+    def severity_rate(self) -> float:
+        """Fraction of contingencies that cause violations."""
+        if self.contingencies_assessed == 0:
+            return 0.0
+        return self.severe_contingencies / self.contingencies_assessed
+
+
+def contingency_analysis(
+    net: object,
+    contingency_lines: Optional[list[str]] = None,
+    voltage_bands: tuple[VoltageBand, ...] = DEFAULT_VOLTAGE_BANDS,
+) -> ContingencySummary:
+    """Run N-1 contingency analysis on a solved pandapower network.
+
+    For each contingency line, temporarily removes the line from the
+    network, re-runs the power flow, and assesses the result. The
+    original network is not modified.
+
+    Args:
+        net: A pandapower network that has been solved with
+            ``pp.runpp(net)``.
+        contingency_lines: list of line names to test as contingencies.
+            If None, all lines in the network are tested.
+        voltage_bands: voltage compliance bands for the assessment.
+
+    Returns:
+        A :class:`ContingencySummary` with per-contingency results and
+        aggregate statistics.
+    """
+    import pandapower as pp  # type: ignore
+
+    line_net = getattr(net, "line", None)
+    if line_net is None or len(line_net) == 0:
+        return ContingencySummary(
+            contingencies_assessed=0,
+            converged_count=0,
+            non_converged_lines=[],
+            severe_contingencies=0,
+            severe_contingency_lines=[],
+            max_post_contingency_voltage=None,
+            min_post_contingency_voltage=None,
+            results=[],
+        )
+
+    if contingency_lines is None:
+        contingency_lines = list(line_net.index)
+
+    results: list[ContingencyResult] = []
+    converged_count = 0
+    non_converged_lines: list[str] = []
+    severe_contingency_lines: list[str] = []
+    max_voltage: Optional[float] = None
+    min_voltage: Optional[float] = None
+
+    for line_name in contingency_lines:
+        # Resolve the line name to the index type (int or str).
+        resolved_line = line_name
+        if resolved_line not in line_net.index:
+            try:
+                resolved_line = int(line_name)
+            except (ValueError, TypeError):
+                pass
+            if resolved_line not in line_net.index:
+                try:
+                    resolved_line = str(line_name)
+                except (ValueError, TypeError):
+                    pass
+        if resolved_line not in line_net.index:
+            continue
+
+        # Work on a copy so the original network is not modified.
+        net_copy = copy.deepcopy(net)
+
+        # Remove the contingency line.
+        net_copy.line.drop(resolved_line, inplace=True)
+
+        try:
+            pp.runpp(net_copy)
+            converged = bool(net_copy.converged)
+        except Exception:
+            converged = False
+
+        if converged:
+            converged_count += 1
+            assessment = assess_power_flow(net_copy, voltage_bands=voltage_bands)
+        else:
+            assessment = PowerFlowAssessment(converged=False)
+
+        result = ContingencyResult(
+            contingency_line=str(line_name),
+            converged=converged,
+            assessment=assessment,
+            voltage_violations_10pct=len(assessment.voltage_violations_10pct),
+            voltage_violations_5pct=len(assessment.voltage_violations_5pct),
+            max_voltage_pu=assessment.max_voltage_pu,
+            min_voltage_pu=assessment.min_voltage_pu,
+            overloaded_lines=assessment.line_thermal_overloads,
+        )
+        results.append(result)
+
+        if converged:
+            if result.is_severe:
+                severe_contingency_lines.append(str(line_name))
+            if assessment.max_voltage_pu is not None:
+                if max_voltage is None or assessment.max_voltage_pu > max_voltage:
+                    max_voltage = assessment.max_voltage_pu
+            if assessment.min_voltage_pu is not None:
+                if min_voltage is None or assessment.min_voltage_pu < min_voltage:
+                    min_voltage = assessment.min_voltage_pu
+        else:
+            non_converged_lines.append(str(line_name))
+
+    return ContingencySummary(
+        contingencies_assessed=len(results),
+        converged_count=converged_count,
+        non_converged_lines=non_converged_lines,
+        severe_contingencies=len(severe_contingency_lines),
+        severe_contingency_lines=sorted(severe_contingency_lines),
+        max_post_contingency_voltage=max_voltage,
+        min_post_contingency_voltage=min_voltage,
+        results=results,
+    )
