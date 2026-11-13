@@ -471,3 +471,55 @@ class SimulationCoordinator:
     def is_deterministic(self) -> bool:
         """True if the coordinator is configured for deterministic runs."""
         return self.config.seed is not None
+
+    def checkpoint(self) -> dict[str, Any]:
+        """Create a serializable checkpoint of the coordinator state.
+
+        Captures simulation time, port availability, adapter call counts,
+        event count, dependency evaluation count and pending change count.
+        The checkpoint can be passed to :meth:`restore_from_checkpoint` to
+        resume the simulation from this point.
+
+        Returns:
+            A dictionary containing the serializable coordinator state.
+        """
+        return {
+            "simulation_time": self.simulation_time,
+            "port_availability": {
+                pid.value: avail for pid, avail in self.port_availability.items()
+            },
+            "adapters_called": dict(self.adapters_called),
+            "events_processed": self.events_processed,
+            "dependency_evaluation_count": len(self.dependency_evaluations),
+            "pending_change_count": len(self._pending_changes),
+            "status": self.status.value,
+        }
+
+    def restore_from_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        """Restore coordinator state from a checkpoint.
+
+        Restores simulation time, port availability, adapter call counts,
+        event count and status. Dependency evaluations and pending changes
+        are not restored (their counts are recorded for reference).
+
+        Args:
+            checkpoint: A checkpoint dictionary produced by
+                :meth:`checkpoint`.
+
+        Raises:
+            ValueError: if the checkpoint is missing required fields.
+        """
+        required = {"simulation_time", "port_availability", "status"}
+        missing = required - set(checkpoint.keys())
+        if missing:
+            raise ValueError(
+                f"Checkpoint missing required fields: {sorted(missing)}"
+            )
+
+        self.simulation_time = float(checkpoint["simulation_time"])
+        self.port_availability = {}
+        for pid_str, avail in checkpoint["port_availability"].items():
+            self.port_availability[PortId(pid_str)] = float(avail)
+        self.adapters_called = dict(checkpoint.get("adapters_called", {}))
+        self.events_processed = int(checkpoint.get("events_processed", 0))
+        self.status = CoordinatorStatus(checkpoint["status"])
