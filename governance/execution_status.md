@@ -26,11 +26,12 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 322 (all passing locally)
+- **Total tests:** 335 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 18
 - test_coordinator.py: 20
 - test_dependency_evaluator.py: 14
+- test_dependency_propagation.py: 13
 - test_domain.py: 22
 - test_metrics.py: 21
 - test_monte_carlo.py: 12
@@ -54,6 +55,29 @@ register the real (synthetic-build) power, water and transport adapters
 with the coordinator and verify each adapter is invoked at every macro
 boundary, and that the run is reproducible. No solver installations are
 required.
+
+### Dependency propagation (simulation/coordinator.py)
+
+The coordinator's `_evaluate_dependencies()` stub has been replaced with
+actual supplier-to-consumer dependency evaluation (ADR-006). At each macro
+boundary, dependencies are evaluated in topological order:
+
+* Port availability registry tracks each service port's availability
+  fraction [0,1], initialized from adapter results.
+* Response functions: PROPORTIONAL (consumer tracks supplier), STEP
+  (fail/restore thresholds with hysteresis), LINEAR (scaled by
+  demand/capacity ratio), ASSUMED_CUSTOM (no propagation, explicitly
+  assumed).
+* `delay_seconds` schedules availability changes as pending changes
+  applied when the delay elapses.
+* Results are recorded per evaluation (supplier/consumer availability,
+  triggered flag) and summarized in the run manifest
+  (`dependency_evaluations`, `failed_ports`, `ports_reduced_availability`).
+* Cyclic dependencies still fail the run (ADR-006).
+
+Tests in `test_dependency_propagation.py` (13 tests) verify proportional,
+step-with-hysteresis, linear, assumed-custom, delayed, cyclic and
+manifest behaviors.
 
 ## Solver Status (verified by actual execution)
 
