@@ -192,3 +192,78 @@ def test_adapter_exposes_assess_hydraulics():
     adapter = WaterAdapter()
     assert hasattr(adapter, "assess_hydraulics")
     assert callable(adapter.assess_hydraulics)
+
+
+@pytest.fixture
+def net3_path() -> str:
+    """Resolve the bundled Net3.inp relative to the installed WNTR package."""
+    import os
+
+    return os.path.join(
+        os.path.dirname(wntr.__file__), "library", "networks", "Net3.inp"
+    )
+
+
+# ---------------------------------------------------------------------------
+# WaterAdapter.run_hydraulics integration
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(wntr is None, reason="WNTR not installed")
+def test_run_hydraulics_runs_simulator_and_stores_results(net3_path):
+    """run_hydraulics runs WNTRSimulator and stores the results."""
+    adapter = WaterAdapter()
+    wn = wntr.network.WaterNetworkModel(net3_path)
+
+    assessment = adapter.run_hydraulics(wn)
+
+    assert assessment is adapter.get_hydraulic_assessment()
+    assert assessment.has_negative_pressure is True
+    assert assessment.negative_pressure_cells == 8
+    assert assessment.negative_pressure_nodes == ["10"]
+    assert assessment.min_pressure_m == pytest.approx(-0.6587, abs=1e-3)
+    assert assessment.max_pressure_m == pytest.approx(93.3470, abs=1e-3)
+    assert assessment.simulation_timesteps == 169
+    assert assessment.nodes_assessed == 92
+
+
+@pytest.mark.skipif(wntr is None, reason="WNTR not installed")
+def test_assess_hydraulics_uses_stored_results(net3_path):
+    """assess_hydraulics() with no arguments uses the stored network/results."""
+    adapter = WaterAdapter()
+    wn = wntr.network.WaterNetworkModel(net3_path)
+    adapter.run_hydraulics(wn)
+
+    assessment = adapter.assess_hydraulics()
+    assert assessment.has_negative_pressure is True
+    assert assessment.negative_pressure_nodes == ["10"]
+
+
+@pytest.mark.skipif(wntr is None, reason="WNTR not installed")
+def test_assess_hydraulics_raises_without_stored_results():
+    """assess_hydraulics() raises when no simulation has been run."""
+    adapter = WaterAdapter()
+    with pytest.raises(Exception, match="No solved network available"):
+        adapter.assess_hydraulics()
+
+
+@pytest.mark.skipif(wntr is None, reason="WNTR not installed")
+def test_get_hydraulic_assessment_returns_none_before_run():
+    """get_hydraulic_assessment returns None before run_hydraulics."""
+    adapter = WaterAdapter()
+    assert adapter.get_hydraulic_assessment() is None
+
+
+@pytest.mark.skipif(wntr is None, reason="WNTR not installed")
+def test_run_hydraulics_stores_assessment_on_adapter(net3_path):
+    """run_hydraulics stores the assessment accessible via the adapter."""
+    adapter = WaterAdapter()
+    wn = wntr.network.WaterNetworkModel(net3_path)
+    adapter.run_hydraulics(wn)
+
+    assert adapter._last_wn is wn
+    assert adapter._last_results is not None
+    assert adapter._last_assessment is not None
+    assert adapter._last_assessment.min_pressure_m == pytest.approx(
+        -0.6587, abs=1e-3
+    )
