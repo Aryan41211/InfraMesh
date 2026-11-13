@@ -39,7 +39,10 @@ from adapters.base import (
     BaseAdapter,
     AdapterValidationError,
 )
-from adapters.power.flow_assessment import PowerFlowAssessment, assess_power_flow
+from adapters.power.flow_assessment import (
+    PowerFlowAssessment,
+    assess_power_flow as _assess_power_flow,
+)
 
 try:  # pandapower is an optional solver dependency
     import pandapower as pp  # type: ignore
@@ -89,6 +92,8 @@ class PowerAdapter(BaseAdapter):
     def __init__(self, config: Optional[PowerAdapterConfig] = None) -> None:
         super().__init__(config.__dict__ if config else None)
         self.config = config or PowerAdapterConfig()
+        self._last_net: Optional[Any] = None
+        self._last_assessment: Optional[PowerFlowAssessment] = None
 
     @property
     def solver_name(self) -> str:
@@ -465,7 +470,7 @@ class PowerAdapter(BaseAdapter):
         self._last_result = result
         return result
 
-    def assess_power_flow(self, net: Any) -> PowerFlowAssessment:
+    def assess_power_flow(self, net: Optional[Any] = None) -> PowerFlowAssessment:
         """Assess a solved pandapower network.
 
         Delegates to :func:`adapters.power.flow_assessment.assess_power_flow`
@@ -474,12 +479,50 @@ class PowerAdapter(BaseAdapter):
         adherence and power balance.
 
         Args:
-            net: A pandapower network solved with ``pp.runpp(net)``.
+            net: A pandapower network solved with ``pp.runpp(net)``. If
+                None, uses the last network stored by ``run_power_flow()``.
 
         Returns:
             A :class:`PowerFlowAssessment`.
         """
-        return assess_power_flow(net)
+        if net is None:
+            if self._last_net is None:
+                raise AdapterValidationError(
+                    "No solved network available. Call run_power_flow() "
+                    "first or pass a solved network."
+                )
+            net = self._last_net
+        return _assess_power_flow(net)
+
+    def run_power_flow(self, net: Any) -> PowerFlowAssessment:
+        """Run the pandapower power flow solver and assess the results.
+
+        Runs ``pp.runpp(net)`` on the supplied network, stores the solved
+        network, and produces a structured power-flow assessment. The
+        assessment can be retrieved with :meth:`get_power_flow_assessment`.
+
+        Args:
+            net: A pandapower network object (unsolved).
+
+        Returns:
+            A :class:`PowerFlowAssessment` of the solved network.
+
+        Raises:
+            AdapterValidationError: If pandapower is not installed.
+        """
+        if not PANDAPOWER_AVAILABLE:
+            raise AdapterValidationError(
+                "pandapower is not installed. Cannot run power flow. "
+                "Install pandapower and re-run."
+            )
+        pp.runpp(net)
+        self._last_net = net
+        self._last_assessment = _assess_power_flow(net)
+        return self._last_assessment
+
+    def get_power_flow_assessment(self) -> Optional[PowerFlowAssessment]:
+        """Return the last power-flow assessment, or None if not yet run."""
+        return self._last_assessment
 
     def validate(self) -> bool:
         """Run power adapter self-validation before coupling (P2 gate).
