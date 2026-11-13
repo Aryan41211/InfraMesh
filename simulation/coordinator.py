@@ -17,8 +17,9 @@ from enum import Enum
 from typing import Any, Optional
 
 from adapters.base import BaseAdapter
-from domain.dependency import Dependency
+from domain.dependency import Dependency, DependencyResponse
 from domain.graph import DependencyGraph, CycleError
+from domain.ids import PortId
 from domain.serialization import model_hash
 
 from .event import EventType, SimulationEvent
@@ -34,6 +35,46 @@ class CoordinatorStatus(str, Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
+
+
+@dataclass
+class DependencyEvaluation:
+    """Record of a single dependency evaluation at a macro boundary.
+
+    Attributes:
+        dependency_id: identifier of the evaluated dependency.
+        simulation_time: simulation time when evaluated (seconds).
+        supplier_availability: supplier port availability at evaluation time.
+        consumer_availability_before: consumer availability before propagation.
+        consumer_availability_after: consumer availability after propagation.
+        response_function: response function used (linear/step/proportional/assumed_custom).
+        triggered: True if consumer availability changed as a result.
+    """
+
+    dependency_id: str
+    simulation_time: float
+    supplier_availability: float
+    consumer_availability_before: float
+    consumer_availability_after: float
+    response_function: str
+    triggered: bool
+
+
+@dataclass
+class PendingChange:
+    """A scheduled availability change waiting for its delay to elapse.
+
+    Attributes:
+        dependency_id: identifier of the dependency that scheduled the change.
+        consumer_port_id: port whose availability will change.
+        target_availability: availability to apply once the delay elapses.
+        effective_time: simulation time (seconds) at which to apply the change.
+    """
+
+    dependency_id: str
+    consumer_port_id: PortId
+    target_availability: float
+    effective_time: float
 
 
 @dataclass
@@ -72,6 +113,14 @@ class SimulationCoordinator:
         self.adapters_called: dict[str, int] = {}
         self._event_counter: int = 0
         self._manifest: Optional[RunManifest] = None
+        # Port availability registry: PortId -> availability fraction [0,1].
+        # Initialized from adapter results and updated by dependency
+        # propagation at each macro boundary.
+        self.port_availability: dict[PortId, float] = {}
+        # Records of every dependency evaluation performed during the run.
+        self.dependency_evaluations: list[DependencyEvaluation] = []
+        # Scheduled availability changes waiting for their delay to elapse.
+        self._pending_changes: list[PendingChange] = []
 
     def register_adapter(self, name: str, adapter: BaseAdapter) -> None:
         """Register a domain adapter with the coordinator.
@@ -135,6 +184,19 @@ class SimulationCoordinator:
         self.simulation_time = 0.0
         self.events_processed = 0
 
+        # Initialize port availability from adapter results (all ports start
+        # at their declared availability, default 1.0).
+        self.port_availability = {}
+        for name, adapter in self.adapters.items():
+            result = adapter.last_result()
+            if result is not None:
+                for port in result.ports:
+                    self.port_availability[port.port_id] = port.availability
+
+        # Reset per-run propagation state.
+        self.dependency_evaluations = []
+        self._pending_changes = []
+
         # Build dependency graph and validate acyclicity (ADR-006)
         dep_graph = DependencyGraph()
         for dep in self.dependencies:
@@ -191,6 +253,18 @@ class SimulationCoordinator:
             if result is not None and result.solver_version:
                 solver_versions[name] = result.solver_version
 
+        # Summarize dependency propagation results for the manifest.
+        failed_ports = sorted(
+            port_id
+            for port_id, avail in self.port_availability.items()
+            if avail <= 0.0
+        )
+        ports_reduced = {
+            port_id.value: round(avail, 6)
+            for port_id, avail in self.port_availability.items()
+            if 0.0 < avail < 1.0
+        }
+
         config_hash = model_hash(self.config.__dict__)
 
         self._manifest = RunManifest(
@@ -208,6 +282,9 @@ class SimulationCoordinator:
             simulation_end_time=self.simulation_time,
             macro_step_seconds=self.config.macro_step_seconds,
             status=self.status.value,
+            dependency_evaluations=len(self.dependency_evaluations),
+            failed_ports=[p.value for p in failed_ports],
+            ports_reduced_availability=ports_reduced,
         )
 
         return self._manifest
@@ -217,6 +294,8 @@ class SimulationCoordinator:
 
         Each adapter that has been built (status READY or VALIDATED)
         is called at this boundary. Adapter call counts are tracked.
+        Port availability is refreshed from adapter results before
+        dependency propagation runs.
         """
         for name, adapter in self.adapters.items():
             if adapter.is_ready():
@@ -224,6 +303,18 @@ class SimulationCoordinator:
                 # Adapter has already been built; we record the call.
                 # In P4+, the coordinator would pass boundary conditions
                 # to the adapter and collect outputs.
+
+        # Refresh port availability from the latest adapter results so
+        # solver-driven changes (e.g. a tripped generator) are reflected
+        # before dependency propagation.
+        for name, adapter in self.adapters.items():
+            result = adapter.last_result()
+            if result is not None:
+                for port in result.ports:
+                    self.port_availability[port.port_id] = port.availability
+
+        # Apply any pending delayed changes that have come due.
+        self._apply_pending_changes()
 
         if self.config.enable_dependencies and self.dependencies:
             self._evaluate_dependencies()
@@ -233,18 +324,30 @@ class SimulationCoordinator:
 
         Dependencies are evaluated after all adapters have been called
         at a macro boundary. Evaluation order follows the dependency
-        graph topological order (supplier before consumer).
+        graph topological order (supplier before consumer), so that a
+        supplier's availability is propagated to its consumers before
+        those consumers are themselves evaluated as suppliers.
+
+        For each dependency, the supplier port's availability is read
+        from the port registry, the response function (proportional,
+        step, linear or assumed-custom) is applied, fail/restore
+        thresholds and hysteresis are enforced, and the resulting
+        consumer availability is recorded. Changes subject to
+        ``delay_seconds`` are scheduled as pending changes rather than
+        applied immediately.
         """
         if not self.dependencies:
             return
 
         dep_graph = DependencyGraph()
+        dep_by_id: dict[str, Dependency] = {}
         for dep in self.dependencies:
             dep_graph.add_edge(
                 dep.supplier_asset_id.value,
                 dep.consumer_asset_id.value,
                 dep.dependency_id.value,
             )
+            dep_by_id[dep.dependency_id.value] = dep
 
         try:
             order = dep_graph.topological_order()
@@ -252,9 +355,114 @@ class SimulationCoordinator:
             self.status = CoordinatorStatus.FAILED
             raise
 
-        # Evaluate in topological order (supplier before consumer)
-        for _asset_id in order:
-            pass  # Dependency evaluation logic implemented in P4
+        # Build supplier -> list of dependencies mapping so we evaluate
+        # each dependency exactly once when its supplier is reached in
+        # topological order.
+        deps_by_supplier: dict[str, list[Dependency]] = {}
+        for dep in self.dependencies:
+            deps_by_supplier.setdefault(
+                dep.supplier_asset_id.value, []
+            ).append(dep)
+
+        # Evaluate in topological order (supplier before consumer).
+        for supplier_asset_id in order:
+            for dep in deps_by_supplier.get(supplier_asset_id, []):
+                self._evaluate_single_dependency(dep)
+
+    def _evaluate_single_dependency(self, dep: Dependency) -> None:
+        """Evaluate one supplier->consumer dependency.
+
+        Reads supplier availability, applies the response function and
+        fail/restore thresholds with hysteresis, then updates the
+        consumer port's availability. Changes subject to
+        ``delay_seconds`` are scheduled as pending changes.
+        """
+        supplier_availability = self.port_availability.get(
+            dep.supplier_port_id, 1.0
+        )
+        consumer_availability_before = self.port_availability.get(
+            dep.consumer_port_id, 1.0
+        )
+
+        # Determine the target consumer availability from the response
+        # function.
+        if dep.response_function == DependencyResponse.PROPORTIONAL:
+            target = supplier_availability
+        elif dep.response_function == DependencyResponse.STEP:
+            fail_threshold = (
+                dep.fail_threshold if dep.fail_threshold is not None else 0.0
+            )
+            restore_threshold = (
+                dep.restore_threshold
+                if dep.restore_threshold is not None
+                else 1.0
+            )
+            if supplier_availability < fail_threshold:
+                target = 0.0
+            elif supplier_availability >= restore_threshold:
+                target = 1.0
+            else:
+                # Inside the hysteresis band: maintain the previous
+                # consumer availability (no flip-flop at the boundary).
+                target = consumer_availability_before
+        elif dep.response_function == DependencyResponse.LINEAR:
+            # Consumer availability scales with supplier availability,
+            # capped by the demand-to-capacity ratio.
+            ratio = 1.0
+            if dep.capacity is not None and dep.capacity.value > 0:
+                if dep.nominal_demand is not None:
+                    ratio = min(
+                        1.0,
+                        dep.nominal_demand.value / dep.capacity.value,
+                    )
+            target = supplier_availability * ratio
+        else:
+            # DependencyResponse.ASSUMED_CUSTOM: no propagation model is
+            # available; the relationship is explicitly assumed and the
+            # consumer availability is left unchanged.
+            target = consumer_availability_before
+
+        target = max(0.0, min(1.0, target))
+        triggered = abs(target - consumer_availability_before) > 1e-9
+
+        # Record the evaluation regardless of whether availability changed.
+        self.dependency_evaluations.append(
+            DependencyEvaluation(
+                dependency_id=dep.dependency_id,
+                simulation_time=self.simulation_time,
+                supplier_availability=supplier_availability,
+                consumer_availability_before=consumer_availability_before,
+                consumer_availability_after=target,
+                response_function=dep.response_function.value,
+                triggered=triggered,
+            )
+        )
+
+        # Apply immediately or schedule as a pending change if a delay
+        # is configured.
+        if triggered and dep.delay_seconds > 0:
+            self._pending_changes.append(
+                PendingChange(
+                    dependency_id=dep.dependency_id,
+                    consumer_port_id=dep.consumer_port_id,
+                    target_availability=target,
+                    effective_time=self.simulation_time + dep.delay_seconds,
+                )
+            )
+        else:
+            self.port_availability[dep.consumer_port_id] = target
+
+    def _apply_pending_changes(self) -> None:
+        """Apply pending changes whose delay has elapsed."""
+        still_pending: list[PendingChange] = []
+        for change in self._pending_changes:
+            if change.effective_time <= self.simulation_time + 1e-9:
+                self.port_availability[change.consumer_port_id] = (
+                    change.target_availability
+                )
+            else:
+                still_pending.append(change)
+        self._pending_changes = still_pending
 
     def manifest(self) -> Optional[RunManifest]:
         """Return the run manifest, or None if the run hasn't completed."""
