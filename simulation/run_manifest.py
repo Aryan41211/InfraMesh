@@ -41,6 +41,11 @@ class RunManifest:
     artefact_manifest: dict[str, str] = field(default_factory=dict)
     status: str = "completed"
     error_class: Optional[str] = None
+    # Dependency evaluation results recorded by the coordinator during
+    # cross-sector dependency propagation (P4/P6).
+    dependency_evaluations: int = 0
+    failed_ports: list[str] = field(default_factory=list)
+    ports_reduced_availability: dict[str, float] = field(default_factory=dict)
 
     def manifest_hash(self) -> str:
         """Return the SHA-256 hash of this manifest content.
