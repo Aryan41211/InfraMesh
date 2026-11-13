@@ -33,9 +33,11 @@ except ImportError:  # pragma: no cover - exercised only without pandapower
 from adapters.power.flow_assessment import (
     DEFAULT_VOLTAGE_BANDS,
     PLACEHOLDER_MAX_I_KA,
+    ContingencyResult,
     PowerFlowAssessment,
     VoltageBand,
     assess_power_flow,
+    contingency_analysis,
 )
 from adapters.power.power_adapter import PowerAdapter, PANDAPOWER_AVAILABLE
 
@@ -316,3 +318,115 @@ def test_run_power_flow_stores_assessment_on_adapter():
     assert adapter._last_net is net
     assert adapter._last_assessment is not None
     assert adapter._last_assessment.max_voltage_pu == pytest.approx(1.082, abs=1e-6)
+
+
+# ---------------------------------------------------------------------------
+# Contingency analysis (N-1)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_contingency_analysis_runs():
+    """contingency_analysis runs N-1 analysis on a subset of lines."""
+    net = pn.case_ieee30()
+    pp.runpp(net)
+
+    line_names = list(net.line.index[:3])
+    summary = contingency_analysis(net, contingency_lines=line_names)
+
+    assert summary.contingencies_assessed == 3
+    assert summary.converged_count == 3
+    assert summary.non_converged_lines == []
+    assert summary.severe_contingencies == 0
+    assert summary.severity_rate == 0.0
+    assert summary.max_post_contingency_voltage is not None
+    assert summary.min_post_contingency_voltage is not None
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_contingency_analysis_all_lines():
+    """contingency_analysis assesses all lines when no list is given."""
+    net = pn.case_ieee30()
+    pp.runpp(net)
+
+    summary = contingency_analysis(net)
+
+    assert summary.contingencies_assessed == len(net.line)
+    assert summary.converged_count <= summary.contingencies_assessed
+    assert summary.non_convergence_rate >= 0.0
+    assert summary.severity_rate >= 0.0
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_contingency_result_properties():
+    """ContingencyResult severity properties work correctly."""
+    # Severe contingency
+    r = ContingencyResult(
+        contingency_line="line_1",
+        converged=True,
+        assessment=PowerFlowAssessment(
+            converged=True,
+            voltage_violations_10pct=[5],
+            voltage_violations_5pct=[5],
+            line_thermal_overloads=["line_2"],
+        ),
+        voltage_violations_10pct=1,
+        voltage_violations_5pct=1,
+        max_voltage_pu=1.08,
+        min_voltage_pu=0.92,
+        overloaded_lines=["line_2"],
+    )
+    assert r.causes_voltage_violation is True
+    assert r.causes_thermal_overload is True
+    assert r.is_severe is True
+
+    # Non-severe contingency
+    r = ContingencyResult(
+        contingency_line="line_2",
+        converged=True,
+        assessment=PowerFlowAssessment(
+            converged=True,
+            voltage_violations_10pct=[],
+            voltage_violations_5pct=[],
+            line_thermal_overloads=[],
+        ),
+        voltage_violations_10pct=0,
+        voltage_violations_5pct=0,
+        max_voltage_pu=1.05,
+        min_voltage_pu=0.95,
+        overloaded_lines=[],
+    )
+    assert r.causes_voltage_violation is False
+    assert r.causes_thermal_overload is False
+    assert r.is_severe is False
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_contingency_summary_empty():
+    """Empty contingency analysis returns zeroed summary."""
+    net = pn.case_ieee30()
+    pp.runpp(net)
+
+    summary = contingency_analysis(net, contingency_lines=[])
+
+    assert summary.contingencies_assessed == 0
+    assert summary.converged_count == 0
+    assert summary.non_convergence_rate == 0.0
+    assert summary.severity_rate == 0.0
+    assert summary.severe_contingencies == 0
+    assert summary.max_post_contingency_voltage is None
+    assert summary.min_post_contingency_voltage is None
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_contingency_analysis_does_not_modify_original_net():
+    """contingency_analysis leaves the original network unchanged."""
+    net = pn.case_ieee30()
+    pp.runpp(net)
+    original_line_count = len(net.line)
+    original_converged = net.converged
+
+    contingency_analysis(net, contingency_lines=list(net.line.index[:2]))
+
+    assert len(net.line) == original_line_count
+    assert net.converged == original_converged
