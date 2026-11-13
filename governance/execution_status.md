@@ -26,7 +26,7 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 335 (all passing locally)
+- **Total tests:** 340 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 18
 - test_coordinator.py: 20
@@ -37,7 +37,7 @@ workstream *within* P1, not a separate phase.
 - test_monte_carlo.py: 12
 - test_p1_audit.py: 10
 - test_power_adapter.py: 17
-- test_power_flow_assessment.py: 18
+- test_power_flow_assessment.py: 23
 - test_recovery.py: 19
 - test_scenario.py: 9
 - test_security.py: 12
@@ -122,6 +122,11 @@ reads raw solver fields and reports:
 - Transformer: max loading 45.92%; no transformer overloads.
 - PV set-points: all 5 PV buses hold their set-points exactly.
 - Power balance: generation = load + losses (balance error ~0).
+
+The power adapter also provides ``PowerAdapter.run_power_flow(net)``, which
+runs ``pp.runpp(net)`` and stores the solved network and assessment, and
+``PowerAdapter.get_power_flow_assessment()`` to retrieve the cached result.
+``PowerAdapter.assess_power_flow()`` with no argument uses the stored net.
 
 **WNTR Net3 (`Net3.inp`, `WNTRSimulator.run_sim`)**
 
