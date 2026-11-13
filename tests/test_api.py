@@ -194,6 +194,146 @@ def test_list_simulations():
 
 
 # ---------------------------------------------------------------------------
+# Adapter registration and dependency-driven simulation
+# ---------------------------------------------------------------------------
+
+
+def test_register_adapter():
+    """Register a synthetic power adapter via the API."""
+    response = client.post("/api/v1/simulations/adapters/power")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["name"] == "power"
+    assert data["status"] == "ready"
+    assert data["asset_count"] > 0
+    assert data["port_count"] > 0
+    assert data["solver_name"] == "pandapower"
+
+
+def test_register_adapter_unknown_type():
+    """Registering an unknown adapter type returns 404."""
+    response = client.post("/api/v1/simulations/adapters/nonexistent")
+    assert response.status_code == 404
+
+
+def test_register_adapter_duplicate():
+    """Registering the same adapter twice returns 409."""
+    client.post("/api/v1/simulations/adapters/water")
+    response = client.post("/api/v1/simulations/adapters/water")
+    assert response.status_code == 409
+
+
+def test_list_adapters():
+    """List registered adapters with port summaries."""
+    client.post("/api/v1/simulations/adapters/transport")
+    response = client.get("/api/v1/simulations/adapters")
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data, list)
+    assert len(data) >= 1
+    transport = next(a for a in data if a["name"] == "transport")
+    assert transport["solver_name"] == "NetworkX"
+    assert transport["port_count"] > 0
+
+
+def test_run_with_registered_adapters():
+    """Running a simulation with registered adapters includes them."""
+    # Clear any previously registered adapters by registering fresh ones.
+    client.post("/api/v1/simulations/adapters/power")
+    client.post("/api/v1/simulations/adapters/water")
+    client.post("/api/v1/simulations/adapters/transport")
+
+    response = client.post(
+        "/api/v1/simulations/run",
+        params={"horizon_seconds": 600, "macro_step_seconds": 300},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "completed"
+    assert "run_id" in data
+    assert "manifest_hash" in data
+
+
+def test_run_with_dependency_propagation():
+    """Running a simulation with cross-sector dependency records evaluations."""
+    # Register power adapter (has supply_mw PROVIDES and demand_mw CONSUMES ports)
+    client.post("/api/v1/simulations/adapters/power")
+
+    # Look up port IDs from the adapter listing
+    adapters = client.get("/api/v1/simulations/adapters").json()
+    power = next(a for a in adapters if a["name"] == "power")
+    ports = {p["service_type"] + ":" + p["direction"]: p["port_id"] for p in power["ports"]}
+    supply_port_id = ports["power:provides"]  # could be bus or gen, either works
+    demand_port_id = ports["power:consumes"]
+
+    # Add a dependency: power supply port -> power demand port
+    dep_payload = {
+        "supplier_adapter": "power",
+        "supplier_port_id": supply_port_id,
+        "consumer_adapter": "power",
+        "consumer_port_id": demand_port_id,
+        "service_type": "power",
+        "unit": "kW",
+        "response_function": "proportional",
+        "delay_seconds": 0.0,
+    }
+    response = client.post(
+        "/api/v1/simulations/dependencies", json=dep_payload
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "completed"
+    assert "dependency_evaluations" in data
+    assert data["dependency_evaluations"] > 0
+
+
+def test_get_simulation_includes_dependency_details():
+    """Get simulation includes dependency propagation details."""
+    client.post("/api/v1/simulations/adapters/power")
+
+    adapters = client.get("/api/v1/simulations/adapters").json()
+    power = next(a for a in adapters if a["name"] == "power")
+    ports = {p["service_type"] + ":" + p["direction"]: p["port_id"] for p in power["ports"]}
+    supply_port_id = ports["power:provides"]
+    demand_port_id = ports["power:consumes"]
+
+    dep_payload = {
+        "supplier_adapter": "power",
+        "supplier_port_id": supply_port_id,
+        "consumer_adapter": "power",
+        "consumer_port_id": demand_port_id,
+        "service_type": "power",
+        "unit": "kW",
+        "response_function": "proportional",
+        "delay_seconds": 0.0,
+    }
+    create_response = client.post(
+        "/api/v1/simulations/dependencies", json=dep_payload
+    )
+    run_id = create_response.json()["run_id"]
+
+    response = client.get(f"/api/v1/simulations/{run_id}")
+    assert response.status_code == 200
+    data = response.json()
+    assert "dependency_evaluations" in data
+    assert data["dependency_evaluations"] > 0
+
+
+def test_dependency_unknown_adapter():
+    """Adding a dependency with an unknown adapter returns 404."""
+    response = client.post(
+        "/api/v1/simulations/dependencies",
+        json={
+            "supplier_adapter": "nonexistent",
+            "consumer_adapter": "power",
+            "service_type": "power",
+            "unit": "kW",
+        },
+    )
+    assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
 # Metrics routes
 # ---------------------------------------------------------------------------
 
