@@ -40,7 +40,7 @@ from adapters.base import (
 )
 from adapters.water.hydraulic_assessment import (
     HydraulicAssessment,
-    assess_hydraulics,
+    assess_hydraulics as _assess_hydraulics,
 )
 
 try:  # WNTR is an optional solver dependency
@@ -87,6 +87,9 @@ class WaterAdapter(BaseAdapter):
     def __init__(self, config: Optional[WaterAdapterConfig] = None) -> None:
         super().__init__(config.__dict__ if config else None)
         self.config = config or WaterAdapterConfig()
+        self._last_wn: Optional[Any] = None
+        self._last_results: Optional[Any] = None
+        self._last_assessment: Optional[HydraulicAssessment] = None
 
     @property
     def solver_name(self) -> str:
@@ -545,8 +548,8 @@ class WaterAdapter(BaseAdapter):
 
     def assess_hydraulics(
         self,
-        wn: Any,
-        results: Any,
+        wn: Optional[Any] = None,
+        results: Optional[Any] = None,
         required_pressure_m: float = 20.0,
         max_velocity_mps: float = 3.0,
     ) -> HydraulicAssessment:
@@ -558,20 +561,80 @@ class WaterAdapter(BaseAdapter):
         operating conditions and pipe velocity constraints.
 
         Args:
-            wn: A WNTR ``WaterNetworkModel``.
-            results: Results from ``WNTRSimulator(wn).run_sim()``.
+            wn: A WNTR ``WaterNetworkModel``. If None, uses the last
+                network stored by ``run_hydraulics()``.
+            results: Results from ``WNTRSimulator(wn).run_sim()``. If
+                None, uses the last results stored by ``run_hydraulics()``.
             required_pressure_m: required pressure (gauge head) in metres.
             max_velocity_mps: pipe velocity limit in m/s.
 
         Returns:
             A :class:`HydraulicAssessment`.
         """
-        return assess_hydraulics(
+        if wn is None:
+            if self._last_wn is None:
+                raise AdapterValidationError(
+                    "No solved network available. Call run_hydraulics() "
+                    "first or pass a solved network and results."
+                )
+            wn = self._last_wn
+        if results is None:
+            if self._last_results is None:
+                raise AdapterValidationError(
+                    "No simulation results available. Call run_hydraulics() "
+                    "first or pass a solved network and results."
+                )
+            results = self._last_results
+        return _assess_hydraulics(
             wn,
             results,
             required_pressure_m=required_pressure_m,
             max_velocity_mps=max_velocity_mps,
         )
+
+    def run_hydraulics(
+        self,
+        wn: Any,
+        required_pressure_m: float = 20.0,
+        max_velocity_mps: float = 3.0,
+    ) -> HydraulicAssessment:
+        """Run the WNTR hydraulic simulator and assess the results.
+
+        Runs ``WNTRSimulator(wn).run_sim()`` on the supplied network,
+        stores the network and results, and produces a structured
+        hydraulic assessment. The assessment can be retrieved with
+        :meth:`get_hydraulic_assessment`.
+
+        Args:
+            wn: A WNTR ``WaterNetworkModel`` (unsolved).
+            required_pressure_m: required pressure (gauge head) in metres.
+            max_velocity_mps: pipe velocity limit in m/s.
+
+        Returns:
+            A :class:`HydraulicAssessment` of the simulated network.
+
+        Raises:
+            AdapterValidationError: If WNTR is not installed.
+        """
+        if not WNTR_AVAILABLE:
+            raise AdapterValidationError(
+                "WNTR is not installed. Cannot run hydraulics. "
+                "Install WNTR and re-run."
+            )
+        results = wntr.sim.WNTRSimulator(wn).run_sim()
+        self._last_wn = wn
+        self._last_results = results
+        self._last_assessment = _assess_hydraulics(
+            wn,
+            results,
+            required_pressure_m=required_pressure_m,
+            max_velocity_mps=max_velocity_mps,
+        )
+        return self._last_assessment
+
+    def get_hydraulic_assessment(self) -> Optional[HydraulicAssessment]:
+        """Return the last hydraulic assessment, or None if not yet run."""
+        return self._last_assessment
 
     def validate(self) -> bool:
         """Run water adapter self-validation before coupling (P2 gate).
