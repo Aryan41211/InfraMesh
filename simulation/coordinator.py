@@ -335,19 +335,21 @@ class SimulationCoordinator:
         consumer availability is recorded. Changes subject to
         ``delay_seconds`` are scheduled as pending changes rather than
         applied immediately.
+
+        When multiple suppliers feed the same consumer, the most
+        restrictive (minimum) supplier availability wins, so that any
+        supplier failure propagates to the consumer.
         """
         if not self.dependencies:
             return
 
         dep_graph = DependencyGraph()
-        dep_by_id: dict[str, Dependency] = {}
         for dep in self.dependencies:
             dep_graph.add_edge(
                 dep.supplier_asset_id.value,
                 dep.consumer_asset_id.value,
                 dep.dependency_id.value,
             )
-            dep_by_id[dep.dependency_id.value] = dep
 
         try:
             order = dep_graph.topological_order()
@@ -355,27 +357,75 @@ class SimulationCoordinator:
             self.status = CoordinatorStatus.FAILED
             raise
 
-        # Build supplier -> list of dependencies mapping so we evaluate
-        # each dependency exactly once when its supplier is reached in
-        # topological order.
-        deps_by_supplier: dict[str, list[Dependency]] = {}
-        for dep in self.dependencies:
-            deps_by_supplier.setdefault(
-                dep.supplier_asset_id.value, []
-            ).append(dep)
-
-        # Evaluate in topological order (supplier before consumer).
+        # Phase 1: compute target availability for each dependency in
+        # topological order (supplier before consumer).
+        targets: dict[PortId, float] = {}
         for supplier_asset_id in order:
-            for dep in deps_by_supplier.get(supplier_asset_id, []):
-                self._evaluate_single_dependency(dep)
+            for dep in self.dependencies:
+                if dep.supplier_asset_id.value != supplier_asset_id:
+                    continue
+                target = self._compute_dependency_target(dep)
+                consumer_port = dep.consumer_port_id
+                # Multiple suppliers to one consumer: most restrictive
+                # (minimum) availability wins so any supplier failure
+                # propagates.
+                if consumer_port in targets:
+                    targets[consumer_port] = min(
+                        targets[consumer_port], target
+                    )
+                else:
+                    targets[consumer_port] = target
 
-    def _evaluate_single_dependency(self, dep: Dependency) -> None:
-        """Evaluate one supplier->consumer dependency.
+        # Phase 2: apply all targets, recording evaluations and scheduling
+        # delayed changes.
+        for dep in self.dependencies:
+            consumer_port = dep.consumer_port_id
+            target = targets[consumer_port]
+            supplier_availability = self.port_availability.get(
+                dep.supplier_port_id, 1.0
+            )
+            consumer_availability_before = self.port_availability.get(
+                consumer_port, 1.0
+            )
+            target = max(0.0, min(1.0, target))
+            triggered = abs(target - consumer_availability_before) > 1e-9
+
+            # Record the evaluation regardless of whether availability
+            # changed.
+            self.dependency_evaluations.append(
+                DependencyEvaluation(
+                    dependency_id=dep.dependency_id,
+                    simulation_time=self.simulation_time,
+                    supplier_availability=supplier_availability,
+                    consumer_availability_before=consumer_availability_before,
+                    consumer_availability_after=target,
+                    response_function=dep.response_function.value,
+                    triggered=triggered,
+                )
+            )
+
+            # Apply immediately or schedule as a pending change if a delay
+            # is configured.
+            if triggered and dep.delay_seconds > 0:
+                self._pending_changes.append(
+                    PendingChange(
+                        dependency_id=dep.dependency_id,
+                        consumer_port_id=consumer_port,
+                        target_availability=target,
+                        effective_time=self.simulation_time + dep.delay_seconds,
+                    )
+                )
+            else:
+                self.port_availability[consumer_port] = target
+
+    def _compute_dependency_target(
+        self, dep: Dependency
+    ) -> float:
+        """Compute the target consumer availability for one dependency.
 
         Reads supplier availability, applies the response function and
-        fail/restore thresholds with hysteresis, then updates the
-        consumer port's availability. Changes subject to
-        ``delay_seconds`` are scheduled as pending changes.
+        fail/restore thresholds with hysteresis. Returns the clamped
+        target availability in [0, 1].
         """
         supplier_availability = self.port_availability.get(
             dep.supplier_port_id, 1.0
@@ -422,35 +472,7 @@ class SimulationCoordinator:
             # consumer availability is left unchanged.
             target = consumer_availability_before
 
-        target = max(0.0, min(1.0, target))
-        triggered = abs(target - consumer_availability_before) > 1e-9
-
-        # Record the evaluation regardless of whether availability changed.
-        self.dependency_evaluations.append(
-            DependencyEvaluation(
-                dependency_id=dep.dependency_id,
-                simulation_time=self.simulation_time,
-                supplier_availability=supplier_availability,
-                consumer_availability_before=consumer_availability_before,
-                consumer_availability_after=target,
-                response_function=dep.response_function.value,
-                triggered=triggered,
-            )
-        )
-
-        # Apply immediately or schedule as a pending change if a delay
-        # is configured.
-        if triggered and dep.delay_seconds > 0:
-            self._pending_changes.append(
-                PendingChange(
-                    dependency_id=dep.dependency_id,
-                    consumer_port_id=dep.consumer_port_id,
-                    target_availability=target,
-                    effective_time=self.simulation_time + dep.delay_seconds,
-                )
-            )
-        else:
-            self.port_availability[dep.consumer_port_id] = target
+        return max(0.0, min(1.0, target))
 
     def _apply_pending_changes(self) -> None:
         """Apply pending changes whose delay has elapsed."""
