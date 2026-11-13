@@ -26,9 +26,9 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 348 (all passing locally)
+- **Total tests:** 356 (all passing locally)
 - test_adapter_base.py: 9
-- test_api.py: 18
+- test_api.py: 26
 - test_coordinator.py: 20
 - test_dependency_evaluator.py: 14
 - test_dependency_propagation.py: 13
@@ -203,6 +203,26 @@ deviation and a two-sided 95% normal-approximation confidence interval
 loss and resilience integral. All trials are reproducible given the same
 master seed; scores are bounded in [0, 1] and a single trial yields zero
 std with a point confidence interval.
+
+### API (api/routes/simulations.py)
+
+The simulation API exposes adapter registration and dependency-driven
+co-simulation runs:
+
+- ``POST /simulations/adapters/{name}`` — register a built synthetic
+  adapter (power, water, transport).
+- ``GET /simulations/adapters`` — list registered adapters with port
+  summaries.
+- ``POST /simulations/dependencies`` — add a cross-sector dependency
+  and run a coordinated simulation with dependency propagation.
+- ``POST /simulations/run`` — run a co-simulation with registered
+  adapters (baseline execution if none registered).
+- ``GET /simulations/{run_id}`` — retrieve a run manifest, including
+  dependency evaluation counts and port availability.
+- ``GET /simulations/`` — list all simulation runs.
+
+Dependency propagation results (evaluations, failed ports, reduced
+availability) are recorded in the run manifest.
 
 ## Open P0 Conditions (blocking P2 benchmark validation)
 
