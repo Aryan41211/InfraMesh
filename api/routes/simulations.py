@@ -154,24 +154,24 @@ async def add_dependency(payload: dict[str, Any]) -> dict[str, Any]:
     supplier_ports = {p.port_id.value: p for p in supplier_result.ports}
     consumer_ports = {p.port_id.value: p for p in consumer_result.ports}
 
-    supplier_port_name = payload.get("supplier_port_name")
-    consumer_port_name = payload.get("consumer_port_name")
+    supplier_port_id = payload.get("supplier_port_id")
+    consumer_port_id = payload.get("consumer_port_id")
 
-    if supplier_port_name not in supplier_ports:
+    if supplier_port_id not in supplier_ports:
         raise HTTPException(
             status_code=404,
-            detail=f"Supplier port '{supplier_port_name}' not found on "
+            detail=f"Supplier port '{supplier_port_id}' not found on "
             f"adapter '{supplier_adapter_name}'.",
         )
-    if consumer_port_name not in consumer_ports:
+    if consumer_port_id not in consumer_ports:
         raise HTTPException(
             status_code=404,
-            detail=f"Consumer port '{consumer_port_name}' not found on "
+            detail=f"Consumer port '{consumer_port_id}' not found on "
             f"adapter '{consumer_adapter_name}'.",
         )
 
-    supplier_port = supplier_ports[supplier_port_name]
-    consumer_port = consumer_ports[consumer_port_name]
+    supplier_port = supplier_ports[supplier_port_id]
+    consumer_port = consumer_ports[consumer_port_id]
 
     service_type = payload.get("service_type", "power")
     unit_str = payload.get("unit", "kW")
