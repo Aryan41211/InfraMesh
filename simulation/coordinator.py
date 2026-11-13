@@ -12,7 +12,7 @@ No cyclic coupling: the coordinator evaluates dependencies in DAG order
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import Enum
 from typing import Any, Optional
 
@@ -498,7 +498,7 @@ class SimulationCoordinator:
         """Create a serializable checkpoint of the coordinator state.
 
         Captures simulation time, port availability, adapter call counts,
-        event count, dependency evaluation count and pending change count.
+        event count, dependency evaluations, pending changes and status.
         The checkpoint can be passed to :meth:`restore_from_checkpoint` to
         resume the simulation from this point.
 
@@ -512,8 +512,12 @@ class SimulationCoordinator:
             },
             "adapters_called": dict(self.adapters_called),
             "events_processed": self.events_processed,
-            "dependency_evaluation_count": len(self.dependency_evaluations),
-            "pending_change_count": len(self._pending_changes),
+            "dependency_evaluations": [
+                asdict(e) for e in self.dependency_evaluations
+            ],
+            "pending_changes": [
+                asdict(c) for c in self._pending_changes
+            ],
             "status": self.status.value,
         }
 
@@ -521,8 +525,7 @@ class SimulationCoordinator:
         """Restore coordinator state from a checkpoint.
 
         Restores simulation time, port availability, adapter call counts,
-        event count and status. Dependency evaluations and pending changes
-        are not restored (their counts are recorded for reference).
+        event count, dependency evaluations, pending changes and status.
 
         Args:
             checkpoint: A checkpoint dictionary produced by
@@ -545,3 +548,14 @@ class SimulationCoordinator:
         self.adapters_called = dict(checkpoint.get("adapters_called", {}))
         self.events_processed = int(checkpoint.get("events_processed", 0))
         self.status = CoordinatorStatus(checkpoint["status"])
+
+        # Restore dependency evaluation history.
+        self.dependency_evaluations = [
+            DependencyEvaluation(**e)
+            for e in checkpoint.get("dependency_evaluations", [])
+        ]
+
+        # Restore pending delayed changes.
+        self._pending_changes = [
+            PendingChange(**c) for c in checkpoint.get("pending_changes", [])
+        ]
