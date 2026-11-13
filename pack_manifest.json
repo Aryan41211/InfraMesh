@@ -1,6 +1,6 @@
 {
   "pack_name": "InfraMesh Audited Project Context Pack",
-  "revision_date": "2026-11-12",
+  "revision_date": "2026-11-13",
   "manifest_version": 1,
   "file_count": 71,
   "markdown_file_count": 71,
@@ -39,8 +39,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 4752,
-      "sha256": "3801a25c3a342a34fa92f0384060f551d852f1630d90d194fdbb7211f8ac557e",
+      "bytes": 4756,
+      "sha256": "73d31efdda918094588f6b75c3b3e7bed2dc00f7e80fa9dae4bc4a4fb1e701a9",
       "words": 591
     },
     {
@@ -219,9 +219,9 @@
     },
     {
       "path": "governance/execution_status.md",
-      "bytes": 7574,
-      "sha256": "dec4d0d6079c155db122b3701beb6c874c6f39ea843a5f1c8ab57a72d460dae3",
-      "words": 1095
+      "bytes": 11084,
+      "sha256": "884fc024832ecc9afa6cf0d99636a7554ae2cb5e4240875bd0e8610beb8c550c",
+      "words": 1559
     },
     {
       "path": "governance/glossary.md",
