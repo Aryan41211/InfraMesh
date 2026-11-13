@@ -14,6 +14,7 @@ from adapters.transport.accessibility import (
     TransportAccessibility,
     assess_accessibility,
 )
+from adapters.transport.transport_adapter import TransportAdapter
 
 
 def _chain_graph() -> nx.Graph:
@@ -169,5 +170,55 @@ def test_transport_accessibility_defaults():
     assert a.reachability_threshold_s == 900.0
     assert a.accessibility_degradation == 0.0
     assert a.average_shortest_path_s is None
+
+
+# ---------------------------------------------------------------------------
+# TransportAdapter.run_accessibility integration
+# ---------------------------------------------------------------------------
+
+
+def test_run_accessibility_runs_and_stores_results():
+    """run_accessibility runs assess_accessibility and stores the result."""
+    adapter = TransportAdapter()
+    g = nx.Graph()
+    for u, v in [("a", "b"), ("b", "c"), ("c", "d"), ("d", "e")]:
+        g.add_edge(u, v, length_m=100.0)
+
+    assessment = adapter.run_accessibility(
+        g,
+        critical_facilities=["e"],
+        reachability_threshold_s=900.0,
+        speed_mps=1.0,
+    )
+
+    assert assessment is adapter.get_accessibility_assessment()
+    assert assessment.total_nodes == 5
+    assert assessment.total_segments == 4
+    assert assessment.connected_components == 1
+    assert assessment.largest_component_fraction == pytest.approx(1.0)
+    assert assessment.critical_reachable == 1
+    assert assessment.critical_reachability_fraction == pytest.approx(1.0)
+    assert assessment.average_shortest_path_s == pytest.approx(200.0)
+
+
+def test_get_accessibility_assessment_returns_none_before_run():
+    """get_accessibility_assessment returns None before run_accessibility."""
+    adapter = TransportAdapter()
+    assert adapter.get_accessibility_assessment() is None
+
+
+def test_run_accessibility_stores_assessment_on_adapter():
+    """run_accessibility stores the assessment accessible via the adapter."""
+    adapter = TransportAdapter()
+    g = nx.Graph()
+    g.add_edge("a", "b", length_m=100.0)
+    g.add_edge("b", "c", length_m=100.0)
+
+    assessment = adapter.run_accessibility(g, speed_mps=1.0)
+
+    assert adapter._last_graph is g
+    assert adapter._last_assessment is not None
+    assert assessment.largest_component_size == 3
+    assert assessment.largest_component_fraction == pytest.approx(1.0)
 
 
