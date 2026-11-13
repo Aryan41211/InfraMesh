@@ -38,6 +38,10 @@ from adapters.base import (
     BaseAdapter,
     AdapterValidationError,
 )
+from adapters.water.hydraulic_assessment import (
+    HydraulicAssessment,
+    assess_hydraulics,
+)
 
 try:  # WNTR is an optional solver dependency
     import wntr  # type: ignore
@@ -538,6 +542,36 @@ class WaterAdapter(BaseAdapter):
         self.status = result.status
         self._last_result = result
         return result
+
+    def assess_hydraulics(
+        self,
+        wn: Any,
+        results: Any,
+        required_pressure_m: float = 20.0,
+        max_velocity_mps: float = 3.0,
+    ) -> HydraulicAssessment:
+        """Assess a solved WNTR water network.
+
+        Delegates to :func:`adapters.water.hydraulic_assessment.assess_hydraulics`
+        to produce a structured, numerically-grounded assessment of
+        pressure deficits, negative-pressure scope, tank levels, pump
+        operating conditions and pipe velocity constraints.
+
+        Args:
+            wn: A WNTR ``WaterNetworkModel``.
+            results: Results from ``WNTRSimulator(wn).run_sim()``.
+            required_pressure_m: required pressure (gauge head) in metres.
+            max_velocity_mps: pipe velocity limit in m/s.
+
+        Returns:
+            A :class:`HydraulicAssessment`.
+        """
+        return assess_hydraulics(
+            wn,
+            results,
+            required_pressure_m=required_pressure_m,
+            max_velocity_mps=max_velocity_mps,
+        )
 
     def validate(self) -> bool:
         """Run water adapter self-validation before coupling (P2 gate).
