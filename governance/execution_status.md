@@ -26,13 +26,14 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 365 (all passing locally)
+- **Total tests:** 376 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 30
 - test_coordinator.py: 20
 - test_dependency_evaluator.py: 14
 - test_dependency_propagation.py: 13
 - test_domain.py: 22
+- test_geospatial.py: 11
 - test_metrics.py: 21
 - test_monte_carlo.py: 12
 - test_p1_audit.py: 10
@@ -243,6 +244,15 @@ The recovery API exposes repair-task scheduling and policy comparison:
   dependency-aware).
 - ``POST /recovery/compare`` — run the same tasks with multiple
   policies and compare makespan, downtime and completion.
+
+### Geospatial validation (domain/geospatial.py)
+
+The geospatial module provides RFC 7946-compliant validation of GeoJSON
+objects (Feature, FeatureCollection, Geometry), coordinate reference
+system validation (EPSG:4326, EPSG:3857, EPSG:32643, etc.), and
+coordinate bounds checking (longitude [-180, 180], latitude [-90, 90]
+for WGS 84). All functions are pure and work on Python native data
+structures; no external geospatial libraries are required.
 
 ## Open P0 Conditions (blocking P2 benchmark validation)
 
