@@ -39,6 +39,7 @@ from adapters.base import (
     BaseAdapter,
     AdapterValidationError,
 )
+from adapters.power.flow_assessment import PowerFlowAssessment, assess_power_flow
 
 try:  # pandapower is an optional solver dependency
     import pandapower as pp  # type: ignore
@@ -463,6 +464,22 @@ class PowerAdapter(BaseAdapter):
         self.status = result.status
         self._last_result = result
         return result
+
+    def assess_power_flow(self, net: Any) -> PowerFlowAssessment:
+        """Assess a solved pandapower network.
+
+        Delegates to :func:`adapters.power.flow_assessment.assess_power_flow`
+        to produce a structured, numerically-grounded assessment of voltage
+        limits, line thermal loading, transformer loading, PV set-point
+        adherence and power balance.
+
+        Args:
+            net: A pandapower network solved with ``pp.runpp(net)``.
+
+        Returns:
+            A :class:`PowerFlowAssessment`.
+        """
+        return assess_power_flow(net)
 
     def validate(self) -> bool:
         """Run power adapter self-validation before coupling (P2 gate).

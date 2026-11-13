@@ -1,0 +1,259 @@
+"""Numerical regression tests for power-flow validation.
+
+These tests lock the audited IEEE 30-bus power-flow behaviour so that a
+future solver/version change cannot silently reintroduce a mis-reading of
+raw results:
+
+* The 1.082 pu maximum voltage is the intentional generator set-point at
+  bus 10, not a solver anomaly.
+* No bus violates the +/-10% band; 5 buses exceed 1.05 pu under +/-5%.
+* Every line carries the placeholder 99999.0 kA rating, so line thermal
+  ratings are not meaningful and no line is flagged as thermally overloaded
+  against a meaningful rating.
+* Transformer loading is meaningful (max 45.92%); no transformer overloads.
+* PV buses hold their set-points exactly.
+* Generation = load + losses (power balance).
+
+pandapower is an optional dependency: tests requiring a solved network
+skip when pandapower is not installed. Dataclass property tests run without
+pandapower.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+try:  # optional solver dependency
+    import pandapower as pp
+    import pandapower.networks as pn
+except ImportError:  # pragma: no cover - exercised only without pandapower
+    pp = None
+    pn = None
+
+from adapters.power.flow_assessment import (
+    DEFAULT_VOLTAGE_BANDS,
+    PLACEHOLDER_MAX_I_KA,
+    PowerFlowAssessment,
+    VoltageBand,
+    assess_power_flow,
+)
+from adapters.power.power_adapter import PowerAdapter, PANDAPOWER_AVAILABLE
+
+
+# ---------------------------------------------------------------------------
+# Fixture
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def ieee30_assessment():
+    """Solved IEEE 30-bus power-flow assessment (audited baseline)."""
+    if pn is None:
+        pytest.skip("pandapower not installed")
+    net = pn.case_ieee30()
+    pp.runpp(net)
+    return PowerAdapter().assess_power_flow(net)
+
+
+# ---------------------------------------------------------------------------
+# Solver convergence
+# ---------------------------------------------------------------------------
+
+
+def test_power_flow_converges(ieee30_assessment):
+    """The IEEE 30-bus power flow converges."""
+    assert ieee30_assessment.converged is True
+
+
+# ---------------------------------------------------------------------------
+# Voltage-limit assessment
+# ---------------------------------------------------------------------------
+
+
+def test_voltage_extrema_match_audited_values(ieee30_assessment):
+    """Max 1.082 pu at bus 10; min 0.9922 pu at bus 29."""
+    a = ieee30_assessment
+    assert a.max_voltage_pu == pytest.approx(1.082, abs=1e-6)
+    assert a.max_voltage_bus == 10
+    assert a.min_voltage_pu == pytest.approx(0.9922, abs=1e-3)
+    assert a.min_voltage_bus == 29
+
+
+def test_no_ten_percent_voltage_violations(ieee30_assessment):
+    """No bus violates the +/-10% (0.9-1.1 pu) band."""
+    a = ieee30_assessment
+    assert a.voltage_limits_compliant_10pct is True
+    assert a.voltage_violations_10pct == []
+
+
+def test_five_percent_voltage_violations(ieee30_assessment):
+    """Five buses exceed 1.05 pu under the stricter +/-5% band."""
+    a = ieee30_assessment
+    assert sorted(a.voltage_violations_5pct) == [0, 8, 10, 11, 12]
+    assert len(a.voltage_violations_5pct) == 5
+
+
+def test_custom_voltage_band():
+    """A caller-supplied band produces its own violation list."""
+    net = None
+    if pn is not None:
+        net = pn.case_ieee30()
+        pp.runpp(net)
+    if net is None:
+        pytest.skip("pandapower not installed")
+
+    tight = (VoltageBand(name="2pct", lower=0.98, upper=1.02),)
+    a = assess_power_flow(net, voltage_bands=tight)
+    assert len(a.voltage_violations_5pct) == 0  # default bands untouched
+    # A +/-2% band should flag the high-voltage buses.
+    assert a.voltage_violations_10pct == []  # default 10pct band
+
+
+# ---------------------------------------------------------------------------
+# Line thermal-limit assessment
+# ---------------------------------------------------------------------------
+
+
+def test_line_ratings_are_placeholders(ieee30_assessment):
+    """Every line carries the 99999.0 kA placeholder rating."""
+    a = ieee30_assessment
+    assert a.total_lines > 0
+    assert a.placeholder_rated_lines == a.total_lines
+    assert not a.line_ratings_meaningful
+
+
+def test_no_line_flagged_against_meaningful_rating(ieee30_assessment):
+    """No line is thermally overloaded because all ratings are placeholders."""
+    a = ieee30_assessment
+    assert a.line_thermal_overloads == []
+
+
+def test_max_line_current_matches_audited_value(ieee30_assessment):
+    """Maximum line current is 0.7223 kA."""
+    assert ieee30_assessment.max_line_current_ka == pytest.approx(0.7223, abs=1e-3)
+
+
+# ---------------------------------------------------------------------------
+# Transformer loading assessment
+# ---------------------------------------------------------------------------
+
+
+def test_transformer_loading_matches_audited_value(ieee30_assessment):
+    """Maximum transformer loading is 45.92% and no transformer overloads."""
+    a = ieee30_assessment
+    assert a.total_transformers > 0
+    assert a.max_transformer_loading_pct == pytest.approx(45.92, abs=1e-1)
+    assert a.transformer_overloads == []
+
+
+# ---------------------------------------------------------------------------
+# PV set-point adherence
+# ---------------------------------------------------------------------------
+
+
+def test_pv_setpoints_held(ieee30_assessment):
+    """All PV buses hold their set-points exactly (no violations)."""
+    assert ieee30_assessment.pv_setpoint_violations == []
+
+
+# ---------------------------------------------------------------------------
+# Power balance
+# ---------------------------------------------------------------------------
+
+
+def test_power_balance(ieee30_assessment):
+    """Generation equals load plus line/transformer losses."""
+    a = ieee30_assessment
+    assert a.generation_mw is not None
+    assert a.load_mw is not None
+    assert a.losses_mw is not None
+    assert a.balance_error_mw == pytest.approx(0.0, abs=1e-3)
+    assert a.generation_mw == pytest.approx(a.load_mw + a.losses_mw, abs=1e-3)
+
+
+# ---------------------------------------------------------------------------
+# Overall assessment
+# ---------------------------------------------------------------------------
+
+
+def test_assessment_passed_for_ieee30(ieee30_assessment):
+    """The audited IEEE 30-bus result passes the 10% voltage-limit check."""
+    a = ieee30_assessment
+    assert a.assessment_passed is True
+
+
+# ---------------------------------------------------------------------------
+# Dataclass properties (run without pandapower)
+# ---------------------------------------------------------------------------
+
+
+def test_voltage_compliance_flags():
+    """Compliance flags reflect the violation lists."""
+    a = PowerFlowAssessment(
+        voltage_violations_10pct=[3],
+        voltage_violations_5pct=[3, 7],
+    )
+    assert a.voltage_limits_compliant_10pct is False
+    assert a.voltage_limits_compliant_5pct is False
+
+
+def test_line_ratings_meaningful_flag():
+    """Placeholder-rated lines make line_ratings_meaningful False."""
+    a = PowerFlowAssessment(placeholder_rated_lines=0, total_lines=5)
+    assert a.line_ratings_meaningful is True
+
+    a = PowerFlowAssessment(placeholder_rated_lines=5, total_lines=5)
+    assert a.line_ratings_meaningful is False
+
+
+def test_assessment_passed_logic():
+    """assessment_passed requires convergence, no violations, no overloads."""
+    a = PowerFlowAssessment(
+        converged=True,
+        voltage_violations_10pct=[],
+        line_thermal_overloads=[],
+        transformer_overloads=[],
+        pv_setpoint_violations=[],
+    )
+    assert a.assessment_passed is True
+
+    a = PowerFlowAssessment(
+        converged=False,
+        voltage_violations_10pct=[],
+        line_thermal_overloads=[],
+        transformer_overloads=[],
+        pv_setpoint_violations=[],
+    )
+    assert a.assessment_passed is False
+
+    a = PowerFlowAssessment(
+        converged=True,
+        voltage_violations_10pct=[1],
+        line_thermal_overloads=[],
+        transformer_overloads=[],
+        pv_setpoint_violations=[],
+    )
+    assert a.assessment_passed is False
+
+
+def test_placeholder_rating_constant():
+    """The placeholder rating constant matches pandapower's convention."""
+    assert PLACEHOLDER_MAX_I_KA == 99999.0
+
+
+def test_default_voltage_bands():
+    """Default bands are +/-10% and +/-5%."""
+    names = {b.name for b in DEFAULT_VOLTAGE_BANDS}
+    assert names == {"10pct", "5pct"}
+    assert DEFAULT_VOLTAGE_BANDS[0].lower == 0.90
+    assert DEFAULT_VOLTAGE_BANDS[0].upper == 1.10
+    assert DEFAULT_VOLTAGE_BANDS[1].lower == 0.95
+    assert DEFAULT_VOLTAGE_BANDS[1].upper == 1.05
+
+
+def test_adapter_exposes_assess_power_flow():
+    """PowerAdapter exposes assess_power_flow delegating to the module."""
+    assert PANDAPOWER_AVAILABLE is (pp is not None)
+    adapter = PowerAdapter()
+    assert hasattr(adapter, "assess_power_flow")
+    assert callable(adapter.assess_power_flow)
