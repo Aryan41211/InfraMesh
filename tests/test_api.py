@@ -396,3 +396,124 @@ def test_compute_t90():
     assert data["service_id"] == "service:test"
     assert data["recovered"] is True
     assert data["t90_seconds"] is not None
+
+
+# ---------------------------------------------------------------------------
+# Recovery scheduling API
+# ---------------------------------------------------------------------------
+
+
+def test_recovery_schedule_fifo():
+    """Schedule recovery tasks with FIFO policy."""
+    payload = {
+        "tasks": [
+            {
+                "task_id": "task:1",
+                "asset_id": "asset:a1",
+                "required_skill": "electrical",
+                "duration_hours": 4.0,
+                "precedence_tasks": [],
+                "asset_criticality": 0.8,
+                "failure_time_hours": 0.0,
+            }
+        ],
+        "resources": [
+            {
+                "resource_id": "resource:r1",
+                "skill": {"name": "electrical", "proficiency": 1.0},
+                "quantity": 1,
+                "depot_id": "depot:d1",
+            }
+        ],
+        "policy": "fifo",
+        "depot_distances_km": {
+            "depot:d1": {"asset:a1": 10.0}
+        },
+    }
+    response = client.post("/api/v1/recovery/schedule", json=payload)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["policy_type"] == "fifo"
+    assert data["makespan_hours"] > 0
+    assert data["total_downtime_hours"] > 0
+    assert data["all_tasks_completed"] is True
+    assert len(data["schedules"]) == 1
+    assert data["tasks_completed"] == 1
+    assert data["tasks_pending"] == 0
+
+
+def test_recovery_schedule_unknown_policy():
+    """Unknown recovery policy returns 400."""
+    payload = {
+        "tasks": [
+            {
+                "task_id": "task:1",
+                "asset_id": "asset:a1",
+                "required_skill": "electrical",
+                "duration_hours": 4.0,
+                "precedence_tasks": [],
+            }
+        ],
+        "resources": [
+            {
+                "resource_id": "resource:r1",
+                "skill": {"name": "electrical"},
+                "quantity": 1,
+            }
+        ],
+        "policy": "nonexistent",
+    }
+    response = client.post("/api/v1/recovery/schedule", json=payload)
+    assert response.status_code == 400
+
+
+def test_recovery_schedule_no_tasks():
+    """No tasks provided returns 400."""
+    payload = {
+        "tasks": [],
+        "resources": [
+            {
+                "resource_id": "resource:r1",
+                "skill": {"name": "electrical"},
+                "quantity": 1,
+            }
+        ],
+        "policy": "fifo",
+    }
+    response = client.post("/api/v1/recovery/schedule", json=payload)
+    assert response.status_code == 400
+
+
+def test_recovery_compare_policies():
+    """Compare multiple recovery policies on the same tasks."""
+    payload = {
+        "tasks": [
+            {
+                "task_id": "task:1",
+                "asset_id": "asset:a1",
+                "required_skill": "electrical",
+                "duration_hours": 4.0,
+                "precedence_tasks": [],
+                "asset_criticality": 0.8,
+                "failure_time_hours": 0.0,
+            }
+        ],
+        "resources": [
+            {
+                "resource_id": "resource:r1",
+                "skill": {"name": "electrical", "proficiency": 1.0},
+                "quantity": 1,
+                "depot_id": "depot:d1",
+            }
+        ],
+        "policies": ["fifo", "shortest_duration", "criticality_first"],
+    }
+    response = client.post("/api/v1/recovery/compare", json=payload)
+    assert response.status_code == 200
+    data = response.json()
+    assert "policies" in data
+    assert set(data["policies"].keys()) == {"fifo", "shortest_duration", "criticality_first"}
+    for name, result in data["policies"].items():
+        assert "makespan_hours" in result
+        assert "total_downtime_hours" in result
+        assert "all_tasks_completed" in result
