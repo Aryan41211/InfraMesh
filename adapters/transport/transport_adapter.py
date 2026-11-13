@@ -39,6 +39,10 @@ from adapters.base import (
     BaseAdapter,
     AdapterValidationError,
 )
+from adapters.transport.accessibility import (
+    TransportAccessibility,
+    assess_accessibility,
+)
 
 try:  # NetworkX is required but imported lazily for clarity
     import networkx as _nx  # type: ignore[import-not-found]
@@ -84,6 +88,8 @@ class TransportAdapter(BaseAdapter):
     def __init__(self, config: Optional[TransportAdapterConfig] = None) -> None:
         super().__init__(config.__dict__ if config else None)
         self.config = config or TransportAdapterConfig()
+        self._last_graph: Optional[Any] = None
+        self._last_assessment: Optional[TransportAccessibility] = None
 
     @property
     def solver_name(self) -> str:
@@ -542,3 +548,54 @@ class TransportAdapter(BaseAdapter):
 
         self.status = AdapterStatus.VALIDATED
         return True
+
+    def run_accessibility(
+        self,
+        road_graph: Any,
+        critical_facilities: Optional[list[str]] = None,
+        closed_segments: Optional[list[tuple]] = None,
+        reachability_threshold_s: float = 900.0,
+        speed_mps: float = 1.0,
+    ) -> TransportAccessibility:
+        """Run the transport accessibility assessment on a road graph.
+
+        Delegates to :func:`adapters.transport.accessibility.assess_accessibility`
+        to produce a structured assessment of connected-component
+        fragmentation, critical-facility reachability, shortest-path travel
+        times and segment-closure impact. Stores the graph and assessment
+        for later retrieval.
+
+        Args:
+            road_graph: A NetworkX Graph/DiGraph road graph.
+            critical_facilities: node ids treated as critical facilities.
+            closed_segments: edges (u, v) to close for the closure analysis.
+            reachability_threshold_s: travel-time threshold (s) for a
+                critical facility to count as reachable.
+            speed_mps: assumed travel speed in m/s when ``travel_time_s``
+                is not stored on an edge.
+
+        Returns:
+            A :class:`TransportAccessibility` of the road graph.
+
+        Raises:
+            AdapterValidationError: If NetworkX is not installed.
+        """
+        if not NETWORKX_AVAILABLE:
+            raise AdapterValidationError(
+                "NetworkX is not installed. Cannot run accessibility "
+                "assessment. Install NetworkX and re-run."
+            )
+        assessment = assess_accessibility(
+            road_graph,
+            critical_facilities=critical_facilities,
+            closed_segments=closed_segments,
+            reachability_threshold_s=reachability_threshold_s,
+            speed_mps=speed_mps,
+        )
+        self._last_graph = road_graph
+        self._last_assessment = assessment
+        return assessment
+
+    def get_accessibility_assessment(self) -> Optional[TransportAccessibility]:
+        """Return the last accessibility assessment, or None if not yet run."""
+        return self._last_assessment
