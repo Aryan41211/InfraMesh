@@ -259,6 +259,11 @@ class Scheduler:
             t.status == RepairStatus.COMPLETED for t in self.tasks.values()
         )
 
+        result.tasks_completed = sum(
+            1 for t in self.tasks.values() if t.status == RepairStatus.COMPLETED
+        )
+        result.tasks_pending = len(self.tasks) - result.tasks_completed
+
         return ScheduleResult(
             policy_type=self.policy.policy_type,
             policy_result=result,
