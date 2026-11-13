@@ -257,3 +257,62 @@ def test_adapter_exposes_assess_power_flow():
     adapter = PowerAdapter()
     assert hasattr(adapter, "assess_power_flow")
     assert callable(adapter.assess_power_flow)
+
+
+# ---------------------------------------------------------------------------
+# PowerAdapter.run_power_flow integration
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_run_power_flow_runs_solver_and_stores_results():
+    """run_power_flow runs pp.runpp and stores the solved network."""
+    adapter = PowerAdapter()
+    net = pn.case_ieee30()
+
+    assessment = adapter.run_power_flow(net)
+
+    assert net.converged is True
+    assert assessment is adapter.get_power_flow_assessment()
+    assert assessment.converged is True
+    assert assessment.max_voltage_pu == pytest.approx(1.082, abs=1e-6)
+    assert assessment.max_voltage_bus == 10
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_assess_power_flow_uses_stored_net():
+    """assess_power_flow() with no argument uses the stored net."""
+    adapter = PowerAdapter()
+    net = pn.case_ieee30()
+    adapter.run_power_flow(net)
+
+    assessment = adapter.assess_power_flow()
+    assert assessment.converged is True
+    assert assessment.max_voltage_pu == pytest.approx(1.082, abs=1e-6)
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_assess_power_flow_raises_without_stored_net():
+    """assess_power_flow() raises when no network has been solved."""
+    adapter = PowerAdapter()
+    with pytest.raises(Exception, match="No solved network available"):
+        adapter.assess_power_flow()
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_get_power_flow_assessment_returns_none_before_run():
+    """get_power_flow_assessment returns None before run_power_flow."""
+    adapter = PowerAdapter()
+    assert adapter.get_power_flow_assessment() is None
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_run_power_flow_stores_assessment_on_adapter():
+    """run_power_flow stores the assessment accessible via the adapter."""
+    adapter = PowerAdapter()
+    net = pn.case_ieee30()
+    adapter.run_power_flow(net)
+
+    assert adapter._last_net is net
+    assert adapter._last_assessment is not None
+    assert adapter._last_assessment.max_voltage_pu == pytest.approx(1.082, abs=1e-6)
