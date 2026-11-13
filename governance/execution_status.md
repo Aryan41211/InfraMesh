@@ -26,7 +26,7 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 298 (all passing locally)
+- **Total tests:** 308 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 18
 - test_coordinator.py: 18
@@ -41,6 +41,7 @@ workstream *within* P1, not a separate phase.
 - test_security.py: 12
 - test_serialization.py: 61
 - test_solver_numerics.py: 11
+- test_transport_accessibility.py: 10
 - test_transport_adapter.py: 14
 - test_water_adapter.py: 15
 - test_hydraulic_assessment.py: 10
@@ -125,6 +126,23 @@ raw solver fields and reports:
 - Pipe velocity: max 2.856 m/s, within the default 3 m/s limit.
 - Pressure-deficit vs required 20 m: node 10 (and other low-lying
   junctions) below required; deficit quantified in metre-cells.
+
+### Transport accessibility assessment (adapters/transport/accessibility.py)
+
+The transport adapter's road-graph model was additionally assessed with
+``assess_accessibility()``, which reports deterministic, solver-independent
+metrics:
+
+- Connected-component fragmentation: component count, largest-component
+  size and fraction of total nodes.
+- Critical-facility reachability: facilities in the largest component are
+  reachable; facilities in separate small components are unreachable, with
+  an optional travel-time threshold.
+- Average shortest-path travel time within the largest component, using
+  explicit ``travel_time_s`` edge attributes or ``length_m / speed_mps``.
+- Segment-closure impact: nodes isolated from the new largest component
+  and accessibility degradation (fraction of largest-component edges
+  closed).
 
 ## Open P0 Conditions (blocking P2 benchmark validation)
 
