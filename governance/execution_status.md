@@ -26,9 +26,9 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 356 (all passing locally)
+- **Total tests:** 360 (all passing locally)
 - test_adapter_base.py: 9
-- test_api.py: 26
+- test_api.py: 30
 - test_coordinator.py: 20
 - test_dependency_evaluator.py: 14
 - test_dependency_propagation.py: 13
@@ -223,6 +223,16 @@ co-simulation runs:
 
 Dependency propagation results (evaluations, failed ports, reduced
 availability) are recorded in the run manifest.
+
+### Recovery API (api/routes/recovery.py)
+
+The recovery API exposes repair-task scheduling and policy comparison:
+
+- ``POST /recovery/schedule`` — schedule repair tasks with a single
+  recovery policy (FIFO, shortest-duration, criticality-first,
+  dependency-aware).
+- ``POST /recovery/compare`` — run the same tasks with multiple
+  policies and compare makespan, downtime and completion.
 
 ## Open P0 Conditions (blocking P2 benchmark validation)
 
