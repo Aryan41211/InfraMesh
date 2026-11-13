@@ -26,7 +26,7 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 288 (all passing locally)
+- **Total tests:** 298 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 18
 - test_coordinator.py: 18
@@ -43,6 +43,7 @@ workstream *within* P1, not a separate phase.
 - test_solver_numerics.py: 11
 - test_transport_adapter.py: 14
 - test_water_adapter.py: 15
+- test_hydraulic_assessment.py: 10
 
 ## Solver Status (verified by actual execution)
 
@@ -108,6 +109,22 @@ reads raw solver fields and reports:
   results and the same 8 node-10 observations; higher required pressures
   (30/40/50 m) create demand shortfalls (0.13%/1.79%/9.83%) but do **not**
   remove the node-10 anomaly.
+
+### Hydraulic assessment (adapters/water/hydraulic_assessment.py)
+
+The Net3 extended-period hydraulics were additionally assessed with
+``WaterAdapter.assess_hydraulics()`` / ``assess_hydraulics()``, which reads
+raw solver fields and reports:
+
+- Negative pressure: **8 observations on 1 node** (node 10) at timesteps
+  `0, 82800, 169200, 255600, 342000, 428400, 514800, 601200`; min −0.6587 m.
+- Pressure is gauge head in metres; `head = pressure + elevation` holds
+  exactly for node 10.
+- Tank levels derived as `head - elevation`: 3 tanks, positive levels.
+- Pump operating conditions: both pumps report a flow range (m3/s).
+- Pipe velocity: max 2.856 m/s, within the default 3 m/s limit.
+- Pressure-deficit vs required 20 m: node 10 (and other low-lying
+  junctions) below required; deficit quantified in metre-cells.
 
 ## Open P0 Conditions (blocking P2 benchmark validation)
 
