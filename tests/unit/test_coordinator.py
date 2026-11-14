@@ -26,7 +26,7 @@ from inframesh.domain.port import PortDirection, ServicePort
 from inframesh.domain.provenance import Provenance
 from inframesh.domain.units import KILOWATT, KILOPASCAL
 
-from coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
+from inframesh.coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
 from inframesh.simulation.coordinator import (
     CoordinatorConfig,
     CoordinatorStatus,
