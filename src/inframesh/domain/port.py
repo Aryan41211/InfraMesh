@@ -39,6 +39,12 @@ class ConditionLifecycleState(str, Enum):
         rejected or could not represent it.
     VERIFICATION_FAILED: condition was applied but verification against
         simulator state failed.
+    SOLVER_FAILED: the hydraulic solver did not complete successfully for
+        the step in which the condition was applied, so solver-result
+        verification could not be performed.
+    RESULT_UNAVAILABLE: the solver completed but the required solver
+        output (for example pump status) is missing for the target asset,
+        so verification cannot be concluded.
     """
 
     GENERATED = "generated"
@@ -51,6 +57,8 @@ class ConditionLifecycleState(str, Enum):
     UNRESOLVED = "unresolved"
     APPLICATION_FAILED = "application_failed"
     VERIFICATION_FAILED = "verification_failed"
+    SOLVER_FAILED = "solver_failed"
+    RESULT_UNAVAILABLE = "result_unavailable"
 
 
 @dataclass(frozen=True)
@@ -63,6 +71,23 @@ class ConditionApplicationResult:
     distinguish conditions that were merely acknowledged from conditions
     that actually changed simulator state.
 
+    Verification levels (``verification_level``):
+
+    * 0 - received: condition was accepted into the adapter store.
+    * 1 - validated: condition satisfies the operating-condition contract.
+    * 2 - applied: condition was translated into simulator configuration.
+    * 3 - configuration_verified: configured initial state matches the
+      expected state (model configuration, not solver output).
+    * 4 - solver_verified: time-indexed solver output matches the expected
+      operating state (genuine solver-result verification).
+    * 5 - effect_verified: physical effect assessed against hydraulic
+      outputs (pump flow, head, node pressure, service).
+
+    A condition must never report a higher level than was actually
+    achieved: for example, level 4 requires the solver to have executed
+    and produced the required output; a missing solver result cannot be
+    treated as successful verification.
+
     Attributes:
         condition_key: canonical key identifying the condition (e.g.
             consumer asset id or port id).
@@ -72,12 +97,27 @@ class ConditionApplicationResult:
             "pump_power_enabled").
         expected_state: expected value after application (e.g. True for
             enabled, False for disabled).
-        actual_state: actual value observed after verification, or None
-            if verification was not performed.
+        configuration_state: actual value written into the simulator
+            configuration (e.g. link initial_status), or None if not
+            applied.
+        solver_state: actual value reported by the solver (e.g.
+            time-indexed link status), or None if unavailable.
+        actual_state: authoritative observed state after verification;
+            aliases ``solver_state`` when solver-verified, otherwise
+            ``configuration_state``.
         lifecycle_state: current lifecycle state of the condition.
+        verification_level: deepest verification level achieved (0-5).
         failure_reason: machine-readable reason if the condition was
             rejected, unsupported, unresolved, or failed application/
             verification.
+        solver_executed: True if the hydraulic solver ran for the step in
+            which this condition was applied.
+        solver_error_code: solver error code (0 = success, non-zero =
+            failure), or None when the solver did not run.
+        effect_verified: True if a physical effect was assessed for this
+            condition.
+        effect_measure: hydraulic measurements used for the physical-effect
+            assessment (e.g. pump flow, head, node pressure), or None.
         simulation_time: simulation time at which the condition was
             applied, in seconds.
         timestep: macro-step index at which the condition was applied.
@@ -88,9 +128,16 @@ class ConditionApplicationResult:
     target_asset_id: Optional[str] = None
     condition_type: str = ""
     expected_state: Any = None
+    configuration_state: Any = None
+    solver_state: Any = None
     actual_state: Any = None
     lifecycle_state: ConditionLifecycleState = ConditionLifecycleState.RECEIVED
+    verification_level: int = 0
     failure_reason: Optional[str] = None
+    solver_executed: bool = False
+    solver_error_code: Optional[int] = None
+    effect_verified: bool = False
+    effect_measure: Optional[dict[str, Any]] = None
     simulation_time: float = 0.0
     timestep: int = 0
 
@@ -101,6 +148,8 @@ class ConditionApplicationResult:
             raise ValueError("condition_type must be non-empty")
         if self.simulation_time < 0.0:
             raise ValueError("simulation_time must be >= 0")
+        if not 0 <= self.verification_level <= 5:
+            raise ValueError("verification_level must be in [0, 5]")
 
 
 class PortDirection(str, Enum):  # type: ignore[misc]
