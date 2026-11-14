@@ -26,7 +26,7 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 440 (all passing locally); 453 including the 13 P0
+- **Total tests:** 445 (all passing locally); 458 including the 13 P0
   evidence tests run by the full suite.
 - test_adapter_base.py: 9
 - test_api.py: 30
@@ -41,6 +41,8 @@ workstream *within* P1, not a separate phase.
 - test_power_adapter.py: 17
 - test_power_flow_assessment.py: 28
 - test_power_water_integration.py: 3
+- test_power_water_interaction.py: 4
+- test_power_water_interaction_integration.py: 1
 - test_power_water_recovery.py: 7
 - test_power_water_recovery_integration.py: 5
 - test_power_water_reproducibility.py: 9
@@ -463,6 +465,37 @@ is a pre-existing scheduler limitation, not introduced by this work.
 Implementation: `experiments/power_water/recovery.py`.
 Tests: `tests/test_power_water_recovery.py` (unit) and
 `tests/test_power_water_recovery_integration.py` (scheduler-backed).
+
+### Parameter interaction analysis (2026-11-14)
+
+A 2x2 factorial interaction analysis was run on the actual solver-backed
+experiment to determine whether outage start time and repair time act
+additively or interactively. Four cells were run:
+
+| Outage start (h) | Repair time (h) | Duration (h) | Resilience |
+|---|---|---|---|
+| 6 | 18 | 12 | 0.9156 |
+| 6 | 36 | 30 | 0.5406 |
+| 12 | 18 | 6 | 1.0000 |
+| 12 | 36 | 24 | 0.6871 |
+
+| Interaction Effect | Value | Interpretation |
+|---|---|---|
+| Outage start × repair | -0.0621 | Small interaction present |
+| Repair × outage start | -0.0621 | Small interaction present |
+
+**Has interaction: True** (|effect| > 0.01)
+
+**Key finding:** The parameters do NOT act purely additively. The effect
+of starting the outage later is larger when repair is also later, and the
+effect of later repair is slightly smaller when the outage starts later.
+The interaction effect (-0.0621) is small compared to the main effects
+(outage: +0.08 to +0.15; repair: -0.31 to -0.38), so additive
+approximation is reasonable but not exact.
+
+Implementation: `experiments/power_water/interaction.py`.
+Tests: `tests/test_power_water_interaction.py` (unit) and
+`tests/test_power_water_interaction_integration.py` (solver-backed).
 
 ## API Endpoints
 
