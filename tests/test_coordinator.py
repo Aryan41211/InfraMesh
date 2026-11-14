@@ -19,10 +19,14 @@ from typing import Optional
 import pytest
 
 from adapters.base import AdapterResult, AdapterStatus
+from domain.asset import Asset, AssetDomain, AssetType, AssetStatus
 from domain.dependency import Dependency, DependencyResponse
 from domain.ids import AssetId, DependencyId, PortId
-from domain.units import KILOWATT
+from domain.port import PortDirection, ServicePort
+from domain.provenance import Provenance
+from domain.units import KILOWATT, KILOPASCAL
 
+from coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
 from simulation.coordinator import (
     CoordinatorConfig,
     CoordinatorStatus,
@@ -562,3 +566,238 @@ def test_checkpoint_missing_fields_raises():
     except ValueError as exc:
         assert "port_availability" in str(exc)
         assert "status" in str(exc)
+
+
+# ---------------------------------------------------------------------------
+# Pump coupling (coordinator)
+# ---------------------------------------------------------------------------
+
+
+class _SteppingMockAdapter:
+    """Mock adapter that is solver-backed (supports_stepping = True)."""
+
+    def __init__(
+        self,
+        name: str,
+        assets,
+        ports,
+        service: float = 1.0,
+        port_availability: Optional[dict[PortId, float]] = None,
+    ) -> None:
+        self.name = name
+        self.status = AdapterStatus.VALIDATED
+        self.supports_stepping = True
+        self._assets = assets
+        self._ports = ports
+        self._service = service
+        self.called = 0
+        self.received_conditions = None
+        if port_availability is not None:
+            self._ports = [
+                _replace_port_availability(
+                    port,
+                    port_availability.get(port.port_id, port.availability),
+                )
+                for port in ports
+            ]
+
+    def is_ready(self) -> bool:
+        return True
+
+    def last_result(self):
+        return AdapterResult(
+            status=AdapterStatus.VALIDATED,
+            assets=self._assets,
+            ports=self._ports,
+        )
+
+    def service_availability(self) -> float:
+        return self._service
+
+    def step(self, simulation_time, macro_step_seconds, conditions=None) -> None:
+        self.called += 1
+        self.received_conditions = conditions
+
+    @property
+    def solver_name(self) -> str:
+        return "mock"
+
+
+def _replace_port_availability(port, availability: float):
+    return ServicePort(
+        port_id=port.port_id,
+        asset_id=port.asset_id,
+        direction=port.direction,
+        service_type=port.service_type,
+        unit=port.unit,
+        nominal=port.nominal,
+        capacity=port.capacity,
+        availability=availability,
+        temporal_support=port.temporal_support,
+        provenance=port.provenance,
+    )
+
+
+def _build_coupling_mocks():
+    """Build a power supplier + water pump consumer with a coupling."""
+    power_asset = Asset(
+        asset_id=AssetId.from_source("pandapower:bus", "bus_10"),
+        domain=AssetDomain.POWER,
+        asset_type=AssetType.BUS,
+        label="bus_10",
+        status=AssetStatus.ACTIVE,
+        provenance=Provenance.BENCHMARK,
+    )
+    power_port = ServicePort(
+        port_id=PortId.generate(power_asset.asset_id, "power_available"),
+        asset_id=power_asset.asset_id,
+        direction=PortDirection.PROVIDES,
+        service_type="power",
+        unit=KILOWATT,
+        availability=1.0,
+        provenance=Provenance.BENCHMARK,
+    )
+
+    pump_asset = Asset(
+        asset_id=AssetId.from_source("wntr:pump", "335"),
+        domain=AssetDomain.WATER,
+        asset_type=AssetType.PUMP,
+        label="335",
+        status=AssetStatus.ACTIVE,
+        provenance=Provenance.BENCHMARK,
+    )
+    pump_port = ServicePort(
+        port_id=PortId.generate(pump_asset.asset_id, "water_flow"),
+        asset_id=pump_asset.asset_id,
+        direction=PortDirection.PROVIDES,
+        service_type="water_flow",
+        unit=KILOPASCAL,
+        availability=1.0,
+        provenance=Provenance.BENCHMARK,
+    )
+
+    rating = PumpRating(
+        pump_asset_id=pump_asset.asset_id,
+        rated_hydraulic_kw=329.13,
+        design_flow_m3s=0.8832627496,
+        design_head_m=26.2128,
+        pump_efficiency=0.75,
+        motor_efficiency=0.92,
+        power_factor=0.95,
+        provenance=Provenance.DERIVED,
+    )
+    ports = CouplingPortPair(
+        supplier_asset_id=power_asset.asset_id,
+        supplier_port_id=power_port.port_id,
+        consumer_asset_id=pump_asset.asset_id,
+        consumer_port_id=pump_port.port_id,
+    )
+    coupling = PumpPowerCoupling("coupling:pump_335", ports, rating)
+
+    power_adapter = _SteppingMockAdapter(
+        "power", [power_asset], [power_port], service=1.0
+    )
+    water_adapter = _SteppingMockAdapter(
+        "water", [pump_asset], [pump_port], service=1.0
+    )
+    return coupling, power_adapter, water_adapter
+
+
+def test_register_pump_coupling_and_duplicate_rejected():
+    """register_pump_coupling records the coupling and rejects duplicates."""
+    coupling, power, water = _build_coupling_mocks()
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
+    )
+    coordinator.register_adapter("power", power)
+    coordinator.register_adapter("water", water)
+    coordinator.register_pump_coupling(coupling)
+
+    assert len(coordinator.pump_couplings) == 1
+    assert coordinator.pump_couplings[0].coupling_id == "coupling:pump_335"
+
+    with pytest.raises(ValueError):
+        coordinator.register_pump_coupling(coupling)
+
+
+def test_pump_coupling_evaluated_at_macro_boundary():
+    """The coupling is evaluated each macro step and the consumer receives
+    the decision as an operating condition."""
+    coupling, power, water = _build_coupling_mocks()
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
+    )
+    coordinator.register_adapter("power", power)
+    coordinator.register_adapter("water", water)
+    coordinator.register_pump_coupling(coupling)
+
+    manifest = coordinator.run(scenario_hash="coupling-boundary")
+
+    assert coordinator.status == CoordinatorStatus.COMPLETED
+    # 2 non-terminal macro boundaries (t=0, 300); t=600 is the terminal
+    # boundary, which counts the call but does not step or record history.
+    assert manifest.coupling_evaluations == 2
+    assert len(coordinator.coupling_evaluations) == 2
+    # All decisions enable the pump (supplier availability is 1.0).
+    assert all(d.enabled for d in coordinator.coupling_evaluations)
+    # The consumer adapter received the coupling decision.
+    assert water.received_conditions is not None
+    # step() runs only at non-terminal boundaries (t=0, 300).
+    assert power.called == 2 and water.called == 2
+    # adapters_called also counts the terminal boundary call (t=0, 300, 600).
+    assert coordinator.adapters_called["power"] == 3
+    assert coordinator.adapters_called["water"] == 3
+    # Service history is sampled after each non-terminal macro step.
+    assert len(coordinator.service_history) == 2
+    assert all(
+        point.simulation_time in (300.0, 600.0)
+        for point in coordinator.service_history
+    )
+
+
+def test_pump_coupling_switches_off_when_supplier_unavailable():
+    """When the supplying bus is unavailable, the coupling switches the pump
+    off and records an insufficient-capacity decision."""
+    coupling, power, water = _build_coupling_mocks()
+    # Supplier port reports zero availability.
+    power._ports = [
+        _replace_port_availability(p, 0.0) for p in power._ports
+    ]
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=300, macro_step_seconds=300)
+    )
+    coordinator.register_adapter("power", power)
+    coordinator.register_adapter("water", water)
+    coordinator.register_pump_coupling(coupling)
+
+    coordinator.run(scenario_hash="coupling-off")
+
+    assert all(not d.enabled for d in coordinator.coupling_evaluations)
+    assert all(d.reason == "insufficient_capacity" for d in coordinator.coupling_evaluations)
+    decision = coordinator.coupling_evaluations[0]
+    assert decision.supplier_availability == 0.0
+
+
+def test_manifest_records_coupling_fields():
+    """The run manifest records coupling evaluations and definitions."""
+    coupling, power, water = _build_coupling_mocks()
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=300, macro_step_seconds=300)
+    )
+    coordinator.register_adapter("power", power)
+    coordinator.register_adapter("water", water)
+    coordinator.register_pump_coupling(coupling)
+
+    manifest = coordinator.run(scenario_hash="coupling-manifest")
+
+    assert manifest.coupling_evaluations == 1
+    assert len(manifest.coupling_definitions) == 1
+    definition = manifest.coupling_definitions[0]
+    assert definition["coupling_id"] == "coupling:pump_335"
+    assert definition["supplier_asset_id"] == coupling.ports.supplier_asset_id.value
+    assert definition["consumer_asset_id"] == coupling.ports.consumer_asset_id.value
+    assert definition["response_model"] == "on_off_capacity"
+    assert "rating" in definition
+    assert definition["rating"]["rated_electrical_kw"] == pytest.approx(
+        329.13 / (0.75 * 0.92), rel=1e-6
+    )
