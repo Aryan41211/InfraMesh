@@ -1,5 +1,13 @@
 import axios, { AxiosInstance } from 'axios';
-import type { Asset, Scenario, ScenarioEvent, SimulationRun, MetricsResult } from '../types';
+import type {
+  Asset,
+  Scenario,
+  ScenarioEvent,
+  SimulationRun,
+  MetricsResult,
+  ConditionListResponse,
+  ConditionDetailResponse,
+} from '../types';
 
 const API_BASE = '/api/v1';
 
@@ -54,6 +62,26 @@ export const getSimulation = (runId: string) =>
   api.get(`/simulations/${runId}`);
 
 export const listSimulations = () => api.get<SimulationRun[]>('/simulations/');
+
+// Condition observability
+export type ConditionListParams = {
+  condition_key?: string;
+  target_asset?: string;
+  source_asset?: string;
+  adapter?: string;
+  lifecycle_state?: string;
+  verification_level?: number;
+  min_simulation_time?: number;
+  max_simulation_time?: number;
+  limit?: number;
+  offset?: number;
+};
+
+export const listConditions = (runId: string, params?: ConditionListParams) =>
+  api.get<ConditionListResponse>(`/simulations/${runId}/conditions`, { params });
+
+export const getCondition = (runId: string, conditionKey: string) =>
+  api.get<ConditionDetailResponse>(`/simulations/${runId}/conditions/${conditionKey}`);
 
 // Metrics
 export const computeResilience = (data: {
