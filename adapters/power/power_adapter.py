@@ -180,6 +180,12 @@ class PowerAdapter(BaseAdapter):
 
         prov = Provenance(self.config.provenance)
 
+        # Synthetic builds are not solver-backed: clear any stepping state
+        # left by a previous real-network build.
+        self._last_net = None
+        self._service_availability = None
+        self.supports_stepping = False
+
         # ---- Buses ----
         bus_a = Asset(
             asset_id=AssetId.from_source("inframesh:synthetic:power", "bus_a"),
@@ -382,6 +388,7 @@ class PowerAdapter(BaseAdapter):
         self._load_index_by_port.clear()
         self._service_availability = None
         self._last_net = net
+        self.supports_stepping = True
 
         # Buses
         for bus_index, bus in net.bus.iterrows():
