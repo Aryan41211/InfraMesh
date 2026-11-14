@@ -18,7 +18,6 @@ from .runner import ExperimentResult, run_experiment
 from .uncertainty import (
     UNCERTAIN_PARAMETERS,
     UncertaintyResult,
-    assess_convergence,
     run_uncertainty_quantification,
 )
 
