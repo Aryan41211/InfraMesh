@@ -21,6 +21,8 @@ from .ids import AssetId, PortId
 from .provenance import Provenance
 from .units import Quantity, Unit
 
+from typing import Protocol, runtime_checkable
+
 
 class PortDirection(str, Enum):  # type: ignore[misc]
     PROVIDES = "provides"
@@ -83,3 +85,33 @@ class ServicePort:
             unit=self.nominal.unit,
             temporal_support=self.nominal.temporal_support,
         )
+
+
+@runtime_checkable
+class OperatingCondition(Protocol):
+    """Typed protocol for boundary operating conditions passed from the
+    coordinator to coupled adapters.
+
+    A coupling decision (for example, :class:`coupling.PumpPowerDecision`)
+    must satisfy this protocol so that adapters can consume it without
+    relying on duck typing alone.
+
+    The canonical implementation is :class:`coupling.PumpPowerDecision`,
+    which exposes ``enabled`` (bool) and ``reason`` (str).
+
+    Adapters that receive operating conditions should verify that each
+    condition satisfies this protocol before acting on it, and should
+    record which conditions were consumed so the coordinator can detect
+    silent coupling failures.
+    """
+
+    @property
+    def enabled(self) -> bool:
+        """Whether the condition enables the target to operate."""
+        ...
+
+    @property
+    def reason(self) -> str:
+        """Machine-readable reason for the enable/disable decision."""
+        ...
+
