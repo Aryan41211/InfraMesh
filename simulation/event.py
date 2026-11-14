@@ -22,6 +22,9 @@ class EventType(str, Enum):
     DEPENDENCY_EVAL = "dependency_eval"  # Evaluate dependency edges
     STATE_TRANSITION = "state_transition"  # Asset/service state change
     MACRO_BOUNDARY = "macro_boundary"  # End of a macro step
+    POWER_DISRUPTION = "power_disruption"  # Power network element fails
+    WATER_DISRUPTION = "water_disruption"  # Water network element fails
+    REPAIR_COMPLETE = "repair_complete"  # Failed element returns to service
     STOP = "stop"                   # Stop the simulation
 
 
