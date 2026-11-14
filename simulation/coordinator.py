@@ -141,6 +141,9 @@ class SimulationCoordinator:
         # Pump couplings evaluated by the coordinator (supplier -> consumer).
         self.pump_couplings: list[PumpPowerCoupling] = []
         self.coupling_evaluations: list[PumpPowerDecision] = []
+        # Coupling conditions passed to adapters but not consumed, recorded
+        # per macro step to detect silent coupling failures.
+        self.unconsumed_coupling_conditions: list[dict[str, Any]] = []
         # Domain service availability sampled after each macro step.
         self.service_history: list[ServiceHistoryPoint] = []
         self._last_error: Optional[str] = None
@@ -245,6 +248,7 @@ class SimulationCoordinator:
         self.dependency_evaluations = []
         self._pending_changes = []
         self.coupling_evaluations = []
+        self.unconsumed_coupling_conditions = []
         self.service_history = []
 
         # Validate coupling registration and adapter ordering before the
@@ -358,6 +362,9 @@ class SimulationCoordinator:
             service_history=[
                 asdict(point) for point in self.service_history
             ],
+            unconsumed_coupling_conditions=list(
+                self.unconsumed_coupling_conditions
+            ),
         )
 
         return self._manifest
@@ -411,6 +418,22 @@ class SimulationCoordinator:
             conditions = conditions_by_adapter[name] or None
             self._step_adapter(name, adapter, t, macro_step, conditions)
             self._refresh_availability_from(adapter)
+
+            # Detect silent coupling failures: conditions passed but not
+            # consumed by the adapter.
+            if conditions:
+                consumed = getattr(adapter, "consumed_condition_keys", set())
+                unconsumed = set(conditions.keys()) - consumed
+                if unconsumed:
+                    self.unconsumed_coupling_conditions.append(
+                        {
+                            "simulation_time": t,
+                            "adapter": name,
+                            "unconsumed_keys": [
+                                str(k) for k in unconsumed
+                            ],
+                        }
+                    )
 
         if not terminal:
             # Couplings whose consumer is not a registered adapter are
@@ -777,6 +800,9 @@ class SimulationCoordinator:
             "service_history": [
                 asdict(point) for point in self.service_history
             ],
+            "unconsumed_coupling_conditions": list(
+                self.unconsumed_coupling_conditions
+            ),
             "last_error": self._last_error,
             "status": self.status.value,
         }
@@ -852,4 +878,7 @@ class SimulationCoordinator:
             )
             for point in checkpoint.get("service_history", [])
         ]
+        self.unconsumed_coupling_conditions = list(
+            checkpoint.get("unconsumed_coupling_conditions", [])
+        )
         self._last_error = checkpoint.get("last_error")
