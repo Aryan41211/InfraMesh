@@ -6,6 +6,7 @@ import { MapView } from './components/MapView';
 import { ScenarioBuilder } from './components/ScenarioBuilder';
 import { SimulationView } from './components/SimulationView';
 import { MetricsView } from './components/MetricsView';
+import { ConditionObservability } from './components/ConditionObservability';
 
 function App() {
   return (
@@ -20,6 +21,7 @@ function App() {
             <Route path="/scenarios" element={<ScenarioBuilder />} />
             <Route path="/simulations" element={<SimulationView />} />
             <Route path="/metrics" element={<MetricsView />} />
+            <Route path="/conditions/:runId" element={<ConditionObservability />} />
           </Routes>
         </div>
       </div>
