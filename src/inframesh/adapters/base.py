@@ -19,17 +19,17 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
-from domain.asset import Asset, AssetDomain
-from domain.dependency import Dependency
-from domain.port import (
+from inframesh.domain.asset import Asset, AssetDomain
+from inframesh.domain.dependency import Dependency
+from inframesh.domain.port import (
     AssetId,
     ConditionApplicationResult,
     ConditionLifecycleState,
     OperatingCondition,
     ServicePort,
 )
-from domain.serialization import model_hash
-from domain.topology import Topology
+from inframesh.domain.serialization import model_hash
+from inframesh.domain.topology import Topology
 
 
 class AdapterStatus(str, Enum):
