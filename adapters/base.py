@@ -21,7 +21,13 @@ from typing import Any, Optional
 
 from domain.asset import Asset, AssetDomain
 from domain.dependency import Dependency
-from domain.port import ServicePort
+from domain.port import (
+    AssetId,
+    ConditionApplicationResult,
+    ConditionLifecycleState,
+    OperatingCondition,
+    ServicePort,
+)
 from domain.serialization import model_hash
 from domain.topology import Topology
 
@@ -76,6 +82,11 @@ class BaseAdapter:
         # so the coordinator can detect silent coupling failures where
         # conditions are passed but ignored.
         self._consumed_condition_keys: set[Any] = set()
+        # Condition application results from the last step.
+        # Adapters should record one result per condition received,
+        # documenting whether it was validated, applied, and verified
+        # against simulator state.
+        self._applied_condition_results: list[ConditionApplicationResult] = []
         # True only for adapters backed by a live solver network. The
         # coordinator steps only these adapters; synthetic builds and
         # mock adapters remain call-counted but are not advanced.
@@ -151,6 +162,21 @@ class BaseAdapter:
         # them, so no keys are considered consumed. Subclasses that
         # act on conditions should update ``_consumed_condition_keys``.
         self._consumed_condition_keys = set()
+        # Validate that each condition satisfies the OperatingCondition
+        # protocol. Conditions that do not satisfy the protocol are
+        # rejected.
+        for key, condition in self._operating_conditions.items():
+            if not isinstance(condition, OperatingCondition):
+                self.record_condition_result(
+                    condition_key=str(key),
+                    condition_type="unknown",
+                    lifecycle_state=ConditionLifecycleState.REJECTED,
+                    failure_reason=(
+                        "condition does not satisfy OperatingCondition "
+                        f"protocol: {type(condition).__name__}"
+                    ),
+                    simulation_time=0.0,
+                )
 
     @property
     def consumed_condition_keys(self) -> set[Any]:
@@ -163,6 +189,80 @@ class BaseAdapter:
         conditions without acting on them.
         """
         return set(self._consumed_condition_keys)
+
+    @property
+    def applied_condition_results(
+        self,
+    ) -> list[ConditionApplicationResult]:
+        """Condition application results from the last step.
+
+        Returns a list of :class:`ConditionApplicationResult` objects,
+        one per condition received during the last :meth:`step` call.
+        Each result documents whether the condition was validated,
+        applied to simulator state, and verified against observed state.
+        """
+        return list(self._applied_condition_results)
+
+    def record_condition_result(
+        self,
+        condition_key: str,
+        condition_type: str,
+        lifecycle_state: ConditionLifecycleState,
+        expected_state: Any = None,
+        actual_state: Any = None,
+        source_asset_id: Optional[Any] = None,
+        target_asset_id: Optional[Any] = None,
+        failure_reason: Optional[str] = None,
+        simulation_time: float = 0.0,
+        timestep: int = 0,
+    ) -> None:
+        """Record the application result of one operating condition.
+
+        Adapters should call this method for every condition they
+        receive during a step, documenting the full lifecycle from
+        validation through physical verification.
+
+        Args:
+            condition_key: canonical key identifying the condition.
+            condition_type: human-readable condition type.
+            lifecycle_state: lifecycle state after processing.
+            expected_state: expected value after application.
+            actual_state: actual value observed after verification.
+            source_asset_id: asset that produced the condition.
+            target_asset_id: asset the condition targets.
+            failure_reason: reason if the condition was rejected,
+                unsupported, unresolved, or failed application/
+                verification.
+            simulation_time: simulation time in seconds.
+            timestep: macro-step index.
+        """
+        source_id = (
+            source_asset_id.value
+            if isinstance(source_asset_id, AssetId)
+            else str(source_asset_id)
+            if source_asset_id is not None
+            else None
+        )
+        target_id = (
+            target_asset_id.value
+            if isinstance(target_asset_id, AssetId)
+            else str(target_asset_id)
+            if target_asset_id is not None
+            else None
+        )
+        result = ConditionApplicationResult(
+            condition_key=str(condition_key),
+            source_asset_id=source_id,
+            target_asset_id=target_id,
+            condition_type=condition_type,
+            expected_state=expected_state,
+            actual_state=actual_state,
+            lifecycle_state=lifecycle_state,
+            failure_reason=failure_reason,
+            simulation_time=float(simulation_time),
+            timestep=int(timestep),
+        )
+        self._applied_condition_results.append(result)
 
     def step(
         self,
@@ -188,8 +288,10 @@ class BaseAdapter:
             The updated :class:`AdapterResult`, or None when the adapter
             has not been built.
         """
-        # Reset consumed-condition tracking for this step.
+        # Reset consumed-condition and application-result tracking
+        # for this step.
         self._consumed_condition_keys = set()
+        self._applied_condition_results = []
         if conditions is not None:
             self.apply_operating_conditions(conditions)
         return self._last_result
