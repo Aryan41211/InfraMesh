@@ -65,6 +65,15 @@ class RunManifest:
     condition_application_results: list[dict[str, Any]] = field(
         default_factory=list
     )
+    # Summary of condition lifecycle and verification outcomes across the
+    # run. Keys: generated, received, applied, configuration_verified,
+    # solver_verified, effect_assessed, rejected, unresolved, failed,
+    # result_unavailable, not_consumed.
+    condition_summary: dict[str, Any] = field(default_factory=dict)
+    # Explicit schema version so manifest readers can distinguish
+    # pre- and post-solver-verification manifests and apply
+    # backward-compatible defaults.
+    manifest_schema_version: str = "1.1"
 
     def manifest_hash(self) -> str:
         """Return the SHA-256 hash of this manifest content.
@@ -104,5 +113,7 @@ class RunManifest:
             "service_history": self.service_history,
             "unconsumed_coupling_conditions": self.unconsumed_coupling_conditions,
             "condition_application_results": self.condition_application_results,
+            "condition_summary": self.condition_summary,
+            "manifest_schema_version": self.manifest_schema_version,
             "manifest_hash": self.manifest_hash(),
         }
