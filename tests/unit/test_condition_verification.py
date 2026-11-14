@@ -14,8 +14,6 @@ import pytest
 from inframesh.adapters.water.solver_verification import (
     verify_pump_status,
     map_solver_timestamp,
-    LINK_STATUS_OPEN,
-    LINK_STATUS_CLOSED,
 )
 from inframesh.domain.port import (
     ConditionApplicationResult,
