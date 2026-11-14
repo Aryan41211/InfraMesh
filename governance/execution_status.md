@@ -1,6 +1,6 @@
 # InfraMesh Execution Status
 
-**Last updated:** 2026-11-12  
+**Last updated:** 2026-11-14  
 **Current branch:** main  
 **HEAD / origin/main:** synchronized (verify with `git rev-parse HEAD origin/main`)  
 **Working tree:** clean
@@ -26,12 +26,12 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 378 (all passing locally)
+- **Total tests:** 382 (all passing locally)
 - test_adapter_base.py: 9
 - test_api.py: 30
 - test_coordinator.py: 22
 - test_dependency_evaluator.py: 14
-- test_dependency_propagation.py: 13
+- test_dependency_propagation.py: 17
 - test_domain.py: 22
 - test_geospatial.py: 11
 - test_metrics.py: 21
@@ -76,9 +76,11 @@ boundary, dependencies are evaluated in topological order:
   (`dependency_evaluations`, `failed_ports`, `ports_reduced_availability`).
 * Cyclic dependencies still fail the run (ADR-006).
 
-Tests in `test_dependency_propagation.py` (13 tests) verify proportional,
+Tests in `test_dependency_propagation.py` (17 tests) verify proportional,
 step-with-hysteresis, linear, assumed-custom, delayed, cyclic and
-manifest behaviors.
+manifest behaviors, plus cross-domain power-to-water cascades using the
+real synthetic power and water adapters (full, partial, multi-supplier
+and delayed propagation; restoration recovers the consumer).
 
 ## Solver Status (verified by actual execution)
 
