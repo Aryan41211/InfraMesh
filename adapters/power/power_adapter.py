@@ -14,7 +14,8 @@ See adapters/power/README.md for installation and licensing requirements.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
 from typing import Any, Optional
 
 from domain.asset import Asset, AssetDomain, AssetType, AssetStatus
@@ -53,6 +54,37 @@ except ImportError:  # pragma: no cover - depends on environment
     pp = None  # type: ignore[assignment]
     PANDAPOWER_AVAILABLE = False
     PANDAPOWER_VERSION = None
+
+
+def _element_key(name: Any, index: int) -> str:
+    """Return a stable source key for a pandapower element.
+
+    Pandapower elements are not required to have names. Using ``str(name)``
+    directly would collapse every unnamed element to the same key and
+    produce duplicate canonical asset IDs. Named elements keep their name;
+    unnamed or blank elements fall back to their solver index.
+    """
+    if name is None:
+        return f"idx:{index}"
+    text = str(name).strip()
+    if not text or text.lower() == "nan":
+        return f"idx:{index}"
+    return text
+
+
+def _element_label(name: Any, prefix: str, index: int) -> str:
+    """Return a human-readable label for a pandapower element."""
+    key = _element_key(name, index)
+    if key.startswith("idx:"):
+        return f"{prefix}_{index}"
+    return key
+
+
+# A bus counts as available only when its solved voltage is defined and
+# inside this band. Availability is deliberately binary: a voltage sag is
+# not evidence of a proportional power supply.
+VOLTAGE_AVAILABILITY_MIN = 0.90
+VOLTAGE_AVAILABILITY_MAX = 1.10
 
 
 @dataclass
@@ -94,6 +126,14 @@ class PowerAdapter(BaseAdapter):
         self.config = config or PowerAdapterConfig()
         self._last_net: Optional[Any] = None
         self._last_assessment: Optional[PowerFlowAssessment] = None
+        # Solver-element -> canonical port maps populated by build().
+        self._bus_port_by_index: dict[int, PortId] = {}
+        self._bus_index_by_port: dict[PortId, int] = {}
+        self._line_index_by_asset: dict[str, int] = {}
+        self._line_index_by_port: dict[PortId, int] = {}
+        self._gen_index_by_port: dict[PortId, int] = {}
+        self._load_index_by_port: dict[PortId, int] = {}
+        self._service_availability: Optional[float] = None
 
     @property
     def solver_name(self) -> str:
@@ -332,15 +372,25 @@ class PowerAdapter(BaseAdapter):
         dependencies: list[Dependency] = []
         prov = Provenance(self.config.provenance)
 
+        # Solver-element maps are rebuilt for every build so a stale
+        # network can never leak element indices into a new model.
+        self._bus_port_by_index.clear()
+        self._bus_index_by_port.clear()
+        self._line_index_by_asset.clear()
+        self._line_index_by_port.clear()
+        self._gen_index_by_port.clear()
+        self._load_index_by_port.clear()
+        self._service_availability = None
+        self._last_net = net
+
         # Buses
-        for _, bus in net.bus.iterrows():
+        for bus_index, bus in net.bus.iterrows():
+            key = _element_key(bus.name, bus_index)
             asset = Asset(
-                asset_id=AssetId.from_source(
-                    "pandapower:bus", str(bus.name)
-                ),
+                asset_id=AssetId.from_source("pandapower:bus", key),
                 domain=AssetDomain.POWER,
                 asset_type=AssetType.BUS,
-                label=bus.get("name") or f"bus_{bus.name}",
+                label=_element_label(bus.name, "bus", bus_index),
                 status=AssetStatus.ACTIVE,
                 provenance=prov,
                 properties={
@@ -349,10 +399,11 @@ class PowerAdapter(BaseAdapter):
                     )),
                 },
             )
+            port_id = PortId.generate(asset.asset_id, "power_available")
             assets.append(asset)
             ports.append(
                 ServicePort(
-                    port_id=PortId.generate(asset.asset_id, "power_available"),
+                    port_id=port_id,
                     asset_id=asset.asset_id,
                     direction=PortDirection.PROVIDES,
                     service_type="power",
@@ -362,17 +413,18 @@ class PowerAdapter(BaseAdapter):
                     provenance=prov,
                 )
             )
+            self._bus_port_by_index[int(bus_index)] = port_id
+            self._bus_index_by_port[port_id] = int(bus_index)
 
         # Lines
         if self.config.include_lines and "line" in net:
-            for _, line in net.line.iterrows():
+            for line_index, line in net.line.iterrows():
+                key = _element_key(line.name, line_index)
                 asset = Asset(
-                    asset_id=AssetId.from_source(
-                        "pandapower:line", str(line.name)
-                    ),
+                    asset_id=AssetId.from_source("pandapower:line", key),
                     domain=AssetDomain.POWER,
                     asset_type=AssetType.LINE,
-                    label=line.get("name") or f"line_{line.name}",
+                    label=_element_label(line.name, "line", line_index),
                     status=AssetStatus.ACTIVE,
                     provenance=prov,
                     properties={
@@ -380,10 +432,11 @@ class PowerAdapter(BaseAdapter):
                         "impedance": float(line.get("r_ohm_per_km", 0.0)),
                     },
                 )
+                port_id = PortId.generate(asset.asset_id, "line_loading_percent")
                 assets.append(asset)
                 ports.append(
                     ServicePort(
-                        port_id=PortId.generate(asset.asset_id, "line_loading_percent"),
+                        port_id=port_id,
                         asset_id=asset.asset_id,
                         direction=PortDirection.PROVIDES,
                         service_type="power",
@@ -393,25 +446,27 @@ class PowerAdapter(BaseAdapter):
                         provenance=prov,
                     )
                 )
+                self._line_index_by_asset[key] = int(line_index)
+                self._line_index_by_port[port_id] = int(line_index)
 
         # Generators
         if "gen" in net:
-            for _, gen in net.gen.iterrows():
+            for gen_index, gen in net.gen.iterrows():
+                key = _element_key(gen.name, gen_index)
                 asset = Asset(
-                    asset_id=AssetId.from_source(
-                        "pandapower:gen", str(gen.name)
-                    ),
+                    asset_id=AssetId.from_source("pandapower:gen", key),
                     domain=AssetDomain.POWER,
                     asset_type=AssetType.GENERATOR,
-                    label=gen.get("name") or f"gen_{gen.name}",
+                    label=_element_label(gen.name, "gen", gen_index),
                     status=AssetStatus.ACTIVE,
                     provenance=prov,
                     properties={"capacity_mw": float(gen.get("p_mw", 0.0))},
                 )
+                port_id = PortId.generate(asset.asset_id, "supply_mw")
                 assets.append(asset)
                 ports.append(
                     ServicePort(
-                        port_id=PortId.generate(asset.asset_id, "supply_mw"),
+                        port_id=port_id,
                         asset_id=asset.asset_id,
                         direction=PortDirection.PROVIDES,
                         service_type="power",
@@ -424,25 +479,26 @@ class PowerAdapter(BaseAdapter):
                         provenance=prov,
                     )
                 )
+                self._gen_index_by_port[port_id] = int(gen_index)
 
         # Loads
         if "load" in net:
-            for _, load in net.load.iterrows():
+            for load_index, load in net.load.iterrows():
+                key = _element_key(load.name, load_index)
                 asset = Asset(
-                    asset_id=AssetId.from_source(
-                        "pandapower:load", str(load.name)
-                    ),
+                    asset_id=AssetId.from_source("pandapower:load", key),
                     domain=AssetDomain.POWER,
                     asset_type=AssetType.LOAD,
-                    label=load.get("name") or f"load_{load.name}",
+                    label=_element_label(load.name, "load", load_index),
                     status=AssetStatus.ACTIVE,
                     provenance=prov,
                     properties={"demand_mw": float(load.get("p_mw", 0.0))},
                 )
+                port_id = PortId.generate(asset.asset_id, "demand_mw")
                 assets.append(asset)
                 ports.append(
                     ServicePort(
-                        port_id=PortId.generate(asset.asset_id, "demand_mw"),
+                        port_id=port_id,
                         asset_id=asset.asset_id,
                         direction=PortDirection.CONSUMES,
                         service_type="power",
@@ -455,6 +511,7 @@ class PowerAdapter(BaseAdapter):
                         provenance=prov,
                     )
                 )
+                self._load_index_by_port[port_id] = int(load_index)
 
         result = AdapterResult(
             status=AdapterStatus.READY,
@@ -523,6 +580,201 @@ class PowerAdapter(BaseAdapter):
     def get_power_flow_assessment(self) -> Optional[PowerFlowAssessment]:
         """Return the last power-flow assessment, or None if not yet run."""
         return self._last_assessment
+
+    # ------------------------------------------------------------------
+    # Coupled operation
+    # ------------------------------------------------------------------
+
+    def bus_power_port(self, bus_index: int) -> Optional[PortId]:
+        """Return the ``power_available`` port of a pandapower bus.
+
+        Args:
+            bus_index: pandapower bus index.
+
+        Returns:
+            The canonical port identifier, or None if the index is unknown.
+        """
+        return self._bus_port_by_index.get(int(bus_index))
+
+    def bus_index_for_port(self, port_id: PortId) -> Optional[int]:
+        """Return the pandapower bus index behind a canonical port."""
+        return self._bus_index_by_port.get(port_id)
+
+    def line_index_for_asset(self, line: Any) -> Optional[int]:
+        """Return the pandapower line index for a source key or index."""
+        return self._resolve_line_index(line, required=False)
+
+    def set_line_in_service(self, line: Any, in_service: bool) -> None:
+        """Take a line out of service or restore it.
+
+        This is the only network mutation exposed to the coordinator: an
+        exogenous disruption or repair changes the line's ``in_service``
+        flag, and the next :meth:`step` resolves the consequence.
+
+        Args:
+            line: line source key (name) or pandapower line index.
+            in_service: desired service state.
+
+        Raises:
+            AdapterValidationError: if no network is loaded or the line is
+                unknown.
+        """
+        if self._last_net is None:
+            raise AdapterValidationError(
+                "No pandapower network available. Call build(net) first."
+            )
+        index = self._resolve_line_index(line)
+        self._last_net.line.at[index, "in_service"] = bool(in_service)
+
+    def _resolve_line_index(
+        self, line: Any, required: bool = True
+    ) -> Optional[int]:
+        """Resolve a line source key or index to a pandapower index."""
+        if self._last_net is None:
+            if required:
+                raise AdapterValidationError(
+                    "No pandapower network available. Call build(net) first."
+                )
+            return None
+        key = str(line)
+        if key in self._line_index_by_asset:
+            return self._line_index_by_asset[key]
+        try:
+            index = int(key)
+        except (TypeError, ValueError):
+            index = None
+        if index is not None and index in self._last_net.line.index:
+            return index
+        if required:
+            raise AdapterValidationError(f"Unknown line: {line!r}")
+        return None
+
+    def handle_event(self, event: Any) -> None:
+        """Apply a power disruption or repair event to the network.
+
+        Adapters do not import the simulation package, so the event type is
+        compared by its string value. Only line outages are supported: a
+        disruption sets ``in_service = False`` and a repair sets it back
+        to True.
+        """
+        event_type = getattr(getattr(event, "event_type", None), "value", None)
+        if event_type not in ("power_disruption", "repair_complete"):
+            return
+        parameters = getattr(event, "parameters", None) or {}
+        element_type = parameters.get("element_type")
+        if element_type != "line":
+            raise AdapterValidationError(
+                "Power adapter only supports line events, got "
+                f"element_type={element_type!r} for event "
+                f"{getattr(event, 'event_id', '?')}"
+            )
+        line = parameters.get("element_key")
+        if line is None:
+            line = parameters.get("element_index")
+        if line is None:
+            raise AdapterValidationError(
+                "Power line event requires parameters['element_key'] or "
+                "parameters['element_index']"
+            )
+        self.set_line_in_service(
+            line, in_service=event_type == "repair_complete"
+        )
+
+    def step(
+        self,
+        simulation_time: float,
+        macro_step_seconds: int,
+        conditions: Optional[dict[Any, Any]] = None,
+    ) -> Optional[AdapterResult]:
+        """Solve one power-flow step and refresh canonical availability.
+
+        The coordinator owns macro-time. This adapter only solves the
+        network state at the requested boundary and updates the
+        availability of its canonical ports. Bus availability is binary:
+        a bus is available only when its voltage is defined and inside
+        the +/-10% band. A voltage sag is never converted into a partial
+        power availability fraction.
+
+        Args:
+            simulation_time: start of the macro step in seconds.
+            macro_step_seconds: macro-step duration in seconds.
+            conditions: optional operating conditions for this step.
+
+        Returns:
+            The updated :class:`AdapterResult`.
+
+        Raises:
+            AdapterValidationError: if pandapower is unavailable, no
+                network was built, or the power flow fails.
+        """
+        if conditions is not None:
+            self.apply_operating_conditions(conditions)
+        if not PANDAPOWER_AVAILABLE:
+            raise AdapterValidationError(
+                "pandapower is not installed. Cannot run power flow."
+            )
+        if self._last_net is None:
+            raise AdapterValidationError(
+                "No pandapower network available. Call build(net) or "
+                "run_power_flow(net) first."
+            )
+        try:
+            pp.runpp(self._last_net)
+        except Exception as exc:
+            raise AdapterValidationError(
+                f"pandapower power flow failed at t={simulation_time}: {exc}"
+            ) from exc
+        self._last_assessment = _assess_power_flow(self._last_net)
+        self._refresh_port_availability()
+        return self._last_result
+
+    def service_availability(self) -> Optional[float]:
+        """Return the fraction of buses served inside the voltage band."""
+        return self._service_availability
+
+    def _refresh_port_availability(self) -> None:
+        """Update canonical port availability from the solved network."""
+        result = self._last_result
+        net = self._last_net
+        if result is None or net is None:
+            return
+
+        vm_pu = None
+        if "res_bus" in net and "vm_pu" in net.res_bus:
+            vm_pu = net.res_bus["vm_pu"]
+        line_in_service = None
+        if "line" in net and "in_service" in net.line:
+            line_in_service = net.line["in_service"]
+
+        availability: dict[PortId, float] = {}
+        for index, port_id in self._bus_port_by_index.items():
+            voltage = None
+            if vm_pu is not None and index in vm_pu.index:
+                voltage = float(vm_pu.loc[index])
+            served = (
+                voltage is not None
+                and not math.isnan(voltage)
+                and VOLTAGE_AVAILABILITY_MIN <= voltage <= VOLTAGE_AVAILABILITY_MAX
+            )
+            availability[port_id] = 1.0 if served else 0.0
+
+        for port_id, index in self._line_index_by_port.items():
+            served = True
+            if line_in_service is not None and index in line_in_service.index:
+                served = bool(line_in_service.loc[index])
+            availability[port_id] = 1.0 if served else 0.0
+
+        result.ports = [
+            replace(port, availability=availability[port.port_id])
+            if port.port_id in availability
+            else port
+            for port in result.ports
+        ]
+
+        bus_values = [availability[p] for p in self._bus_port_by_index.values()]
+        self._service_availability = (
+            sum(bus_values) / len(bus_values) if bus_values else None
+        )
 
     def validate(self) -> bool:
         """Run power adapter self-validation before coupling (P2 gate).
