@@ -224,8 +224,8 @@ def test_cross_process_hash_stability():
         capture_output=True,
         text=True,
         check=True,
-        cwd=str(Path(__file__).resolve().parents[1]),
-        env={**os.environ, "PYTHONPATH": os.path.join(str(Path(__file__).resolve().parents[1]), "src")},
+        cwd=str(Path(__file__).resolve().parents[2]),
+        env={**os.environ, "PYTHONPATH": os.path.join(str(Path(__file__).resolve().parents[2]), "src")},
     )
     in_process_hash = model_hash(
         Asset(
