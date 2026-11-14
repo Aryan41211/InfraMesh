@@ -21,7 +21,12 @@ from typing import Any, Optional
 from domain.asset import Asset, AssetDomain, AssetType, AssetStatus
 from domain.dependency import Dependency, DependencyResponse
 from domain.ids import AssetId, DependencyId, PortId
-from domain.port import PortDirection, ServicePort
+from domain.port import (
+    ConditionApplicationResult,
+    ConditionLifecycleState,
+    PortDirection,
+    ServicePort,
+)
 from domain.provenance import Provenance
 from domain.topology import (
     EdgeDirection,
@@ -764,17 +769,50 @@ class WaterAdapter(BaseAdapter):
         for key, condition in self._operating_conditions.items():
             link_name = self._resolve_pump_link(key)
             if link_name is None:
+                self.record_condition_result(
+                    condition_key=str(key),
+                    condition_type="pump_power_enabled",
+                    lifecycle_state=ConditionLifecycleState.UNRESOLVED,
+                    expected_state=getattr(condition, "enabled", None),
+                    target_asset_id=str(key),
+                    failure_reason="unknown pump link",
+                    simulation_time=self.simulation_time,
+                    timestep=self.timestep,
+                )
                 raise AdapterValidationError(
                     f"Operating condition targets unknown pump: {key!r}"
                 )
             enabled = getattr(condition, "enabled", None)
             if not isinstance(enabled, bool):
+                self.record_condition_result(
+                    condition_key=str(key),
+                    condition_type="pump_power_enabled",
+                    lifecycle_state=ConditionLifecycleState.REJECTED,
+                    expected_state=None,
+                    actual_state=getattr(condition, "enabled", None),
+                    target_asset_id=link_name,
+                    failure_reason=(
+                        "pump operating condition must expose a boolean "
+                        f"'enabled' attribute, got {type(condition).__name__}"
+                    ),
+                    simulation_time=self.simulation_time,
+                    timestep=self.timestep,
+                )
                 raise AdapterValidationError(
                     "Pump operating condition must expose a boolean "
                     f"'enabled' attribute, got {type(condition).__name__}"
                 )
             self._pump_states[link_name] = enabled
             consumed.add(key)
+            self.record_condition_result(
+                condition_key=str(key),
+                condition_type="pump_power_enabled",
+                lifecycle_state=ConditionLifecycleState.APPLIED,
+                expected_state=enabled,
+                target_asset_id=link_name,
+                simulation_time=self.simulation_time,
+                timestep=self.timestep,
+            )
         self._consumed_condition_keys = consumed
 
     def _apply_link_states(self, wn: Any) -> None:
@@ -948,6 +986,132 @@ class WaterAdapter(BaseAdapter):
             raise AdapterValidationError(
                 f"WNTR simulation failed at t={simulation_time}: {exc}"
             ) from exc
+
+        # Verify physical state: confirm pump operating conditions were
+        # actually applied to the WNTR model and produced the expected
+        # hydraulic effect. This prevents silent coupling failures where
+        # a condition is acknowledged but the solver state is unchanged.
+        flow_results = results.link.get("flow")
+        for result in self._applied_condition_results:
+            if result.lifecycle_state != ConditionLifecycleState.APPLIED:
+                continue
+            link_name = result.target_asset_id
+            if link_name is None:
+                continue
+            try:
+                link = wn.get_link(link_name)
+            except KeyError:
+                result = ConditionApplicationResult(
+                    condition_key=result.condition_key,
+                    source_asset_id=result.source_asset_id,
+                    target_asset_id=result.target_asset_id,
+                    condition_type=result.condition_type,
+                    expected_state=result.expected_state,
+                    actual_state=None,
+                    lifecycle_state=ConditionLifecycleState.VERIFICATION_FAILED,
+                    failure_reason=f"pump link {link_name} not found in WNTR model",
+                    simulation_time=result.simulation_time,
+                    timestep=result.timestep,
+                )
+                self._applied_condition_results.append(result)
+                continue
+            expected_enabled = bool(result.expected_state)
+            actual_initial_status = link.initial_status
+            from wntr.network.elements import LinkStatus
+
+            actual_enabled = actual_initial_status == LinkStatus.Open
+            if actual_enabled != expected_enabled:
+                self._applied_condition_results.append(
+                    ConditionApplicationResult(
+                        condition_key=result.condition_key,
+                        source_asset_id=result.source_asset_id,
+                        target_asset_id=result.target_asset_id,
+                        condition_type=result.condition_type,
+                        expected_state=result.expected_state,
+                        actual_state=actual_enabled,
+                        lifecycle_state=ConditionLifecycleState.VERIFICATION_FAILED,
+                        failure_reason=(
+                            f"pump {link_name} initial_status is "
+                            f"{actual_initial_status.value}, expected "
+                            f"{'Open' if expected_enabled else 'Closed'}"
+                        ),
+                        simulation_time=result.simulation_time,
+                        timestep=result.timestep,
+                    )
+                )
+                continue
+
+            # Verify hydraulic effect: pump flow should reflect the
+            # enabled/disabled state. Use a small threshold to account
+            # for numerical noise.
+            actual_flow = 0.0
+            if flow_results is not None and link_name in flow_results.columns:
+                try:
+                    actual_flow = float(
+                        flow_results[link_name].iloc[-1]
+                    )
+                except (IndexError, KeyError):
+                    actual_flow = 0.0
+
+            flow_threshold = 0.001  # m³/s
+            if expected_enabled:
+                if abs(actual_flow) <= flow_threshold:
+                    self._applied_condition_results.append(
+                        ConditionApplicationResult(
+                            condition_key=result.condition_key,
+                            source_asset_id=result.source_asset_id,
+                            target_asset_id=result.target_asset_id,
+                            condition_type=result.condition_type,
+                            expected_state=result.expected_state,
+                            actual_state=actual_enabled,
+                            lifecycle_state=ConditionLifecycleState.VERIFICATION_FAILED,
+                            failure_reason=(
+                                f"pump {link_name} is enabled but flow "
+                                f"is {actual_flow:.6f} m³/s (below "
+                                f"threshold {flow_threshold})"
+                            ),
+                            simulation_time=result.simulation_time,
+                            timestep=result.timestep,
+                        )
+                    )
+                    continue
+            else:
+                if abs(actual_flow) > flow_threshold:
+                    self._applied_condition_results.append(
+                        ConditionApplicationResult(
+                            condition_key=result.condition_key,
+                            source_asset_id=result.source_asset_id,
+                            target_asset_id=result.target_asset_id,
+                            condition_type=result.condition_type,
+                            expected_state=result.expected_state,
+                            actual_state=actual_enabled,
+                            lifecycle_state=ConditionLifecycleState.VERIFICATION_FAILED,
+                            failure_reason=(
+                                f"pump {link_name} is disabled but flow "
+                                f"is {actual_flow:.6f} m³/s (above "
+                                f"threshold {flow_threshold})"
+                            ),
+                            simulation_time=result.simulation_time,
+                            timestep=result.timestep,
+                        )
+                    )
+                    continue
+
+            # Condition verified: state matches and hydraulic effect
+            # is as expected.
+            self._applied_condition_results.append(
+                ConditionApplicationResult(
+                    condition_key=result.condition_key,
+                    source_asset_id=result.source_asset_id,
+                    target_asset_id=result.target_asset_id,
+                    condition_type=result.condition_type,
+                    expected_state=result.expected_state,
+                    actual_state=actual_enabled,
+                    lifecycle_state=ConditionLifecycleState.VERIFIED,
+                    simulation_time=result.simulation_time,
+                    timestep=result.timestep,
+                )
+            )
 
         self._last_wn = wn
         self._last_results = results
