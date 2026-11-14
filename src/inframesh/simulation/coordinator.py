@@ -16,14 +16,14 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 from typing import Any, Optional
 
-from adapters.base import BaseAdapter
-from coupling.contracts import PumpPowerDecision, PumpResponseModel
-from coupling.pump_power import PumpPowerCoupling
-from domain.dependency import Dependency, DependencyResponse
-from domain.graph import DependencyGraph, CycleError
-from domain.ids import AssetId, PortId
-from domain.provenance import Provenance
-from domain.serialization import model_hash
+from inframesh.adapters.base import BaseAdapter
+from inframesh.coupling.contracts import PumpPowerDecision, PumpResponseModel
+from inframesh.coupling.pump_power import PumpPowerCoupling
+from inframesh.domain.dependency import Dependency, DependencyResponse
+from inframesh.domain.graph import DependencyGraph, CycleError
+from inframesh.domain.ids import AssetId, PortId
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.serialization import model_hash
 
 from .event import EventType, SimulationEvent
 from .event_queue import EventQueue

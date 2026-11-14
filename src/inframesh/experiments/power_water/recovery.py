@@ -23,17 +23,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
-from domain.ids import AssetId
-from recovery.policy import (
+from inframesh.domain.ids import AssetId
+from inframesh.recovery.policy import (
     CriticalityFirstPolicy,
     DependencyAwarePolicy,
     FIFOPolicy,
     PolicyType,
     ShortestDurationPolicy,
 )
-from recovery.repair_resource import RepairResource, Skill
-from recovery.repair_task import RepairTask
-from recovery.scheduler import Scheduler, ScheduleResult
+from inframesh.recovery.repair_resource import RepairResource, Skill
+from inframesh.recovery.repair_task import RepairTask
+from inframesh.recovery.scheduler import Scheduler, ScheduleResult
 
 
 # ---------------------------------------------------------------------------

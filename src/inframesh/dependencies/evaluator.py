@@ -14,11 +14,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
-from domain.dependency import Dependency, DependencyResponse
-from domain.graph import DependencyGraph, CycleError
-from domain.ids import PortId
-from domain.port import ServicePort
-from domain.serialization import model_hash
+from inframesh.domain.dependency import Dependency, DependencyResponse
+from inframesh.domain.graph import DependencyGraph, CycleError
+from inframesh.domain.ids import PortId
+from inframesh.domain.port import ServicePort
+from inframesh.domain.serialization import model_hash
 
 from .response import ResponseFunction, ResponseType
 

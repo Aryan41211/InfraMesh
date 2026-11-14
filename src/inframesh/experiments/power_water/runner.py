@@ -18,16 +18,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from metrics.deficit import DeficitMetrics
-from metrics.resilience import ResilienceMetrics
-from metrics.service_curve import ServiceCurve, ServiceCurvePoint
-from metrics.t90 import compute_t90
+from inframesh.metrics.deficit import DeficitMetrics
+from inframesh.metrics.resilience import ResilienceMetrics
+from inframesh.metrics.service_curve import ServiceCurve, ServiceCurvePoint
+from inframesh.metrics.t90 import compute_t90
 
-from simulation.coordinator import (
+from inframesh.simulation.coordinator import (
     CoordinatorConfig,
     SimulationCoordinator,
 )
-from simulation.event import EventType
+from inframesh.simulation.event import EventType
 
 from .config import ExperimentConfig
 from .fixtures import build_coupling, build_power_network, build_water_network

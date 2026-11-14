@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
 
-from domain.ids import AssetId
+from inframesh.domain.ids import AssetId
 
 
 class RepairStatus(str, Enum):

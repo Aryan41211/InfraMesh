@@ -17,11 +17,11 @@ from typing import Optional
 import pandapower as pp
 import wntr
 
-from adapters.power import PowerAdapter
-from adapters.water import WaterAdapter, WaterAdapterConfig
+from inframesh.adapters.power import PowerAdapter
+from inframesh.adapters.water import WaterAdapter, WaterAdapterConfig
 from coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
-from domain.ids import PortId
-from domain.provenance import Provenance
+from inframesh.domain.ids import PortId
+from inframesh.domain.provenance import Provenance
 
 from .config import ExperimentConfig
 

@@ -14,9 +14,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from adapters.base import BaseAdapter
-from domain.dependency import Dependency
-from simulation.coordinator import (
+from inframesh.adapters.base import BaseAdapter
+from inframesh.domain.dependency import Dependency
+from inframesh.simulation.coordinator import (
     CoordinatorConfig,
     SimulationCoordinator,
 )

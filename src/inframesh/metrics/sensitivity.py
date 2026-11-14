@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from domain.serialization import model_hash
+from inframesh.domain.serialization import model_hash
 
 
 @dataclass

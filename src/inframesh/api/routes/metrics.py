@@ -10,10 +10,10 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from metrics.service_curve import ServiceCurve
-from metrics.resilience import ResilienceMetrics
-from metrics.deficit import DeficitMetrics
-from metrics.t90 import compute_t90
+from inframesh.metrics.service_curve import ServiceCurve
+from inframesh.metrics.resilience import ResilienceMetrics
+from inframesh.metrics.deficit import DeficitMetrics
+from inframesh.metrics.t90 import compute_t90
 
 router = APIRouter()
 

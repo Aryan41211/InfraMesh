@@ -11,13 +11,13 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from adapters.power import PowerAdapter
-from adapters.transport import TransportAdapter
-from adapters.water import WaterAdapter
-from domain.dependency import Dependency, DependencyResponse
-from domain.ids import AssetId, DependencyId
-from domain.units import KILOWATT, KILOPASCAL, UNITLESS
-from simulation.coordinator import (
+from inframesh.adapters.power import PowerAdapter
+from inframesh.adapters.transport import TransportAdapter
+from inframesh.adapters.water import WaterAdapter
+from inframesh.domain.dependency import Dependency, DependencyResponse
+from inframesh.domain.ids import AssetId, DependencyId
+from inframesh.domain.units import KILOWATT, KILOPASCAL, UNITLESS
+from inframesh.simulation.coordinator import (
     SimulationCoordinator,
     CoordinatorConfig,
 )

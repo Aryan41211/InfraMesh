@@ -23,8 +23,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from experiments.power_water.config import ExperimentConfig
-from experiments.power_water.sensitivity import _run_coupled_experiment
+from inframesh.experiments.power_water.config import ExperimentConfig
+from inframesh.experiments.power_water.sensitivity import _run_coupled_experiment
 
 
 @dataclass

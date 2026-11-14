@@ -18,17 +18,17 @@ import copy
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
-from domain.asset import Asset, AssetDomain, AssetType, AssetStatus
-from domain.dependency import Dependency, DependencyResponse
-from domain.ids import AssetId, DependencyId, PortId
-from domain.port import (
+from inframesh.domain.asset import Asset, AssetDomain, AssetType, AssetStatus
+from inframesh.domain.dependency import Dependency, DependencyResponse
+from inframesh.domain.ids import AssetId, DependencyId, PortId
+from inframesh.domain.port import (
     ConditionApplicationResult,
     ConditionLifecycleState,
     PortDirection,
     ServicePort,
 )
-from domain.provenance import Provenance
-from domain.topology import (
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.topology import (
     EdgeDirection,
     Topology,
     TopologyDomain,
@@ -36,15 +36,15 @@ from domain.topology import (
     TopologyNode,
     TopologyNodeType,
 )
-from domain.units import KILOPASCAL, Quantity
+from inframesh.domain.units import KILOPASCAL, Quantity
 
-from adapters.base import (
+from inframesh.adapters.base import (
     AdapterResult,
     AdapterStatus,
     BaseAdapter,
     AdapterValidationError,
 )
-from adapters.water.hydraulic_assessment import (
+from inframesh.adapters.water.hydraulic_assessment import (
     HydraulicAssessment,
     assess_hydraulics as _assess_hydraulics,
 )
@@ -1099,7 +1099,7 @@ class WaterAdapter(BaseAdapter):
             )
 
         # Validate asset domain/type compatibility.
-        from domain.asset import _VALID_TYPE_BY_DOMAIN  # noqa: WPS437
+        from inframesh.domain.asset import _VALID_TYPE_BY_DOMAIN  # noqa: WPS437
 
         for asset in result.assets:
             if asset.asset_type not in _VALID_TYPE_BY_DOMAIN[asset.domain]:
@@ -1133,7 +1133,7 @@ class WaterAdapter(BaseAdapter):
 
         # Validate dependency graph is acyclic.
         if result.dependencies:
-            from domain.graph import DependencyGraph  # noqa: WPS437
+            from inframesh.domain.graph import DependencyGraph  # noqa: WPS437
 
             g = DependencyGraph()
             for dep in result.dependencies:

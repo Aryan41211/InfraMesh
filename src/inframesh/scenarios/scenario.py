@@ -11,8 +11,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
-from domain.provenance import Provenance
-from domain.serialization import model_hash
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.serialization import model_hash
 
 
 class EventType(str, Enum):

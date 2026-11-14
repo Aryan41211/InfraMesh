@@ -30,22 +30,22 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
-from adapters.power import PowerAdapter
-from adapters.water import WaterAdapter
+from inframesh.adapters.power import PowerAdapter
+from inframesh.adapters.water import WaterAdapter
 from coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
-from domain.ids import PortId
-from domain.provenance import Provenance
+from inframesh.domain.ids import PortId
+from inframesh.domain.provenance import Provenance
 
-from experiments.power_water.config import ExperimentConfig
-from experiments.power_water.fixtures import (
+from inframesh.experiments.power_water.config import ExperimentConfig
+from inframesh.experiments.power_water.fixtures import (
     build_power_network,
     build_water_network,
 )
-from simulation.coordinator import (
+from inframesh.simulation.coordinator import (
     CoordinatorConfig,
     SimulationCoordinator,
 )
-from simulation.event import EventType
+from inframesh.simulation.event import EventType
 
 
 # Default horizon for sensitivity runs: 48 h, matching the default
@@ -242,8 +242,8 @@ def _run_coupled_experiment(
     manifest = coord.run(scenario_hash=config.provenance)
 
     # Extract water service curve from coordinator service history.
-    from metrics.service_curve import ServiceCurve, ServiceCurvePoint
-    from metrics.resilience import ResilienceMetrics
+    from inframesh.metrics.service_curve import ServiceCurve, ServiceCurvePoint
+    from inframesh.metrics.resilience import ResilienceMetrics
 
     water_points = [
         ServiceCurvePoint(

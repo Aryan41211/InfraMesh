@@ -20,8 +20,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from domain.ids import AssetId, PortId
-from domain.provenance import Provenance
+from inframesh.domain.ids import AssetId, PortId
+from inframesh.domain.provenance import Provenance
 
 
 class PumpResponseModel(str, Enum):

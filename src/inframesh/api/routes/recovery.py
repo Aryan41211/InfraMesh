@@ -10,16 +10,16 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from domain.ids import AssetId
-from recovery.policy import (
+from inframesh.domain.ids import AssetId
+from inframesh.recovery.policy import (
     DependencyAwarePolicy,
     CriticalityFirstPolicy,
     FIFOPolicy,
     ShortestDurationPolicy,
 )
-from recovery.repair_resource import RepairResource, Skill
-from recovery.repair_task import RepairTask
-from recovery.scheduler import Scheduler
+from inframesh.recovery.repair_resource import RepairResource, Skill
+from inframesh.recovery.repair_task import RepairTask
+from inframesh.recovery.scheduler import Scheduler
 
 router = APIRouter()
 

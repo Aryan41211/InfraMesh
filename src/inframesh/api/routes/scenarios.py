@@ -9,8 +9,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from scenarios.scenario import Scenario, ScenarioEvent, EventType
-from scenarios.runner import ScenarioRunner
+from inframesh.scenarios.scenario import Scenario, ScenarioEvent, EventType
+from inframesh.scenarios.runner import ScenarioRunner
 
 router = APIRouter()
 

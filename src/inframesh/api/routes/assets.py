@@ -10,8 +10,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from domain.asset import Asset, AssetDomain, AssetType
-from domain.ids import AssetId
+from inframesh.domain.asset import Asset, AssetDomain, AssetType
+from inframesh.domain.ids import AssetId
 
 router = APIRouter()
 
@@ -61,8 +61,8 @@ async def get_asset(asset_id: str) -> dict[str, Any]:
 @router.post("/", response_model=dict[str, Any], status_code=201)
 async def create_asset(asset_data: dict[str, Any]) -> dict[str, Any]:
     """Create a new asset."""
-    from domain.provenance import Provenance
-    from domain.units import Quantity, Unit  # noqa: F401
+    from inframesh.domain.provenance import Provenance
+    from inframesh.domain.units import Quantity, Unit  # noqa: F401
 
     # Validate required fields
     if not asset_data.get("asset_id", "").strip():
@@ -98,4 +98,4 @@ async def list_domains() -> list[str]:
     return [d.value for d in AssetDomain]
 
 
-from domain.asset import AssetStatus  # noqa: E402
+from inframesh.domain.asset import AssetStatus  # noqa: E402
