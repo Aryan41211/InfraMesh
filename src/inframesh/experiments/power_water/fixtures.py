@@ -19,7 +19,7 @@ import wntr
 
 from inframesh.adapters.power import PowerAdapter
 from inframesh.adapters.water import WaterAdapter, WaterAdapterConfig
-from coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
+from inframesh.coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
 from inframesh.domain.ids import PortId
 from inframesh.domain.provenance import Provenance
 

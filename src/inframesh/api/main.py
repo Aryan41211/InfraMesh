@@ -16,7 +16,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from api.routes import assets, scenarios, simulations, metrics, recovery
+from inframesh.api.routes import assets, scenarios, simulations, metrics, recovery
 
 # Local development origins. Override with a comma-separated
 # INFRAMESH_CORS_ORIGINS environment variable (see .env.example); the
