@@ -48,6 +48,7 @@ from inframesh.adapters.water.hydraulic_assessment import (
     HydraulicAssessment,
     assess_hydraulics as _assess_hydraulics,
 )
+from inframesh.adapters.water.solver_verification import verify_pump_status
 
 try:  # WNTR is an optional solver dependency
     import wntr  # type: ignore
@@ -852,6 +853,64 @@ class WaterAdapter(BaseAdapter):
                 float(tank.min_level), min(float(tank.max_level), level)
             )
 
+    def _assess_pump_effect(
+        self,
+        results: Any,
+        wn: Any,
+        link_name: str,
+        expected_enabled: bool,
+    ) -> dict[str, Any]:
+        """Assess the physical effect of a pump operating condition.
+
+        Inspects the solver-reported pump flow (and head where available)
+        to determine whether a hydraulic effect consistent with the
+        requested state was produced.
+
+        Zero flow does not by itself imply a disabled pump: an enabled
+        pump can produce zero flow under adverse hydraulic conditions, and
+        a disabled pump must produce zero flow. Flow is therefore assessed
+        together with the requested state rather than treated as proof of
+        enablement or disablement.
+
+        Returns a dict with keys ``verified`` (bool) and ``measure``
+        (mapping of hydraulic measurements, possibly empty).
+        """
+        measure: dict[str, Any] = {}
+        verified = False
+
+        try:
+            flowrate = results.link["flowrate"]
+        except (AttributeError, KeyError, TypeError):
+            flowrate = None
+
+        if flowrate is not None and link_name in flowrate.columns:
+            series = flowrate[link_name]
+            max_flow = float(series.abs().max())
+            mean_flow = float(series.mean())
+            measure["pump_flow_max_m3s"] = round(max_flow, 6)
+            measure["pump_flow_mean_m3s"] = round(mean_flow, 6)
+            # A disabled pump must produce zero flow; an enabled pump may
+            # produce zero flow due to hydraulic conditions, so enablement
+            # is never disproved by zero flow alone.
+            if not expected_enabled:
+                verified = max_flow < 1e-6
+            else:
+                # Enabled and the solver produced a valid flow reading:
+                # the pump was hydraulically represented. Zero flow is a
+                # legitimate hydraulic outcome, not a missing effect.
+                verified = True
+
+        try:
+            setting = results.link["setting"]
+        except (AttributeError, KeyError, TypeError):
+            setting = None
+        if setting is not None and link_name in setting.columns:
+            measure["pump_setting"] = round(
+                float(setting[link_name].iloc[-1]), 6
+            )
+
+        return {"verified": verified, "measure": measure}
+
     def _refresh_service(
         self,
         simulation_time: float,
@@ -988,77 +1047,99 @@ class WaterAdapter(BaseAdapter):
                 f"WNTR simulation failed at t={simulation_time}: {exc}"
             ) from exc
 
-        # Verify physical state: confirm pump operating conditions were
-        # actually applied to the WNTR model by checking that each pump
-        # link's initial_status matches the expected enabled/disabled
-        # state. This prevents silent coupling failures where a condition
-        # is acknowledged but the solver state is unchanged.
+        # Genuine solver-result verification: compare the time-indexed
+        # solver output against the requested operating condition. The
+        # configured ``initial_status`` (Level 3) is verified separately
+        # from the solver-reported status (Level 4), and a missing or
+        # failed solver result is never treated as successful verification.
         from wntr.network.elements import LinkStatus
 
-        for result in self._applied_condition_results:
+        error_code = getattr(results, "error_code", None)
+
+        # Replace each APPLIED condition result with its final
+        # verification outcome so there is exactly one result per
+        # condition per macro step.
+        for index in range(len(self._applied_condition_results)):
+            result = self._applied_condition_results[index]
             if result.lifecycle_state != ConditionLifecycleState.APPLIED:
                 continue
             link_name = result.target_asset_id
             if link_name is None:
                 continue
+            expected_enabled = bool(result.expected_state)
+
+            # Level 3 - configuration verification: confirm the configured
+            # initial_status matches the expected state. This is model
+            # configuration, not solver output.
+            configuration_enabled = None
             try:
                 link = wn.get_link(link_name)
+                configuration_enabled = (
+                    link.initial_status == LinkStatus.Open
+                )
             except KeyError:
-                self._applied_condition_results.append(
-                    ConditionApplicationResult(
-                        condition_key=result.condition_key,
-                        source_asset_id=result.source_asset_id,
-                        target_asset_id=result.target_asset_id,
-                        condition_type=result.condition_type,
-                        expected_state=result.expected_state,
-                        actual_state=None,
-                        lifecycle_state=ConditionLifecycleState.VERIFICATION_FAILED,
-                        failure_reason=(
-                            f"pump link {link_name} not found in WNTR model"
-                        ),
-                        simulation_time=result.simulation_time,
-                        timestep=result.timestep,
-                    )
-                )
-                continue
+                configuration_enabled = None
+            configuration_verified = (
+                configuration_enabled is not None
+                and configuration_enabled == expected_enabled
+            )
 
-            expected_enabled = bool(result.expected_state)
-            actual_enabled = link.initial_status == LinkStatus.Open
-            if actual_enabled != expected_enabled:
-                self._applied_condition_results.append(
-                    ConditionApplicationResult(
-                        condition_key=result.condition_key,
-                        source_asset_id=result.source_asset_id,
-                        target_asset_id=result.target_asset_id,
-                        condition_type=result.condition_type,
-                        expected_state=result.expected_state,
-                        actual_state=actual_enabled,
-                        lifecycle_state=ConditionLifecycleState.VERIFICATION_FAILED,
-                        failure_reason=(
-                            f"pump {link_name} initial_status is "
-                            f"{link.initial_status.value}, expected "
-                            f"{'Open' if expected_enabled else 'Closed'}"
-                        ),
-                        simulation_time=result.simulation_time,
-                        timestep=result.timestep,
-                    )
-                )
-                continue
+            # Level 4 - solver-result verification: compare the genuine,
+            # time-indexed solver status against the expected state.
+            svr = verify_pump_status(
+                results=results,
+                wn=wn,
+                link_name=link_name,
+                expected_enabled=expected_enabled,
+                simulation_time=self.simulation_time,
+                timestep=self.timestep,
+                configuration_state=configuration_enabled,
+                solver_error_code=error_code,
+            )
 
-            # Condition verified: link initial_status matches the expected
-            # state, confirming the coupling decision reached the solver.
-            self._applied_condition_results.append(
-                ConditionApplicationResult(
-                    condition_key=result.condition_key,
-                    source_asset_id=result.source_asset_id,
-                    target_asset_id=result.target_asset_id,
-                    condition_type=result.condition_type,
-                    expected_state=result.expected_state,
-                    actual_state=actual_enabled,
-                    lifecycle_state=ConditionLifecycleState.VERIFIED,
-                    simulation_time=result.simulation_time,
-                    timestep=result.timestep,
-                )
+            if svr.lifecycle_state == ConditionLifecycleState.SOLVER_FAILED:
+                final_state = ConditionLifecycleState.SOLVER_FAILED
+                final_level = 2
+                observed = configuration_enabled
+            elif svr.lifecycle_state == ConditionLifecycleState.RESULT_UNAVAILABLE:
+                final_state = ConditionLifecycleState.RESULT_UNAVAILABLE
+                final_level = 3 if configuration_verified else 2
+                observed = configuration_enabled
+            elif svr.verification_passed:
+                final_state = ConditionLifecycleState.VERIFIED
+                final_level = 4
+                observed = svr.solver_state
+            else:
+                final_state = ConditionLifecycleState.VERIFICATION_FAILED
+                final_level = 3 if configuration_verified else 2
+                observed = svr.solver_state
+
+            # Level 5 - physical-effect assessment: inspect hydraulic
+            # outputs (pump flow/head) for the target link. Zero flow does
+            # not by itself imply a disabled pump; it is assessed together
+            # with the requested state.
+            effect = self._assess_pump_effect(
+                results, wn, link_name, expected_enabled
+            )
+
+            self._applied_condition_results[index] = ConditionApplicationResult(
+                condition_key=result.condition_key,
+                source_asset_id=result.source_asset_id,
+                target_asset_id=result.target_asset_id,
+                condition_type=result.condition_type,
+                expected_state=result.expected_state,
+                configuration_state=configuration_enabled,
+                solver_state=svr.solver_state,
+                actual_state=observed,
+                lifecycle_state=final_state,
+                verification_level=final_level,
+                failure_reason=svr.failure_reason or result.failure_reason,
+                solver_executed=svr.solver_executed,
+                solver_error_code=svr.solver_error_code,
+                effect_verified=effect["verified"],
+                effect_measure=effect["measure"],
+                simulation_time=result.simulation_time,
+                timestep=result.timestep,
             )
 
         self._last_wn = wn
