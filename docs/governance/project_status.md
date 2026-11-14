@@ -20,6 +20,40 @@
 - P9/P10 implemented: security tests, SBOM, backup/restore, quotas, resource limits, versioned release and maintenance process.
 - Numerical baselines audited: IEEE 30-bus (`pn.case_ieee30`) and WNTR Net3 reproduce with the documented configuration; see the numerical sign-off in `governance/execution_status.md`.
 
+## Phase 3 — Solver-level verification and condition observability
+
+Phase 3 hardened the operating-condition verification path so cross-domain
+conditions are shown to be reflected in actual solver results, not merely
+configured:
+
+- `domain/port.py`: `ConditionApplicationResult` now carries `verification_level`
+  (0–5), `configuration_state`, `solver_state`, `solver_executed`,
+  `solver_error_code`, `effect_verified` and `effect_measure`; new lifecycle
+  states `SOLVER_FAILED` and `RESULT_UNAVAILABLE` keep configuration
+  verification distinct from solver verification.
+- `adapters/water/solver_verification.py` (new): `verify_pump_status()` reads
+  genuine WNTR time-indexed `results.link["status"]` output, maps WNTR
+  timestamps to the coordinator clock, and distinguishes solver-failed,
+  result-unavailable and solver-verified outcomes. `initial_status` is never
+  treated as a solver result.
+- `adapters/water/water_adapter.py`: step() performs genuine solver-result
+  verification (level 4) plus physical-effect assessment (pump flow/head,
+  level 5) so zero flow is not conflated with a disabled pump.
+- `simulation/coordinator.py` + `simulation/run_manifest.py`: condition results
+  are aggregated into the manifest with `condition_summary` and
+  `manifest_schema_version` "1.1"; checkpoint/restore preserves condition
+  results.
+- `api/routes/conditions.py` (new): `GET /simulations/{run_id}/conditions`
+  (filtered, paginated, with summary) and
+  `GET /simulations/{run_id}/conditions/{condition_key}` (detail across
+  timesteps); 404 for unknown run/key; no raw solver objects exposed.
+- Frontend: `ConditionObservability` component with overview cards, filterable
+  results table, verification indicators, condition detail panel and
+  loading/empty/error states; `/conditions/:runId` route.
+- Tests: unit tests for the verification model and consistency invariants;
+  solver-backed tests for pump enabled/disabled/restored verification; API
+  tests; coordinator checkpoint/restore test. Full suite: 487 passed.
+
 ## Remaining conditions and limitations — do not overclaim
 
 - No exact power/water benchmark case is selected and license-approved for MVP use; IEEE 30-bus and WNTR Net3 are uncalibrated feasibility fixtures only.
