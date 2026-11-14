@@ -175,6 +175,7 @@ class WaterAdapter(BaseAdapter):
         self._junction_name_by_port.clear()
         self._pump_port_by_name.clear()
         self._service_availability = None
+        self.supports_stepping = False
 
         # ---- Reservoir ----
         reservoir = Asset(
@@ -452,6 +453,7 @@ class WaterAdapter(BaseAdapter):
         self._link_overrides.clear()
         self._service_availability = None
         self._template_wn = self._prepare_template(wn)
+        self.supports_stepping = True
         self._tank_levels = {
             name: float(self._template_wn.get_node(name).init_level)
             for name in self._template_wn.tank_name_list
