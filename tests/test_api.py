@@ -517,3 +517,159 @@ def test_recovery_compare_policies():
         assert "makespan_hours" in result
         assert "total_downtime_hours" in result
         assert "all_tasks_completed" in result
+
+
+# ---------------------------------------------------------------------------
+# Condition observability routes
+# ---------------------------------------------------------------------------
+
+
+def _inject_run_with_conditions(run_id, results, unconsumed=None):
+    """Place a run with condition results into the in-memory run store."""
+    from types import SimpleNamespace
+
+    from inframesh.api.routes.simulations import _runs
+
+    manifest = SimpleNamespace(condition_application_results=list(results))
+    _runs[run_id] = {
+        "manifest": manifest,
+        "status": "completed",
+        "unconsumed_coupling_conditions": unconsumed or [],
+    }
+
+
+def _condition(
+    condition_key,
+    lifecycle_state,
+    verification_level,
+    simulation_time=3600.0,
+    solver_state=True,
+    expected_state=True,
+    effect_verified=True,
+):
+    return {
+        "condition_key": condition_key,
+        "target_asset_id": "asset:pump:335",
+        "condition_type": "pump_power_enabled",
+        "expected_state": expected_state,
+        "configuration_state": solver_state,
+        "solver_state": solver_state,
+        "actual_state": solver_state,
+        "lifecycle_state": lifecycle_state,
+        "verification_level": verification_level,
+        "failure_reason": None,
+        "solver_executed": True,
+        "solver_error_code": None,
+        "effect_verified": effect_verified,
+        "effect_measure": {"pump_flow_max_m3s": 0.83 if solver_state else 0.0},
+        "simulation_time": simulation_time,
+        "timestep": int(simulation_time // 3600),
+        "adapter": "water",
+    }
+
+
+def test_conditions_empty_run():
+    """Conditions endpoint for a run with no conditions returns empty summary."""
+    create_response = client.post(
+        "/api/v1/simulations/run",
+        params={"horizon_seconds": 300, "macro_step_seconds": 300},
+    )
+    assert create_response.status_code == 200
+    run_id = create_response.json()["run_id"]
+
+    response = client.get(f"/api/v1/simulations/{run_id}/conditions")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["run_id"] == run_id
+    assert data["summary"]["total"] == 0
+    assert data["summary"]["solver_verified"] == 0
+    assert data["summary"]["result_unavailable"] == 0
+    assert data["conditions"] == []
+    assert data["total"] == 0
+
+
+def test_conditions_unknown_run_returns_404():
+    """Unknown run id returns 404."""
+    response = client.get("/api/v1/simulations/run:does-not-exist/conditions")
+    assert response.status_code == 404
+
+
+def test_conditions_unknown_key_returns_404():
+    """Unknown condition key returns 404."""
+    create_response = client.post(
+        "/api/v1/simulations/run",
+        params={"horizon_seconds": 300, "macro_step_seconds": 300},
+    )
+    run_id = create_response.json()["run_id"]
+    response = client.get(f"/api/v1/simulations/{run_id}/conditions/cond:none")
+    assert response.status_code == 404
+
+
+def test_conditions_summary_and_filtering():
+    """Conditions endpoint summarizes and filters condition results."""
+    results = [
+        _condition("cond:pump:335", "verified", 4, simulation_time=3600.0),
+        _condition("cond:pump:335", "verified", 4, simulation_time=7200.0),
+        _condition(
+            "cond:pipe:42",
+            "result_unavailable",
+            3,
+            simulation_time=3600.0,
+            solver_state=None,
+            expected_state=False,
+            effect_verified=False,
+        ),
+    ]
+    _inject_run_with_conditions("run:test-conditions", results)
+
+    response = client.get("/api/v1/simulations/run:test-conditions/conditions")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["summary"]["total"] == 3
+    assert data["summary"]["solver_verified"] == 2
+    assert data["summary"]["result_unavailable"] == 1
+    assert len(data["conditions"]) == 3
+    assert data["total"] == 3
+
+    # Filter by verification level.
+    response = client.get(
+        "/api/v1/simulations/run:test-conditions/conditions",
+        params={"verification_level": 3},
+    )
+    assert response.status_code == 200
+    filtered = response.json()
+    assert filtered["summary"]["total"] == 1
+    assert filtered["conditions"][0]["condition_key"] == "cond:pipe:42"
+
+    # Pagination.
+    response = client.get(
+        "/api/v1/simulations/run:test-conditions/conditions",
+        params={"limit": 2, "offset": 1},
+    )
+    assert response.status_code == 200
+    paged = response.json()
+    assert len(paged["conditions"]) == 2
+    assert paged["total"] == 3
+    assert paged["offset"] == 1
+    assert paged["limit"] == 2
+
+
+def test_conditions_detail_by_key():
+    """Condition detail endpoint returns all entries for a condition key."""
+    results = [
+        _condition("cond:pump:335", "verified", 4, simulation_time=3600.0),
+        _condition("cond:pump:335", "verified", 4, simulation_time=7200.0),
+    ]
+    _inject_run_with_conditions("run:test-conditions-detail", results)
+
+    response = client.get(
+        "/api/v1/simulations/run:test-conditions-detail/conditions/cond:pump:335"
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["condition_key"] == "cond:pump:335"
+    assert data["summary"]["solver_verified"] == 2
+    assert len(data["entries"]) == 2
+    assert data["entries"][0]["simulation_time"] == 3600.0
+    assert data["entries"][1]["simulation_time"] == 7200.0
+    assert all(e["solver_state"] is True for e in data["entries"])
