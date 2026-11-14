@@ -448,8 +448,6 @@ def run_uncertainty_quantification(
         else:
             n_failed += 1
 
-    n = float(n_successful) if n_successful > 0 else 0.0
-
     if n_successful > 0:
         mean_res = sum(resiliences) / n_successful
         sorted_res = sorted(resiliences)
