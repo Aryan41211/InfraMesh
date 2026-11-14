@@ -26,7 +26,7 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 410 (all passing locally); 423 including the 13 P0
+- **Total tests:** 440 (all passing locally); 453 including the 13 P0
   evidence tests run by the full suite.
 - test_adapter_base.py: 9
 - test_api.py: 30
@@ -41,7 +41,13 @@ workstream *within* P1, not a separate phase.
 - test_power_adapter.py: 17
 - test_power_flow_assessment.py: 28
 - test_power_water_integration.py: 3
+- test_power_water_recovery.py: 7
+- test_power_water_recovery_integration.py: 5
 - test_power_water_reproducibility.py: 9
+- test_power_water_sensitivity.py: 6
+- test_power_water_sensitivity_integration.py: 1
+- test_power_water_uncertainty.py: 10
+- test_power_water_uncertainty_integration.py: 1
 - test_pump_coupling.py: 12
 - test_recovery.py: 19
 - test_scenario.py: 9
