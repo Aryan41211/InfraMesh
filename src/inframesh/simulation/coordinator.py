@@ -339,6 +339,44 @@ class SimulationCoordinator:
             if 0.0 < avail < 1.0
         }
 
+        # Summarize condition lifecycle and verification outcomes for the
+        # manifest (F2). A condition that was never received by any adapter
+        # is counted as not_consumed; generated conditions are the coupling
+        # evaluations the coordinator took.
+        condition_results = list(self.condition_application_results)
+        lifecycle_counts: dict[str, int] = {}
+        for result in condition_results:
+            state = result.get("lifecycle_state", "received")
+            lifecycle_counts[state] = lifecycle_counts.get(state, 0) + 1
+        solver_verified = sum(
+            1 for r in condition_results if r.get("verification_level") >= 4
+        )
+        configuration_verified = sum(
+            1 for r in condition_results if r.get("verification_level") >= 3
+        )
+        effect_assessed = sum(
+            1 for r in condition_results if r.get("effect_verified")
+        )
+        condition_summary = {
+            "generated": len(self.coupling_evaluations),
+            "received": len(condition_results),
+            "applied": lifecycle_counts.get("applied", 0),
+            "configuration_verified": configuration_verified,
+            "solver_verified": solver_verified,
+            "effect_assessed": effect_assessed,
+            "rejected": lifecycle_counts.get("rejected", 0),
+            "unresolved": lifecycle_counts.get("unresolved", 0),
+            "failed": (
+                lifecycle_counts.get("application_failed", 0)
+                + lifecycle_counts.get("verification_failed", 0)
+                + lifecycle_counts.get("solver_failed", 0)
+            ),
+            "result_unavailable": lifecycle_counts.get(
+                "result_unavailable", 0
+            ),
+            "not_consumed": len(self.unconsumed_coupling_conditions),
+        }
+
         config_hash = model_hash(self.config.__dict__)
 
         self._manifest = RunManifest(
@@ -373,6 +411,8 @@ class SimulationCoordinator:
             condition_application_results=list(
                 self.condition_application_results
             ),
+            condition_summary=condition_summary,
+            manifest_schema_version="1.1",
         )
 
         return self._manifest
@@ -455,9 +495,16 @@ class SimulationCoordinator:
                         "target_asset_id": result.target_asset_id,
                         "condition_type": result.condition_type,
                         "expected_state": result.expected_state,
+                        "configuration_state": result.configuration_state,
+                        "solver_state": result.solver_state,
                         "actual_state": result.actual_state,
                         "lifecycle_state": result.lifecycle_state.value,
+                        "verification_level": result.verification_level,
                         "failure_reason": result.failure_reason,
+                        "solver_executed": result.solver_executed,
+                        "solver_error_code": result.solver_error_code,
+                        "effect_verified": result.effect_verified,
+                        "effect_measure": result.effect_measure,
                         "simulation_time": result.simulation_time,
                         "timestep": result.timestep,
                         "adapter": name,
@@ -834,6 +881,9 @@ class SimulationCoordinator:
             ),
             "last_error": self._last_error,
             "status": self.status.value,
+            "condition_application_results": list(
+                self.condition_application_results
+            ),
         }
 
     def restore_from_checkpoint(self, checkpoint: dict[str, Any]) -> None:
@@ -909,5 +959,8 @@ class SimulationCoordinator:
         ]
         self.unconsumed_coupling_conditions = list(
             checkpoint.get("unconsumed_coupling_conditions", [])
+        )
+        self.condition_application_results = list(
+            checkpoint.get("condition_application_results", [])
         )
         self._last_error = checkpoint.get("last_error")
