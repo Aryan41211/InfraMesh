@@ -15,6 +15,12 @@ from typing import Optional
 
 from .config import ExperimentConfig
 from .runner import ExperimentResult, run_experiment
+from .uncertainty import (
+    UNCERTAIN_PARAMETERS,
+    UncertaintyResult,
+    assess_convergence,
+    run_uncertainty_quantification,
+)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -63,7 +69,105 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run only the isolated mode (skip the coupled run).",
     )
+
+    # Uncertainty quantification subcommand.
+    subparsers = parser.add_subparsers(dest="command")
+    unc_parser = subparsers.add_parser(
+        "uncertainty",
+        help="Run Monte Carlo uncertainty quantification on the "
+        "power->water cascade experiment.",
+    )
+    unc_parser.add_argument(
+        "--samples",
+        type=int,
+        default=100,
+        help="Number of Monte Carlo trials (default 100).",
+    )
+    unc_parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Master random seed for deterministic runs (default 42).",
+    )
+    unc_parser.add_argument(
+        "--no-baseline",
+        action="store_true",
+        help="Skip the deterministic baseline reference case.",
+    )
+    unc_parser.add_argument(
+        "--output",
+        default="outputs/power_water",
+        help="Directory for generated run artefacts "
+        "(default outputs/power_water, gitignored).",
+    )
     return parser
+
+
+def _format_uncertainty_result(result: UncertaintyResult) -> str:
+    """Format the uncertainty quantification result for CLI output."""
+    lines = [
+        "Monte Carlo uncertainty quantification",
+        "=" * 45,
+        f"Trials attempted:   {result.n_trials}",
+        f"Trials successful:  {result.n_successful}",
+        f"Trials failed:      {result.n_failed}",
+        f"Master seed:        {result.master_seed}",
+        "",
+        "Uncertain parameters:",
+    ]
+    for name, spec in UNCERTAIN_PARAMETERS.items():
+        lines.append(
+            f"  {name}: uniform[{spec.min_value / 3600:.0f}h, "
+            f"{spec.max_value / 3600:.0f}h] "
+            f"(baseline: {spec.baseline / 3600:.0f}h)"
+        )
+    lines.extend(
+        [
+            "",
+            "Statistical summary (coupled-mode water resilience):",
+            "-" * 45,
+            f"  Mean:                   {result.mean_water_resilience:.4f}",
+            f"  Median:                 {result.median_water_resilience:.4f}",
+            f"  Std deviation:          {result.std_water_resilience:.4f}",
+            f"  Variance:               {result.var_water_resilience:.4f}",
+            f"  Standard error:         {result.se_water_resilience:.4f}",
+            f"  Min:                    {result.min_water_resilience:.4f}",
+            f"  Max:                    {result.max_water_resilience:.4f}",
+            f"  5th percentile:         {result.q5_water_resilience:.4f}",
+            f"  25th percentile:        {result.q25_water_resilience:.4f}",
+            f"  75th percentile:        {result.q75_water_resilience:.4f}",
+            f"  95th percentile:        {result.q95_water_resilience:.4f}",
+            f"  IQR:                    {result.iqr_water_resilience:.4f}",
+            f"  95% CI (Student-t):     "
+            f"[{result.ci_95_water_resilience[0]:.4f}, "
+            f"{result.ci_95_water_resilience[1]:.4f}]",
+            "",
+            "Threshold probabilities:",
+            f"  P(resilience < 0.5):    {result.probability_below_0_5:.4f} "
+            f"95% CI [{result.ci_95_prob_below_0_5[0]:.4f}, "
+            f"{result.ci_95_prob_below_0_5[1]:.4f}]",
+            f"  P(resilience < 0.7):    {result.probability_below_0_7:.4f} "
+            f"95% CI [{result.ci_95_prob_below_0_7[0]:.4f}, "
+            f"{result.ci_95_prob_below_0_7[1]:.4f}]",
+            f"  P(resilience < 0.9):    {result.probability_below_0_9:.4f} "
+            f"95% CI [{result.ci_95_prob_below_0_9[0]:.4f}, "
+            f"{result.ci_95_prob_below_0_9[1]:.4f}]",
+            "",
+        ],
+    )
+
+    if result.baseline_resilience is not None:
+        lines.extend(
+            [
+                "Baseline reference (deterministic, not in MC sample):",
+                "-" * 45,
+                f"  Resilience:    {result.baseline_resilience:.4f}",
+                f"  Mean service:  {result.baseline_mean_service:.4f}",
+                "",
+            ]
+        )
+
+    return "\n".join(lines)
 
 
 def _format_result(result: ExperimentResult) -> str:
@@ -161,6 +265,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
+    if args.command == "uncertainty":
+        return _run_uncertainty_cli(args)
+
     config = ExperimentConfig(
         horizon_seconds=int(args.horizon_hours * 3600),
         macro_step_seconds=int(args.macro_step_minutes * 60),
@@ -182,6 +289,88 @@ def main(argv: Optional[list[str]] = None) -> int:
         _write_artefacts(result, args.output)
         print(f"\nArtefacts written to: {args.output}")
 
+    return 0
+
+
+def _run_uncertainty_cli(args: argparse.Namespace) -> int:
+    """Run the Monte Carlo uncertainty quantification CLI command."""
+    import os
+    import json
+
+    # Build baseline config for reference case.
+    baseline = None
+    if not args.no_baseline:
+        baseline = ExperimentConfig(
+            horizon_seconds=48 * 3600,
+            outage_time_seconds=6 * 3600,
+            repair_time_seconds=30 * 3600,
+            seed=args.seed,
+        )
+
+    try:
+        result = run_uncertainty_quantification(
+            n_trials=args.samples,
+            master_seed=args.seed,
+            baseline_config=baseline,
+        )
+    except Exception as exc:  # pragma: no cover - CLI boundary
+        print(f"Uncertainty quantification failed: {exc}", file=sys.stderr)
+        return 1
+
+    print(_format_uncertainty_result(result))
+
+    # Write artefacts.
+    os.makedirs(args.output, exist_ok=True)
+    report = {
+        "config": {
+            "n_trials": result.n_trials,
+            "n_successful": result.n_successful,
+            "n_failed": result.n_failed,
+            "master_seed": result.master_seed,
+        },
+        "summary": {
+            "mean_water_resilience": result.mean_water_resilience,
+            "median_water_resilience": result.median_water_resilience,
+            "std_water_resilience": result.std_water_resilience,
+            "var_water_resilience": result.var_water_resilience,
+            "se_water_resilience": result.se_water_resilience,
+            "min_water_resilience": result.min_water_resilience,
+            "max_water_resilience": result.max_water_resilience,
+            "q5_water_resilience": result.q5_water_resilience,
+            "q25_water_resilience": result.q25_water_resilience,
+            "q75_water_resilience": result.q75_water_resilience,
+            "q95_water_resilience": result.q95_water_resilience,
+            "iqr_water_resilience": result.iqr_water_resilience,
+            "ci_95_water_resilience": list(result.ci_95_water_resilience),
+            "probability_below_0_5": result.probability_below_0_5,
+            "probability_below_0_7": result.probability_below_0_7,
+            "probability_below_0_9": result.probability_below_0_9,
+            "ci_95_prob_below_0_5": list(result.ci_95_prob_below_0_5),
+            "ci_95_prob_below_0_7": list(result.ci_95_prob_below_0_7),
+            "ci_95_prob_below_0_9": list(result.ci_95_prob_below_0_9),
+            "baseline_resilience": result.baseline_resilience,
+            "baseline_mean_service": result.baseline_mean_service,
+        },
+        "uncertain_parameters": {
+            name: {
+                "unit": spec.unit,
+                "baseline": spec.baseline,
+                "min_value": spec.min_value,
+                "max_value": spec.max_value,
+                "distribution": spec.distribution,
+                "provenance": spec.provenance,
+                "meaning": spec.meaning,
+            }
+            for name, spec in UNCERTAIN_PARAMETERS.items()
+        },
+    }
+
+    with open(
+        os.path.join(args.output, "uncertainty_report.json"), "w"
+    ) as fh:
+        json.dump(report, fh, indent=2)
+
+    print(f"\nArtefacts written to: {args.output}")
     return 0
 
 
