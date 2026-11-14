@@ -31,7 +31,7 @@ from inframesh.domain.provenance import Provenance
 from inframesh.domain.units import KILOWATT, KILOPASCAL, MEGAWATT, Quantity
 
 DOMAIN_DIR = pathlib.Path("src/inframesh/domain")
-TEST_DOMAIN_PATH = pathlib.Path("tests/test_domain.py")
+TEST_DOMAIN_PATH = pathlib.Path("tests/unit/test_domain.py")
 
 FORBIDDEN_IMPORTS = ("fastapi", "pandapower", "wntr", "networkx")
 
