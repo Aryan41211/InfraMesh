@@ -1,5 +1,15 @@
-import { Link, NavLink } from 'react-router-dom';
-import { PanelLeft, Map, LayoutDashboard, Settings, Activity } from 'lucide-react';
+import {
+  Link,
+  NavLink,
+} from 'react-router-dom';
+import {
+  PanelLeft,
+  Map,
+  LayoutDashboard,
+  Settings,
+  Activity,
+  List,
+} from 'lucide-react';
 
 export function Navbar() {
   const navItems = [
@@ -8,6 +18,7 @@ export function Navbar() {
     { path: '/map', label: 'Map', icon: Map },
     { path: '/scenarios', label: 'Scenarios', icon: Activity },
     { path: '/simulations', label: 'Simulations', icon: Settings },
+    { path: '/conditions', label: 'Conditions', icon: List },
   ];
 
   return (
