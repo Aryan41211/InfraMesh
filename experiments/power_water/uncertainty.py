@@ -25,7 +25,6 @@ from dataclasses import dataclass, field
 
 from experiments.power_water.config import ExperimentConfig
 from experiments.power_water.sensitivity import _run_coupled_experiment
-from metrics.service_curve import ServiceCurve, ServiceCurvePoint
 
 
 # ---------------------------------------------------------------------------
