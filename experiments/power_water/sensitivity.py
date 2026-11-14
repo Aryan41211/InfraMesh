@@ -4,7 +4,7 @@ Performs controlled one-at-a-time (OAT) sensitivity analysis on experiment
 parameters using the actual solver-backed experiment. Each parameter is
 varied individually while all others are held at baseline values.
 
-Sensitivity is computed using the existing metrics.sensitivity framework:
+Sensitivity is computed as:
 
 * Absolute sensitivity:  Δmetric / Δparameter
 * Normalized sensitivity: (Δmetric / metric_base) / (Δparameter / parameter_base)
@@ -16,8 +16,11 @@ Design rules:
 * Every parameter variation runs the actual solver-backed experiment
   (pandapower + WNTR through the coordinator). No synthetic service
   calculations are substituted for solver results.
-* A shorter horizon (24 h) is used for sensitivity runs to keep runtime
-  manageable while still capturing the full cascade and recovery.
+* Only the coupled mode is run for sensitivity analysis, since the
+  isolated mode water resilience is always 1.0 (pump unaffected by power
+  outage) and carries no sensitivity information.
+* A 48 h horizon is used to match the default experiment and accommodate
+  the baseline repair time (30 h).
 * Baselines match ExperimentConfig defaults. Ranges are defensible
   modelling assumptions, not selected to produce dramatic results.
 """
@@ -27,14 +30,28 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
+from adapters.power import PowerAdapter
+from adapters.water import WaterAdapter, WaterAdapterConfig
+from coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
+from domain.ids import PortId
+from domain.provenance import Provenance
+
 from experiments.power_water.config import ExperimentConfig
-from experiments.power_water.runner import run_experiment
+from experiments.power_water.fixtures import (
+    build_power_network,
+    build_water_network,
+)
+from simulation.coordinator import (
+    CoordinatorConfig,
+    SimulationCoordinator,
+)
+from simulation.event import EventType
 
 
-# Default horizon for sensitivity runs: shorter than the 48h default to
-# keep runtime manageable while still capturing the full cascade and
-# recovery (outage at 6h, repair at 18h).
-SENSITIVITY_HORIZON_SECONDS = 24 * 3600
+# Default horizon for sensitivity runs: 48 h, matching the default
+# experiment. This accommodates the baseline repair time (30 h) and all
+# test values while still capturing the full cascade and recovery.
+SENSITIVITY_HORIZON_SECONDS = 48 * 3600
 
 
 @dataclass
@@ -84,7 +101,7 @@ PARAMETER_SPECS: dict[str, ParameterSpecification] = {
         config_field="repair_time_seconds",
         unit="seconds (simulation time)",
         baseline=30.0 * 3600.0,
-        test_values=[12.0 * 3600.0, 18.0 * 3600.0, 36.0 * 3600.0, 42.0 * 3600.0],
+        test_values=[18.0 * 3600.0, 36.0 * 3600.0],
         meaning=(
             "Simulation time at which the supply line is restored "
             "(outage end time). Together with outage_time_seconds this "
@@ -170,25 +187,155 @@ def _build_config_with_parameter(
     ExperimentConfig is frozen, so we construct a new instance with all
     fields copied except the one being varied.
     """
-    fields = {f.name: getattr(base_config, f.name) for f in base_config.__dataclass_fields__.values()}
+    fields = {
+        f.name: getattr(base_config, f.name)
+        for f in base_config.__dataclass_fields__.values()
+    }
     fields[config_field] = value
     return ExperimentConfig(**fields)
 
 
-def _coupled_water_resilience(config: ExperimentConfig) -> float:
-    """Run the coupled experiment and return coupled water resilience.
+def _run_coupled_experiment(
+    config: ExperimentConfig,
+) -> tuple[float, float]:
+    """Run the coupled power->water experiment and return metrics.
 
-    Runs the actual solver-backed experiment (isolated + coupled modes)
-    and returns the coupled-mode water resilience score.
+    Builds the power network, water network, and pump coupling from
+    scratch (fresh solver state), runs the coupled experiment with the
+    configured outage and repair events, and returns the coupled-mode
+    water resilience score and mean water service.
+
+    Args:
+        config: experiment configuration.
+
+    Returns:
+        Tuple of (water_resilience_score, mean_water_service).
     """
-    result = run_experiment(config)
-    return result.coupled.water.resilience_score
+    net, power = build_power_network(config)
+    water = build_water_network(config)
+    coupling = _build_coupling(power, water, config)
+
+    coord = SimulationCoordinator(
+        CoordinatorConfig(
+            macro_step_seconds=config.macro_step_seconds,
+            horizon_seconds=config.horizon_seconds,
+            seed=config.seed,
+        )
+    )
+    coord.register_adapter("power", power)
+    coord.register_adapter("water", water)
+    coord.register_pump_coupling(coupling)
+
+    coord.schedule_event(
+        config.outage_time_seconds,
+        EventType.POWER_DISRUPTION,
+        target_adapter="power",
+        parameters={"element_type": "line", "element_index": config.line_index},
+    )
+    coord.schedule_event(
+        config.repair_time_seconds,
+        EventType.REPAIR_COMPLETE,
+        target_adapter="power",
+        parameters={"element_type": "line", "element_index": config.line_index},
+    )
+
+    manifest = coord.run(scenario_hash=config.provenance)
+
+    # Extract water service curve from coordinator service history.
+    from metrics.service_curve import ServiceCurve, ServiceCurvePoint
+    from metrics.resilience import ResilienceMetrics
+
+    water_points = [
+        ServiceCurvePoint(
+            simulation_time=float(p.simulation_time),
+            availability=float(p.services.get("water", 1.0)),
+        )
+        for p in coord.service_history
+    ]
+    water_points.insert(
+        0, ServiceCurvePoint(simulation_time=0.0, availability=1.0)
+    )
+    water_curve = ServiceCurve(
+        service_id="water",
+        points=water_points,
+        baseline_availability=1.0,
+    )
+
+    resilience = ResilienceMetrics().compute(
+        water_curve, config.horizon_seconds
+    )
+
+    availabilities = [
+        p.availability for p in water_points[1:]
+    ] or [1.0]
+    mean_water_service = sum(availabilities) / len(availabilities)
+
+    return resilience.resilience_score, mean_water_service
 
 
-def _coupled_mean_water_service(config: ExperimentConfig) -> float:
-    """Run the coupled experiment and return coupled mean water service."""
-    result = run_experiment(config)
-    return result.coupled.water.mean_availability
+def _build_coupling(
+    power: PowerAdapter,
+    water: WaterAdapter,
+    config: ExperimentConfig,
+) -> PumpPowerCoupling:
+    """Build the typed electricity->water pump coupling.
+
+    Supplier: bus ``config.bus_index`` power_available port (power adapter).
+    Consumer: Net3 pump 335 water_flow port (water adapter).
+    """
+    bus_port: Optional[PortId] = power.bus_power_port(config.bus_index)
+    if bus_port is None:
+        raise ValueError(
+            f"No power port for bus index {config.bus_index}"
+        )
+
+    bus_asset = next(
+        (
+            p.asset_id
+            for p in power.last_result().ports
+            if p.port_id == bus_port
+        ),
+        None,
+    )
+    if bus_asset is None:
+        raise ValueError(f"No asset for bus port {bus_port}")
+
+    pump_assets = [
+        a
+        for a in water.last_result().assets
+        if a.asset_type.value == "pump" and a.label == "335"
+    ]
+    if len(pump_assets) != 1:
+        raise ValueError(
+            f"Expected exactly one pump labelled '335', "
+            f"found {len(pump_assets)}"
+        )
+    pump_asset = pump_assets[0].asset_id
+    pump_port = PortId.generate(pump_asset, "water_flow")
+
+    rating = PumpRating(
+        pump_asset_id=pump_asset,
+        rated_hydraulic_kw=config.pump_hydraulic_kw,
+        design_flow_m3s=config.pump_flow_m3s,
+        design_head_m=config.pump_head_m,
+        pump_efficiency=config.pump_efficiency,
+        motor_efficiency=config.motor_efficiency,
+        power_factor=config.power_factor,
+        provenance=Provenance(config.provenance),
+    )
+
+    ports = CouplingPortPair(
+        supplier_asset_id=bus_asset,
+        supplier_port_id=bus_port,
+        consumer_asset_id=pump_asset,
+        consumer_port_id=pump_port,
+    )
+    return PumpPowerCoupling(
+        coupling_id="coupling:pump_335",
+        ports=ports,
+        rating=rating,
+        provenance=Provenance(config.provenance),
+    )
 
 
 @dataclass
@@ -242,7 +389,9 @@ def run_oat_sensitivity_analysis(
     coupled-mode water resilience score.
 
     Args:
-        horizon_seconds: simulation horizon for sensitivity runs.
+        horizon_seconds: simulation horizon for sensitivity runs. Must be
+            greater than the baseline repair time (30 h) so that the
+            baseline configuration validates. Defaults to 48 h.
         seed: random seed for deterministic runs.
 
     Returns:
@@ -262,16 +411,20 @@ def run_oat_sensitivity_analysis(
     )
 
     # Baseline metric: coupled water resilience with the baseline config.
-    base_water_resilience = _coupled_water_resilience(base_config)
-    base_mean_water_service = _coupled_mean_water_service(base_config)
+    (
+        base_water_resilience,
+        base_mean_water_service,
+    ) = _run_coupled_experiment(base_config)
 
     for param_name, spec in PARAMETER_SPECS.items():
         for test_value in spec.test_values:
             test_config = _build_config_with_parameter(
                 base_config, spec.config_field, test_value
             )
-            test_water_resilience = _coupled_water_resilience(test_config)
-            test_mean_water_service = _coupled_mean_water_service(test_config)
+            (
+                test_water_resilience,
+                test_mean_water_service,
+            ) = _run_coupled_experiment(test_config)
 
             result = ExperimentSensitivityResult(
                 parameter_name=param_name,
