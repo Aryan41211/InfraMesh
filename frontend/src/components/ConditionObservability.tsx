@@ -1,0 +1,703 @@
+import { useEffect, useState, useCallback } from 'react';
+import { useParams } from 'react-router-dom';
+import {
+  List,
+  AlertTriangle,
+  TrendingUp,
+  Clock,
+  ChevronRight,
+  Search,
+  Filter,
+  ChevronDown,
+  Info,
+  X,
+  CheckCircle,
+  CircleOff,
+  RefreshCw,
+} from 'lucide-react';
+import {
+  listConditions,
+  listSimulations,
+  type ConditionListResponse,
+  type ConditionResult,
+  type ConditionSummary,
+} from '../services/api';
+
+type VerificationBadgeVariant =
+  | 'verified'
+  | 'partial'
+  | 'applied'
+  | 'failed'
+  | 'unavailable';
+
+function verificationVariant(
+  result: ConditionResult,
+): VerificationBadgeVariant {
+  if (
+    result.lifecycle_state === 'rejected' ||
+    result.lifecycle_state === 'verification_failed' ||
+    result.lifecycle_state === 'solver_failed'
+  ) {
+    return 'failed';
+  }
+  if (result.lifecycle_state === 'result_unavailable') {
+    return 'unavailable';
+  }
+  if (result.verification_level >= 4) {
+    return 'verified';
+  }
+  if (result.verification_level === 3) {
+    return 'partial';
+  }
+  if (result.verification_level === 2) {
+    return 'applied';
+  }
+  return 'unavailable';
+}
+
+function verificationLabel(result: ConditionResult): string {
+  if (result.lifecycle_state === 'rejected') return 'Rejected';
+  if (result.lifecycle_state === 'verification_failed')
+    return 'Verification failed';
+  if (result.lifecycle_state === 'solver_failed') return 'Solver failed';
+  if (result.lifecycle_state === 'result_unavailable')
+    return 'Result unavailable';
+  if (result.lifecycle_state === 'unresolved') return 'Unresolved';
+  if (result.verification_level >= 4) return 'Solver-verified';
+  if (result.verification_level === 3) return 'Configuration-verified';
+  if (result.verification_level === 2) return 'Applied';
+  if (result.verification_level === 1) return 'Validated';
+  return 'Received';
+}
+
+function verificationIcon(variant: VerificationBadgeVariant) {
+  switch (variant) {
+    case 'verified':
+      return <CheckCircle className="w-4 h-4" />;
+    case 'partial':
+      return <AlertTriangle className="w-4 h-4" />;
+    case 'applied':
+      return <List className="w-4 h-4" />;
+    case 'failed':
+      return <CircleOff className="w-4 h-4" />;
+    default:
+      return <Info className="w-4 h-4" />;
+  }
+}
+
+function badgeClass(variant: VerificationBadgeVariant) {
+  switch (variant) {
+    case 'verified':
+      return 'bg-green-100 text-green-700 border border-green-200';
+    case 'partial':
+      return 'bg-amber-100 text-amber-700 border border-amber-200';
+    case 'applied':
+      return 'bg-blue-100 text-blue-700 border border-blue-200';
+    case 'failed':
+      return 'bg-red-100 text-red-700 border border-red-200';
+    default:
+      return 'bg-slate-100 text-slate-700 border border-slate-200';
+  }
+}
+
+export function ConditionObservability() {
+  const { runId } = useParams<{ runId: string }>();
+  const [selectedRunId, setSelectedRunId] = useState<string>(
+    runId || ''
+  );
+  const [simulations, setSimulations] = useState<{ run_id: string; status: string }[]>(
+    []
+  );
+  const [conditions, setConditions] = useState<ConditionResult[]>([]);
+  const [summary, setSummary] = useState<ConditionSummary>({
+    total: 0,
+    received: 0,
+    applied: 0,
+    configuration_verified: 0,
+    solver_verified: 0,
+    effect_assessed: 0,
+    rejected: 0,
+    unresolved: 0,
+    verification_failed: 0,
+    solver_failed: 0,
+    result_unavailable: 0,
+    not_consumed: 0,
+  });
+  const [detail, setDetail] = useState<ConditionResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Filters
+  const [search, setSearch] = useState('');
+  const [filterLevel, setFilterLevel] = useState<string>('');
+  const [filterLifecycle, setFilterLifecycle] = useState<string>('');
+
+  const fetchConditions = useCallback(async () => {
+    if (!selectedRunId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await listConditions(selectedRunId);
+      const data: ConditionListResponse = response.data;
+      setConditions(data.conditions);
+      setSummary(data.summary);
+    } catch (err: any) {
+      setError(
+        err.response?.data?.detail ||
+          `Failed to load conditions for run ${selectedRunId}`
+      );
+      setConditions([]);
+      setSummary({
+        total: 0,
+        received: 0,
+        applied: 0,
+        configuration_verified: 0,
+        solver_verified: 0,
+        effect_assessed: 0,
+        rejected: 0,
+        unresolved: 0,
+        verification_failed: 0,
+        solver_failed: 0,
+        result_unavailable: 0,
+        not_consumed: 0,
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedRunId]);
+
+  useEffect(() => {
+    setSelectedRunId(runId || '');
+  }, [runId]);
+
+  useEffect(() => {
+    fetchConditions();
+  }, [fetchConditions]);
+
+  useEffect(() => {
+    // Load available simulations when no run is selected, so the user can
+    // pick one to inspect.
+    if (!selectedRunId) {
+      listSimulationsInternal();
+    }
+  }, [selectedRunId]);
+
+  const listSimulationsInternal = async () => {
+    try {
+      const response = await listSimulations();
+      const data = response.data;
+      setSimulations(Array.isArray(data) ? data : []);
+    } catch {
+      // Ignore: simulations list is optional convenience.
+    }
+  };
+
+  const filtered = conditions.filter((c) => {
+    const text = search.toLowerCase();
+    const matchesSearch =
+      !search ||
+      String(c.condition_key || '').toLowerCase().includes(text) ||
+      String(c.target_asset_id || '').toLowerCase().includes(text) ||
+      String(c.condition_type || '').toLowerCase().includes(text) ||
+      String(c.failure_reason || '').toLowerCase().includes(text) ||
+      String(c.adapter || '').toLowerCase().includes(text);
+    const matchesLevel =
+      !filterLevel || String(c.verification_level) === filterLevel;
+    const matchesLifecycle =
+      !filterLifecycle || c.lifecycle_state === filterLifecycle;
+    return matchesSearch && matchesLevel && matchesLifecycle;
+  });
+
+  const sorted = [...filtered].sort(
+    (a, b) => (a.simulation_time || 0) - (b.simulation_time || 0)
+  );
+
+  const handleSelectRun = (id: string) => {
+    setSelectedRunId(id);
+    setDetail(null);
+  };
+
+  const handleSelectCondition = (c: ConditionResult) => {
+    setDetail(c);
+  };
+
+  const handleCloseDetail = () => setDetail(null);
+
+  const stat = (label: string, value: number, accent: string) => (
+    <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
+      <div className="flex items-center gap-3">
+        <div className={`p-2 rounded-lg ${accent}`}>
+          <List className="w-5 h-5" />
+        </div>
+        <div>
+          <p className="text-xs text-slate-500">{label}</p>
+          <p className="text-2xl font-bold">{value}</p>
+        </div>
+      </div>
+    </div>
+  );
+
+  const emptyState = (
+    <div className="bg-white p-12 rounded-lg shadow border border-slate-200 text-center">
+      <Clock className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+      <h3 className="text-base font-medium text-slate-900 mb-1">
+        No condition results
+      </h3>
+      <p className="text-sm text-slate-500 mb-4">
+        {error || 'This run has no recorded condition-application results.'}
+      </p>
+      {error && (
+        <button
+          onClick={() => {
+            setError(null);
+            fetchConditions();
+          }}
+          className="text-xs text-blue-600 hover:underline"
+        >
+          Try again
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="p-8">
+      {!selectedRunId ? (
+        <div className="max-w-xl mx-auto">
+          <h1 className="text-2xl font-bold mb-6">Condition Observability</h1>
+          <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
+            <h2 className="text-lg font-bold mb-4">Select a simulation run</h2>
+            <p className="text-sm text-slate-600 mb-4">
+              Choose a run to inspect whether its cross-domain operating
+              conditions were applied and verified against solver results.
+            </p>
+            {simulations.length === 0 ? (
+              <div className="text-slate-500 text-sm">
+                No simulation runs found. Run a simulation first.
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {simulations.map((s) => (
+                  <li
+                    key={s.run_id}
+                    onClick={() => handleSelectRun(s.run_id)}
+                    className="px-4 py-3 cursor-pointer hover:bg-slate-50 border-b border-slate-100"
+                  >
+                    <div className="flex justify-between items-center">
+                      <div>
+                        <p className="font-mono text-sm">{s.run_id}</p>
+                        <p className="text-xs text-slate-500">
+                          Status: {s.status}
+                        </p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-400" />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6 mb-6">
+            <div>
+              <h1 className="text-2xl font-bold mb-2">Condition Observability</h1>
+              <p className="text-sm text-slate-600">
+                Run <span className="font-mono">{selectedRunId}</span> — whether
+                cross-domain operating conditions reached solver results.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  setError(null);
+                  fetchConditions();
+                }}
+                disabled={loading}
+                className="px-3 py-2 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 disabled:opacity-60 flex items-center gap-2"
+              >
+                <RefreshCw className="w-4 h-4" /> <span>Refresh</span>
+              </button>
+              <button
+                onClick={() => setSelectedRunId('')}
+                className="px-3 py-2 bg-white text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 flex items-center gap-2"
+              >
+                <X className="w-4 h-4" /> <span>Pick another run</span>
+              </button>
+            </div>
+          </div>
+
+          {loading && (
+            <div className="flex items-center gap-2 text-slate-500 mb-4">
+              <RefreshCw className="w-4 h-4 animate-spin" />
+              Loading condition results…
+            </div>
+          )}
+          {error && !loading && (
+            <div className="bg-red-50 border border-red-200 p-4 rounded-lg text-sm text-red-800 mb-4">
+              {error}
+            </div>
+          )}
+
+          {/* Overview */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+            {stat('Total conditions', summary.total, 'bg-blue-100 text-blue-600')}
+            {stat('Received', summary.received, 'bg-indigo-100 text-indigo-600')}
+            {stat('Applied', summary.applied, 'bg-blue-100 text-blue-600')}
+            {stat(
+              'Solver-verified',
+              summary.solver_verified,
+              'bg-green-100 text-green-600'
+            )}
+            {stat(
+              'Effect assessed',
+              summary.effect_assessed,
+              'bg-purple-100 text-purple-600'
+            )}
+            {stat(
+              'Rejected',
+              summary.rejected,
+              'bg-red-100 text-red-600'
+            )}
+            {stat(
+              'Unresolved',
+              summary.unresolved,
+              'bg-slate-100 text-slate-600'
+            )}
+            {stat(
+              'Result unavailable',
+              summary.result_unavailable,
+              'bg-slate-100 text-slate-600'
+            )}
+          </div>
+
+          {/* Filters & search */}
+          <div className="bg-white p-5 rounded-lg shadow border border-slate-200 mb-6">
+            <div className="flex flex-wrap gap-4 items-end">
+              <div className="flex-1 min-w-[200px]">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Search
+                </label>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="condition, asset, type, reason…"
+                    className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="min-w-[160px]">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Verification level
+                </label>
+                <select
+                  value={filterLevel}
+                  onChange={(e) => setFilterLevel(e.target.value)}
+                  className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
+                >
+                  <option value="">All levels</option>
+                  <option value="4">4 — Solver-verified</option>
+                  <option value="3">3 — Configuration-verified</option>
+                  <option value="2">2 — Applied</option>
+                  <option value="1">1 — Validated</option>
+                  <option value="0">0 — Received</option>
+                </select>
+              </div>
+              <div className="min-w-[160px]">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Lifecycle state
+                </label>
+                <select
+                  value={filterLifecycle}
+                  onChange={(e) => setFilterLifecycle(e.target.value)}
+                  className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
+                >
+                  <option value="">All states</option>
+                  <option value="applied">Applied</option>
+                  <option value="verified">Verified</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="unresolved">Unresolved</option>
+                  <option value="verification_failed">Verification failed</option>
+                  <option value="solver_failed">Solver failed</option>
+                  <option value="result_unavailable">Result unavailable</option>
+                </select>
+              </div>
+              <button
+                onClick={() => {
+                  setSearch('');
+                  setFilterLevel('');
+                  setFilterLifecycle('');
+                }}
+                className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200"
+              >
+                <Filter className="w-4 h-4 mr-1" /> Clear filters
+              </button>
+            </div>
+          </div>
+
+          {/* Results table */}
+          <div className="bg-white rounded-lg shadow border border-slate-200 overflow-hidden">
+            <div className="flex justify-between items-center border-b border-slate-200 px-4 py-3">
+              <h2 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
+                Condition results ({sorted.length} of {summary.total})
+              </h2>
+              {summary.not_consumed > 0 && (
+                <span className="text-xs font-medium bg-amber-100 text-amber-700 px-2 py-0.5 rounded">
+                  {summary.not_consumed} coupling condition(s) not consumed
+                </span>
+              )}
+            </div>
+            {sorted.length === 0 ? (
+              <div className="px-4 py-8 text-center">
+                {error ? (
+                  <p className="text-sm text-red-600">{error}</p>
+                ) : (
+                  <>
+                    <AlertTriangle className="w-6 h-6 text-slate-400 mx-auto mb-2" />
+                    <p className="text-sm text-slate-500">
+                      No conditions match the current filters.
+                    </p>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50">
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                        Condition
+                      </th>
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                        Target asset
+                      </th>
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                        Expected
+                      </th>
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                        Configured
+                      </th>
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                        Solver state
+                      </th>
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                        Verification
+                      </th>
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                        Sim time (s)
+                      </th>
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600 text-right">
+                        Detail
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sorted.map((c) => {
+                      const variant = verificationVariant(c);
+                      return (
+                        <tr
+                          key={`${c.condition_key}-${c.simulation_time}-${c.timestep}`}
+                          onClick={() => handleSelectCondition(c)}
+                          className={`border-b border-slate-100 hover:bg-slate-50 cursor-pointer transition-colors ${
+                            variant === 'failed' ? 'bg-red-50' : ''
+                          }`}
+                        >
+                          <td className="px-4 py-3 font-mono text-sm text-slate-700">
+                            {c.condition_key}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-slate-600">
+                            {c.target_asset_id || '—'}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-slate-600">
+                            {String(c.expected_state)}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-slate-600">
+                            {c.configuration_state !== null && c.configuration_state !== undefined
+                              ? String(c.configuration_state)
+                              : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-slate-600">
+                            {c.solver_state !== null && c.solver_state !== undefined
+                              ? String(c.solver_state)
+                              : '—'}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badgeClass(
+                                variant
+                              )} flex items-center gap-1.5`}
+                            >
+                              {verificationIcon(variant)} {verificationLabel(c)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-sm text-slate-600">
+                            {(c.simulation_time || 0).toFixed(0)}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <span className="text-xs text-slate-400">
+                              Inspect
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Detail panel */}
+          {detail && (
+            <div className="mt-6 bg-white p-6 rounded-lg shadow border border-slate-200">
+              <div className="flex justify-between items-center mb-4">
+                <h2 className="text-lg font-bold">Condition detail</h2>
+                <button onClick={handleCloseDetail} className="text-xs text-slate-500 hover:text-slate-900">
+                  Close
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-slate-500 uppercase">
+                    Condition key
+                  </p>
+                  <p className="font-mono text-sm">{detail.condition_key}</p>
+                  <p className="text-xs font-semibold text-slate-500 uppercase mt-3">
+                    Type
+                  </p>
+                  <p className="text-sm">{detail.condition_type}</p>
+                  <p className="text-xs font-semibold text-slate-500 uppercase mt-3">
+                    Source asset
+                  </p>
+                  <p className="text-sm">{detail.source_asset_id || '—'}</p>
+                  <p className="text-xs font-semibold text-slate-500 uppercase mt-3">
+                    Target asset
+                  </p>
+                  <p className="text-sm">{detail.target_asset_id || '—'}</p>
+                  <p className="text-xs font-semibold text-slate-500 uppercase mt-3">
+                    Adapter
+                  </p>
+                  <p className="text-sm">{detail.adapter || '—'}</p>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-slate-500 uppercase">
+                    Expected state
+                  </p>
+                  <p className="text-sm">{String(detail.expected_state)}</p>
+                  <p className="text-xs font-semibold text-slate-500 uppercase mt-3">
+                    Configured state
+                  </p>
+                  <p className="text-sm">
+                    {detail.configuration_state !== null &&
+                    detail.configuration_state !== undefined
+                      ? String(detail.configuration_state)
+                      : '—'}
+                  </p>
+                  <p className="text-xs font-semibold text-slate-500 uppercase mt-3">
+                    Solver-reported state
+                  </p>
+                  <p className="text-sm">
+                    {detail.solver_state !== null &&
+                    detail.solver_state !== undefined
+                      ? String(detail.solver_state)
+                      : '—'}
+                  </p>
+                  <p className="text-xs font-semibold text-slate-500 uppercase mt-3">
+                    Verification level
+                  </p>
+                  <p className="text-sm">
+                    {detail.verification_level} —
+                    <span className={badgeClass(verificationVariant(detail))}>
+                      {verificationLabel(detail)}
+                    </span>
+                  </p>
+                  <p className="text-xs font-semibold text-slate-500 uppercase mt-3">
+                    Simulation time
+                  </p>
+                  <p className="text-sm">
+                    {(detail.simulation_time || 0).toFixed(0)} s (step{" "}
+                    {detail.timestep})
+                  </p>
+                </div>
+              </div>
+
+              {detail.failure_reason || detail.effect_measure || detail.solver_error_code !== null || detail.solver_executed !== undefined ? (
+                <div className="mt-6 border-t border-slate-200 pt-4">
+                  <h3 className="text-sm font-semibold text-slate-600 mb-3">
+                    Verification evidence
+                  </h3>
+                  <div className="space-y-2 text-sm">
+                    {detail.solver_executed !== undefined && (
+                      <div className="flex justify-between bg-slate-50 p-3 rounded-lg">
+                        <span className="text-slate-500">Solver executed</span>
+                        <span
+                          className={`font-mono ${detail.solver_executed ? 'text-green-600' : 'text-red-600'}`}
+                        >
+                          {String(detail.solver_executed)}
+                        </span>
+                      </div>
+                    )}
+                    {detail.solver_error_code !== null && (
+                      <div className="flex justify-between bg-slate-50 p-3 rounded-lg">
+                        <span className="text-slate-500">Solver error code</span>
+                        <span className="font-mono text-sm">
+                          {String(detail.solver_error_code)}
+                        </span>
+                      </div>
+                    )}
+                    {detail.effect_verified !== undefined && (
+                      <div className="flex justify-between bg-slate-50 p-3 rounded-lg">
+                        <span className="text-slate-500">Physical effect assessed</span>
+                        <span
+                          className={`font-mono ${detail.effect_verified ? 'text-green-600' : 'text-slate-600'}`}
+                        >
+                          {String(detail.effect_verified)}
+                        </span>
+                      </div>
+                    )}
+                    {detail.effect_measure && (
+                      <div className="bg-slate-50 p-3 rounded-lg">
+                        <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
+                          Hydraulic effect measures
+                        </p>
+                        <ul className="text-sm text-slate-600 list-disc list-inside space-y-0.5">
+                          {Object.entries(detail.effect_measure).map(
+                            ([k, v]) => (
+                              <li key={k}>
+                                {k}: {String(v)}
+                              </li>
+                            )
+                          )}
+                        </ul>
+                      </div>
+                    )}
+                    {detail.failure_reason && (
+                      <div className="bg-red-50 border border-red-200 p-3 rounded-lg">
+                        <p className="text-xs font-semibold text-red-700 mb-1">
+                          Failure reason
+                        </p>
+                        <p className="text-sm text-red-800">
+                          {detail.failure_reason}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="mt-4 text-xs text-slate-500">
+                Levels: 0 = received, 1 = validated, 2 = applied to simulator
+                configuration, 3 = configuration verified, 4 = solver result
+                verified, 5 = physical effect assessed. A run is trustworthy
+                only when conditions reach level 4 (solver-verified).
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
