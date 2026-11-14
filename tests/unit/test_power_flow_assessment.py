@@ -30,7 +30,7 @@ except ImportError:  # pragma: no cover - exercised only without pandapower
     pp = None
     pn = None
 
-from adapters.power.flow_assessment import (
+from inframesh.adapters.power.flow_assessment import (
     DEFAULT_VOLTAGE_BANDS,
     PLACEHOLDER_MAX_I_KA,
     ContingencyResult,
@@ -39,7 +39,7 @@ from adapters.power.flow_assessment import (
     assess_power_flow,
     contingency_analysis,
 )
-from adapters.power.power_adapter import PowerAdapter, PANDAPOWER_AVAILABLE
+from inframesh.adapters.power.power_adapter import PowerAdapter, PANDAPOWER_AVAILABLE
 
 
 # ---------------------------------------------------------------------------

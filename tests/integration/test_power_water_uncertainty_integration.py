@@ -11,7 +11,7 @@ import math
 
 import pytest
 
-from experiments.power_water.uncertainty import run_uncertainty_quantification
+from inframesh.experiments.power_water.uncertainty import run_uncertainty_quantification
 
 
 def test_uncertainty_quantification_solver_backed():

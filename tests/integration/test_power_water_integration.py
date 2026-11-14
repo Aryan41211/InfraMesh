@@ -22,11 +22,11 @@ try:  # optional solver dependencies
 except ImportError:  # pragma: no cover - exercised only without solvers
     SOLVERS_AVAILABLE = False
 
-from simulation.coordinator import CoordinatorConfig, SimulationCoordinator
-from simulation.event import EventType
+from inframesh.simulation.coordinator import CoordinatorConfig, SimulationCoordinator
+from inframesh.simulation.event import EventType
 
-from experiments.power_water.config import ExperimentConfig
-from experiments.power_water.fixtures import (
+from inframesh.experiments.power_water.config import ExperimentConfig
+from inframesh.experiments.power_water.fixtures import (
     build_coupling,
     build_power_network,
     build_water_network,

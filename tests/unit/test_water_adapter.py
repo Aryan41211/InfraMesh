@@ -23,12 +23,12 @@ try:  # optional solver dependency
 except ImportError:  # pragma: no cover - exercised only without WNTR
     wntr = None
 
-from adapters.water import WaterAdapter, WaterAdapterConfig
-from adapters.water.water_adapter import WNTR_AVAILABLE, WNTR_VERSION
-from domain.asset import AssetDomain, AssetType
-from domain.port import PortDirection
-from domain.provenance import Provenance
-from domain.units import KILOPASCAL
+from inframesh.adapters.water import WaterAdapter, WaterAdapterConfig
+from inframesh.adapters.water.water_adapter import WNTR_AVAILABLE, WNTR_VERSION
+from inframesh.domain.asset import AssetDomain, AssetType
+from inframesh.domain.port import PortDirection
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.units import KILOPASCAL
 
 
 # ---------------------------------------------------------------------------
@@ -129,7 +129,7 @@ def test_validate_passes_for_synthetic_build():
 
 def test_validate_raises_without_build():
     """validate() raises AdapterValidationError if build() not called."""
-    from adapters.base import AdapterValidationError
+    from inframesh.adapters.base import AdapterValidationError
 
     adapter = WaterAdapter()
     with pytest.raises(AdapterValidationError, match="has not been built"):

@@ -6,7 +6,7 @@ the interaction analysis structure, cell ordering, and report format.
 
 from __future__ import annotations
 
-from experiments.power_water.interaction import (
+from inframesh.experiments.power_water.interaction import (
     InteractionAnalysis,
     InteractionCell,
     format_report,

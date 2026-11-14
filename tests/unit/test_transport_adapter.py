@@ -18,13 +18,13 @@ import pytest
 
 import networkx as nx
 
-from adapters.transport import TransportAdapter, TransportAdapterConfig
-from adapters.transport.transport_adapter import NETWORKX_AVAILABLE
-from domain.asset import AssetDomain, AssetType
-from domain.port import PortDirection
-from domain.provenance import Provenance
-from domain.topology import TopologyDomain
-from domain.units import SECOND, UNITLESS
+from inframesh.adapters.transport import TransportAdapter, TransportAdapterConfig
+from inframesh.adapters.transport.transport_adapter import NETWORKX_AVAILABLE
+from inframesh.domain.asset import AssetDomain, AssetType
+from inframesh.domain.port import PortDirection
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.topology import TopologyDomain
+from inframesh.domain.units import SECOND, UNITLESS
 
 
 # ---------------------------------------------------------------------------
@@ -156,7 +156,7 @@ def test_build_from_networkx_simple_graph():
 
 def test_build_from_networkx_invalid_type_raises():
     """Build with non-NetworkX graph raises AdapterValidationError."""
-    from adapters.base import AdapterValidationError
+    from inframesh.adapters.base import AdapterValidationError
 
     adapter = TransportAdapter()
     with pytest.raises(AdapterValidationError, match="Expected NetworkX"):
@@ -178,7 +178,7 @@ def test_validate_passes_for_synthetic_build():
 
 def test_validate_raises_without_build():
     """validate() raises AdapterValidationError if build() not called."""
-    from adapters.base import AdapterValidationError
+    from inframesh.adapters.base import AdapterValidationError
 
     adapter = TransportAdapter()
     with pytest.raises(AdapterValidationError, match="has not been built"):
@@ -191,7 +191,7 @@ def test_validate_detects_false_intersection():
     adapter.build(None)
 
     # Attempting to add an edge with an unknown endpoint raises ValueError
-    from domain.topology import TopologyEdge, EdgeDirection
+    from inframesh.domain.topology import TopologyEdge, EdgeDirection
 
     bad_edge = TopologyEdge(
         edge_id="topo:transport:bad_edge",

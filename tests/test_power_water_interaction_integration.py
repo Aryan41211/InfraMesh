@@ -6,7 +6,7 @@ experiment runs) to validate parameter interaction end to end.
 
 from __future__ import annotations
 
-from experiments.power_water.interaction import run_interaction_analysis
+from inframesh.experiments.power_water.interaction import run_interaction_analysis
 
 
 def test_interaction_analysis_solver_backed():

@@ -7,11 +7,11 @@ policy differences.
 
 from __future__ import annotations
 
-from experiments.power_water.recovery import (
+from inframesh.experiments.power_water.recovery import (
     compare_recovery_policies,
     format_comparison_report,
 )
-from recovery.policy import PolicyType
+from inframesh.recovery.policy import PolicyType
 
 
 def test_scheduler_produces_deterministic_schedules():

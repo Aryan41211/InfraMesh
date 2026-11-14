@@ -20,14 +20,14 @@ try:  # optional solver dependency
 except ImportError:  # pragma: no cover - exercised only without pandapower
     pp = None
 
-from adapters.power import PowerAdapter, PowerAdapterConfig
-from adapters.power.power_adapter import PANDAPOWER_AVAILABLE, PANDAPOWER_VERSION
-from domain.asset import AssetDomain, AssetType
-from domain.dependency import DependencyResponse
-from domain.port import PortDirection
-from domain.provenance import Provenance
-from domain.serialization import model_hash
-from domain.units import KILOWATT, MEGAWATT
+from inframesh.adapters.power import PowerAdapter, PowerAdapterConfig
+from inframesh.adapters.power.power_adapter import PANDAPOWER_AVAILABLE, PANDAPOWER_VERSION
+from inframesh.domain.asset import AssetDomain, AssetType
+from inframesh.domain.dependency import DependencyResponse
+from inframesh.domain.port import PortDirection
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.serialization import model_hash
+from inframesh.domain.units import KILOWATT, MEGAWATT
 
 
 # ---------------------------------------------------------------------------
@@ -129,7 +129,7 @@ def test_validate_passes_for_synthetic_build():
 
 def test_validate_raises_without_build():
     """validate() raises AdapterValidationError if build() not called."""
-    from adapters.base import AdapterValidationError
+    from inframesh.adapters.base import AdapterValidationError
 
     adapter = PowerAdapter()
     with pytest.raises(AdapterValidationError, match="has not been built"):

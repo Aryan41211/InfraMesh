@@ -28,11 +28,11 @@ try:  # optional solver dependency
 except ImportError:  # pragma: no cover - exercised only without WNTR
     wntr = None
 
-from adapters.water import WaterAdapter
-from adapters.water.hydraulic_assessment import (
+from inframesh.adapters.water import WaterAdapter
+from inframesh.adapters.water.hydraulic_assessment import (
     HydraulicAssessment,
 )
-from adapters.water.water_adapter import WNTR_AVAILABLE
+from inframesh.adapters.water.water_adapter import WNTR_AVAILABLE
 
 
 # ---------------------------------------------------------------------------

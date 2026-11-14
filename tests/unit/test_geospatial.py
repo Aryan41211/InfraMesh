@@ -1,4 +1,4 @@
-from domain.geospatial import (
+from inframesh.domain.geospatial import (
     is_valid_coordinate,
     is_valid_crs,
     is_valid_feature,

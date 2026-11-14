@@ -20,7 +20,7 @@ import pytest
 from hypothesis import given, strategies as st
 from hypothesis import HealthCheck, Phase, settings
 
-from domain.asset import (
+from inframesh.domain.asset import (
     Asset,
     AssetDomain,
     AssetType,
@@ -28,12 +28,12 @@ from domain.asset import (
     _PROPERTY_SCHEMAS,
     _VALID_TYPE_BY_DOMAIN,
 )
-from domain.dependency import Dependency, DependencyResponse
-from domain.fixtures import build_synthetic_district
-from domain.ids import AssetId, DependencyId, PortId
-from domain.port import PortDirection, ServicePort
-from domain.provenance import Provenance
-from domain.serialization import (
+from inframesh.domain.dependency import Dependency, DependencyResponse
+from inframesh.domain.fixtures import build_synthetic_district
+from inframesh.domain.ids import AssetId, DependencyId, PortId
+from inframesh.domain.port import PortDirection, ServicePort
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.serialization import (
     CONTENT_HASH_DEFAULT_EXCLUDED_FIELDS,
     MODEL_HASH_EXCLUDED_FIELDS,
     content_hash,
@@ -44,7 +44,7 @@ from domain.serialization import (
     run_hash,
     scenario_hash,
 )
-from domain.units import (
+from inframesh.domain.units import (
     CUBIC_METER,
     CUBIC_METER_PER_HOUR,
     DIMENSIONLESS,
@@ -210,9 +210,9 @@ def test_properties_dict_order_independence():
 def test_cross_process_hash_stability():
     """The same asset produces the same hash in a separate Python process."""
     asset_code = (
-        "from domain.asset import Asset, AssetDomain, AssetType; "
-        "from domain.ids import AssetId; "
-        "from domain.serialization import model_hash; "
+        "from inframesh.domain.asset import Asset, AssetDomain, AssetType; "
+        "from inframesh.domain.ids import AssetId; "
+        "from inframesh.domain.serialization import model_hash; "
         "aid = AssetId('asset:test-cross-process-123'); "
         "a = Asset(asset_id=aid, domain=AssetDomain.POWER, "
         "asset_type=AssetType.BUS, label='bus x'); "

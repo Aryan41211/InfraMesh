@@ -10,11 +10,11 @@ from __future__ import annotations
 import networkx as nx
 import pytest
 
-from adapters.transport.accessibility import (
+from inframesh.adapters.transport.accessibility import (
     TransportAccessibility,
     assess_accessibility,
 )
-from adapters.transport.transport_adapter import TransportAdapter
+from inframesh.adapters.transport.transport_adapter import TransportAdapter
 
 
 def _chain_graph() -> nx.Graph:

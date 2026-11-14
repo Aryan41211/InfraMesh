@@ -6,15 +6,15 @@ units, provenance, serialization/content hashing and synthetic fixtures.
 
 import pytest
 
-from domain.asset import Asset, AssetDomain, AssetType
-from domain.dependency import Dependency
-from domain.fixtures import build_synthetic_district
-from domain.graph import CycleError, DependencyGraph
-from domain.ids import AssetId, DependencyId, PortId
-from domain.port import PortDirection, ServicePort
-from domain.provenance import Provenance
-from domain.serialization import canonical_dump, content_hash
-from domain.topology import (
+from inframesh.domain.asset import Asset, AssetDomain, AssetType
+from inframesh.domain.dependency import Dependency
+from inframesh.domain.fixtures import build_synthetic_district
+from inframesh.domain.graph import CycleError, DependencyGraph
+from inframesh.domain.ids import AssetId, DependencyId, PortId
+from inframesh.domain.port import PortDirection, ServicePort
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.serialization import canonical_dump, content_hash
+from inframesh.domain.topology import (
     EdgeDirection,
     Topology,
     TopologyDomain,
@@ -22,7 +22,7 @@ from domain.topology import (
     TopologyNode,
     TopologyNodeType,
 )
-from domain.units import (
+from inframesh.domain.units import (
     KILOWATT,
     KILOPASCAL,
     MEGAWATT,

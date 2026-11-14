@@ -20,9 +20,9 @@ from coupling import (
     PumpRating,
     PumpResponseModel,
 )
-from domain.asset import AssetId
-from domain.ids import PortId
-from domain.provenance import Provenance
+from inframesh.domain.asset import AssetId
+from inframesh.domain.ids import PortId
+from inframesh.domain.provenance import Provenance
 
 
 def _make_rating(pump_id: str = "asset:pump_335") -> PumpRating:

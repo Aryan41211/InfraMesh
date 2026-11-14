@@ -26,15 +26,15 @@ from typing import Optional
 
 import pytest
 
-from adapters.base import AdapterResult, AdapterStatus
-from domain.asset import Asset, AssetDomain, AssetType
-from domain.dependency import Dependency, DependencyResponse
-from domain.ids import AssetId, DependencyId, PortId
-from domain.port import PortDirection, ServicePort
-from domain.provenance import Provenance
-from domain.units import KILOWATT, UNITLESS
+from inframesh.adapters.base import AdapterResult, AdapterStatus
+from inframesh.domain.asset import Asset, AssetDomain, AssetType
+from inframesh.domain.dependency import Dependency, DependencyResponse
+from inframesh.domain.ids import AssetId, DependencyId, PortId
+from inframesh.domain.port import PortDirection, ServicePort
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.units import KILOWATT, UNITLESS
 
-from simulation.coordinator import (
+from inframesh.simulation.coordinator import (
     CoordinatorConfig,
     CoordinatorStatus,
     DependencyEvaluation,
@@ -670,8 +670,8 @@ def test_cross_domain_power_to_water_cascade():
     availability fractions [0,1] rather than physical quantities. This is
     documented as an assumed coupling, not a physically validated one.
     """
-    from adapters.power import PowerAdapter
-    from adapters.water import WaterAdapter
+    from inframesh.adapters.power import PowerAdapter
+    from inframesh.adapters.water import WaterAdapter
 
     # Build real synthetic adapters (no solver installation required).
     power = PowerAdapter()
@@ -757,8 +757,8 @@ def test_cross_domain_power_to_water_cascade():
 
 def test_cross_domain_partial_power_availability():
     """Partial power availability yields proportional water flow."""
-    from adapters.power import PowerAdapter
-    from adapters.water import WaterAdapter
+    from inframesh.adapters.power import PowerAdapter
+    from inframesh.adapters.water import WaterAdapter
 
     power = PowerAdapter()
     power.build()
@@ -810,8 +810,8 @@ def test_cross_domain_partial_power_availability():
 
 def test_cross_domain_multi_supplier_water_pump():
     """Water pump with two power suppliers: any failure propagates."""
-    from adapters.power import PowerAdapter
-    from adapters.water import WaterAdapter
+    from inframesh.adapters.power import PowerAdapter
+    from inframesh.adapters.water import WaterAdapter
 
     power = PowerAdapter()
     power.build()
@@ -880,8 +880,8 @@ def test_cross_domain_multi_supplier_water_pump():
 
 def test_cross_domain_delayed_dependency():
     """Cross-domain dependency with delay_seconds schedules change."""
-    from adapters.power import PowerAdapter
-    from adapters.water import WaterAdapter
+    from inframesh.adapters.power import PowerAdapter
+    from inframesh.adapters.water import WaterAdapter
 
     power = PowerAdapter()
     power.build()

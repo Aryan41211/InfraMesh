@@ -30,9 +30,9 @@ from typing import Any
 
 import pytest
 
-from domain.serialization import model_hash
-from experiments.power_water.config import ExperimentConfig
-from simulation.run_manifest import RunManifest
+from inframesh.domain.serialization import model_hash
+from inframesh.experiments.power_water.config import ExperimentConfig
+from inframesh.simulation.run_manifest import RunManifest
 
 
 # ---------------------------------------------------------------------------
@@ -183,8 +183,8 @@ _AUDIT_SCRIPT = r"""
 import json
 import sys
 
-from experiments.power_water.config import ExperimentConfig
-from experiments.power_water.runner import run_experiment
+from inframesh.experiments.power_water.config import ExperimentConfig
+from inframesh.experiments.power_water.runner import run_experiment
 
 
 def main() -> None:

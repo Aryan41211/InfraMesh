@@ -14,11 +14,11 @@ from __future__ import annotations
 
 import pytest
 
-from metrics.service_curve import ServiceCurve, ServiceCurvePoint
-from metrics.resilience import ResilienceMetrics, ResilienceResult
-from metrics.t90 import compute_t90
-from metrics.deficit import DeficitMetrics
-from metrics.sensitivity import (
+from inframesh.metrics.service_curve import ServiceCurve, ServiceCurvePoint
+from inframesh.metrics.resilience import ResilienceMetrics, ResilienceResult
+from inframesh.metrics.t90 import compute_t90
+from inframesh.metrics.deficit import DeficitMetrics
+from inframesh.metrics.sensitivity import (
     SensitivityAnalysis,
     SensitivityResult,
     SensitivityAnalyzer,
@@ -188,7 +188,7 @@ def test_resilience_score_half_loss_with_non_unit_baseline():
 
 def test_resilience_result_hashable():
     """ResilienceResult can be model-hashed."""
-    from domain.serialization import model_hash
+    from inframesh.domain.serialization import model_hash
 
     result = ResilienceResult(
         service_id="s:1",
@@ -338,7 +338,7 @@ def test_sensitivity_most_sensitive_parameter():
 
 def test_sensitivity_result_hashable():
     """SensitivityResult can be model-hashed."""
-    from domain.serialization import model_hash
+    from inframesh.domain.serialization import model_hash
 
     result = SensitivityResult(
         parameter_name="a",

@@ -6,12 +6,12 @@ definition, report formatting, and comparison logic structure.
 
 from __future__ import annotations
 
-from experiments.power_water.recovery import (
+from inframesh.experiments.power_water.recovery import (
     _build_power_water_scenario,
     compare_recovery_policies,
     format_comparison_report,
 )
-from recovery.policy import PolicyType
+from inframesh.recovery.policy import PolicyType
 
 
 def test_scenario_has_tasks_and_resources():

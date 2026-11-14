@@ -8,7 +8,7 @@ each parameter variation requires a full solver-backed experiment run
 
 from __future__ import annotations
 
-from experiments.power_water.sensitivity import run_oat_sensitivity_analysis
+from inframesh.experiments.power_water.sensitivity import run_oat_sensitivity_analysis
 
 
 def test_oat_sensitivity_solver_backed():

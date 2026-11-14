@@ -18,23 +18,23 @@ from typing import Optional
 
 import pytest
 
-from adapters.base import AdapterResult, AdapterStatus, BaseAdapter
-from domain.asset import Asset, AssetDomain, AssetType, AssetStatus
-from domain.dependency import Dependency, DependencyResponse
-from domain.ids import AssetId, DependencyId, PortId
-from domain.port import PortDirection, ServicePort
-from domain.provenance import Provenance
-from domain.units import KILOWATT, KILOPASCAL
+from inframesh.adapters.base import AdapterResult, AdapterStatus, BaseAdapter
+from inframesh.domain.asset import Asset, AssetDomain, AssetType, AssetStatus
+from inframesh.domain.dependency import Dependency, DependencyResponse
+from inframesh.domain.ids import AssetId, DependencyId, PortId
+from inframesh.domain.port import PortDirection, ServicePort
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.units import KILOWATT, KILOPASCAL
 
 from coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
-from simulation.coordinator import (
+from inframesh.simulation.coordinator import (
     CoordinatorConfig,
     CoordinatorStatus,
     SimulationCoordinator,
 )
-from simulation.event import EventType, SimulationEvent
-from simulation.event_queue import EventQueue
-from simulation.run_manifest import RunManifest
+from inframesh.simulation.event import EventType, SimulationEvent
+from inframesh.simulation.event_queue import EventQueue
+from inframesh.simulation.run_manifest import RunManifest
 
 
 # ---------------------------------------------------------------------------
@@ -80,7 +80,7 @@ class MockAdapter:
 
     @property
     def domain(self):
-        from domain.asset import AssetDomain
+        from inframesh.domain.asset import AssetDomain
         return AssetDomain.POWER
 
     def last_result(self):
@@ -306,7 +306,7 @@ def test_run_manifest_has_valid_hash():
 
 def test_run_with_dependency_cycle_raises():
     """Run raises RuntimeError when dependency graph contains a cycle."""
-    from domain.ids import AssetId
+    from inframesh.domain.ids import AssetId
 
     coordinator = SimulationCoordinator(
         CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
@@ -452,9 +452,9 @@ def test_run_manifest_hash_excludes_wall_clock():
 
 def _build_synthetic_adapters():
     """Build power, water and transport adapters from synthetic fixtures."""
-    from adapters.power import PowerAdapter
-    from adapters.transport import TransportAdapter
-    from adapters.water import WaterAdapter
+    from inframesh.adapters.power import PowerAdapter
+    from inframesh.adapters.transport import TransportAdapter
+    from inframesh.adapters.water import WaterAdapter
 
     power = PowerAdapter()
     power.build()

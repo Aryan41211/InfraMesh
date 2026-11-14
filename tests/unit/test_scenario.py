@@ -12,14 +12,14 @@ from __future__ import annotations
 from typing import Optional
 
 
-from adapters.base import AdapterResult, AdapterStatus
-from domain.dependency import Dependency, DependencyResponse
-from domain.ids import AssetId, DependencyId, PortId
-from domain.provenance import Provenance
-from domain.units import KILOWATT
+from inframesh.adapters.base import AdapterResult, AdapterStatus
+from inframesh.domain.dependency import Dependency, DependencyResponse
+from inframesh.domain.ids import AssetId, DependencyId, PortId
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.units import KILOWATT
 
-from scenarios.runner import ComparisonResult, ScenarioRunner
-from scenarios.scenario import Scenario, ScenarioEvent, EventType, ScenarioRun
+from inframesh.scenarios.runner import ComparisonResult, ScenarioRunner
+from inframesh.scenarios.scenario import Scenario, ScenarioEvent, EventType, ScenarioRun
 
 
 class SimpleAdapter:
@@ -52,7 +52,7 @@ class SimpleAdapter:
 
     @property
     def domain(self):
-        from domain.asset import AssetDomain
+        from inframesh.domain.asset import AssetDomain
         return AssetDomain.POWER
 
     def last_result(self):

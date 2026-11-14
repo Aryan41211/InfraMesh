@@ -22,13 +22,13 @@ import pathlib
 
 import pytest
 
-from domain.asset import AssetDomain, AssetType
-from domain.dependency import Dependency
-from domain.fixtures import build_synthetic_district
-from domain.graph import DependencyGraph
-from domain.ids import AssetId, DependencyId, PortId
-from domain.provenance import Provenance
-from domain.units import KILOWATT, KILOPASCAL, MEGAWATT, Quantity
+from inframesh.domain.asset import AssetDomain, AssetType
+from inframesh.domain.dependency import Dependency
+from inframesh.domain.fixtures import build_synthetic_district
+from inframesh.domain.graph import DependencyGraph
+from inframesh.domain.ids import AssetId, DependencyId, PortId
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.units import KILOWATT, KILOPASCAL, MEGAWATT, Quantity
 
 DOMAIN_DIR = pathlib.Path("domain")
 TEST_DOMAIN_PATH = pathlib.Path("tests/test_domain.py")

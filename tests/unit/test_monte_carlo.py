@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from metrics.monte_carlo import MonteCarloResilience, MonteCarloResilienceResult, Z_95
-from metrics.service_curve import ServiceCurve
+from inframesh.metrics.monte_carlo import MonteCarloResilience, MonteCarloResilienceResult, Z_95
+from inframesh.metrics.service_curve import ServiceCurve
 
 
 def _constant_curve(seed: int, availability: float = 1.0) -> ServiceCurve:

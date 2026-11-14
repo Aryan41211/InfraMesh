@@ -7,7 +7,7 @@ sensitivity analysis module.
 
 from __future__ import annotations
 
-from experiments.power_water.sensitivity import (
+from inframesh.experiments.power_water.sensitivity import (
     ExperimentSensitivityAnalysis,
     ExperimentSensitivityResult,
     PARAMETER_SPECS,
@@ -32,7 +32,7 @@ def test_parameter_specs_have_required_fields():
 
 def test_parameter_specs_baselines_match_config_defaults():
     """Parameter spec baselines match ExperimentConfig defaults."""
-    from experiments.power_water.config import ExperimentConfig
+    from inframesh.experiments.power_water.config import ExperimentConfig
 
     cfg = ExperimentConfig()
     assert PARAMETER_SPECS["pump_efficiency"].baseline == cfg.pump_efficiency

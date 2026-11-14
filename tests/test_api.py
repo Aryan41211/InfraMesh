@@ -11,7 +11,7 @@ Tests verify:
 
 from fastapi.testclient import TestClient
 
-from api.main import app
+from inframesh.api.main import app
 
 client = TestClient(app)
 
@@ -42,7 +42,7 @@ def test_root():
 
 def test_list_assets_empty():
     """List assets returns empty list when the in-memory store is empty."""
-    from api.routes.assets import _assets
+    from inframesh.api.routes.assets import _assets
 
     _assets.clear()
     response = client.get("/api/v1/assets/")

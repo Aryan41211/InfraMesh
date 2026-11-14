@@ -15,18 +15,18 @@ from __future__ import annotations
 
 import pytest
 
-from domain.ids import AssetId
+from inframesh.domain.ids import AssetId
 
-from recovery.repair_task import RepairTask, RepairStatus
-from recovery.repair_resource import RepairResource, Skill, travel_time_hours
-from recovery.policy import (
+from inframesh.recovery.repair_task import RepairTask, RepairStatus
+from inframesh.recovery.repair_resource import RepairResource, Skill, travel_time_hours
+from inframesh.recovery.policy import (
     PolicyType,
     FIFOPolicy,
     ShortestDurationPolicy,
     CriticalityFirstPolicy,
     DependencyAwarePolicy,
 )
-from recovery.scheduler import Scheduler
+from inframesh.recovery.scheduler import Scheduler
 
 
 # ---------------------------------------------------------------------------

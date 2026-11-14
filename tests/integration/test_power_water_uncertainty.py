@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from experiments.power_water.uncertainty import (
+from inframesh.experiments.power_water.uncertainty import (
     UNCERTAIN_PARAMETERS,
     _binom_cf_95_lower,
     _binom_cf_95_upper,
@@ -242,7 +242,7 @@ def test_convergence_skips_invalid_sizes():
 
 def test_uncertainty_result_has_new_fields():
     """UncertaintyResult includes new statistical fields."""
-    from experiments.power_water.uncertainty import UncertaintyResult
+    from inframesh.experiments.power_water.uncertainty import UncertaintyResult
 
     r = UncertaintyResult(
         n_trials=10,

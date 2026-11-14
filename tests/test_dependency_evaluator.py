@@ -14,17 +14,17 @@ from __future__ import annotations
 
 import pytest
 
-from domain.dependency import Dependency, DependencyResponse
-from domain.ids import AssetId, DependencyId, PortId
-from domain.port import PortDirection, ServicePort
-from domain.provenance import Provenance
-from domain.serialization import model_hash
-from domain.units import KILOWATT, Quantity
+from inframesh.domain.dependency import Dependency, DependencyResponse
+from inframesh.domain.ids import AssetId, DependencyId, PortId
+from inframesh.domain.port import PortDirection, ServicePort
+from inframesh.domain.provenance import Provenance
+from inframesh.domain.serialization import model_hash
+from inframesh.domain.units import KILOWATT, Quantity
 
-from dependencies.evaluator import (
+from inframesh.dependencies.evaluator import (
     DependencyEvaluator,
 )
-from dependencies.response import ResponseFunction, ResponseType
+from inframesh.dependencies.response import ResponseFunction, ResponseType
 
 
 # ---------------------------------------------------------------------------

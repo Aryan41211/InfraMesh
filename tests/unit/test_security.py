@@ -12,7 +12,7 @@ Tests verify:
 """
 
 from fastapi.testclient import TestClient
-from api.main import app
+from inframesh.api.main import app
 
 client = TestClient(app)
 
@@ -97,7 +97,7 @@ def test_error_no_internal_paths():
 
 def test_cors_headers():
     """CORS preflight from a configured origin is allowed."""
-    from api.main import cors_origins
+    from inframesh.api.main import cors_origins
 
     origin = cors_origins()[0]
     response = client.options(
@@ -122,7 +122,7 @@ def test_cors_rejects_unknown_origin():
 
 def test_cors_origins_parsed_from_environment(monkeypatch):
     """A comma-separated override replaces the development defaults."""
-    from api.main import cors_origins
+    from inframesh.api.main import cors_origins
 
     monkeypatch.setenv(
         "INFRAMESH_CORS_ORIGINS",

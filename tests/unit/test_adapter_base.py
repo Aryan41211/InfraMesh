@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from adapters.base import (
+from inframesh.adapters.base import (
     AdapterResult,
     AdapterStatus,
     AdapterValidationError,
@@ -26,7 +26,7 @@ class ConcreteAdapter(BaseAdapter):
 
     @property
     def domain(self):
-        from domain.asset import AssetDomain
+        from inframesh.domain.asset import AssetDomain
 
         return AssetDomain.POWER
 
