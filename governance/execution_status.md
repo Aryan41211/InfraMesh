@@ -358,6 +358,33 @@ Verdict: **NUMERICALLY REPRODUCIBLE WITH DOCUMENTED TOLERANCES** — all
 derived metrics identical at 4 decimal places; manifest hash may vary at
 float64 epsilon (~1e-16) in service-history values.
 
+### Sensitivity analysis (2026-11-14)
+
+One-at-a-time (OAT) sensitivity analysis was run on the actual
+solver-backed power->water experiment (48 h horizon, baseline: outage
+t=6h, repair t=30h, baseline coupled water resilience 0.6656). Each
+parameter was varied individually while all others were held at baseline.
+The metric is coupled-mode water resilience.
+
+| Parameter | Baseline | Test values | |Normalized sensitivity| | Effect |
+|---|---|---|---|---|---|
+| repair_time_seconds | 30 h | 18 h, 36 h | 0.939 | Dominant — earlier repair raises resilience to 0.9156; later repair lowers it to 0.5406 |
+| outage_time_seconds | 6 h | 3 h, 12 h | 0.189–0.220 | Earlier start (longer outage) lowers resilience to 0.6027; later start (shorter outage) raises it to 0.8121 |
+| pump_efficiency | 0.75 | 0.65, 0.85 | 0.0 | Zero sensitivity — ON/OFF capacity rule is binary; efficiency affects rated kW but not the on/off decision |
+| motor_efficiency | 0.92 | 0.85, 0.98 | 0.0 | Zero sensitivity — same reason |
+| power_factor | 0.95 | 0.85, 0.99 | 0.0 | Zero sensitivity — not used in the real-power capacity comparison |
+
+**Key finding:** Outage duration (controlled by repair time) is the dominant
+driver of water resilience (normalized sensitivity 0.939). Pump efficiency,
+motor efficiency, and power factor have zero sensitivity under the ON/OFF
+capacity coupling model, meaning the efficiency chain assumptions do not
+affect the cascade outcome. The documented efficiency assumptions (0.75, 0.92,
+0.95) are therefore non-influential for this experiment design.
+
+Implementation: `experiments/power_water/sensitivity.py`.
+Tests: `tests/test_power_water_sensitivity.py` (unit) and
+`tests/test_power_water_sensitivity_integration.py` (solver-backed).
+
 ## API Endpoints
 
 
