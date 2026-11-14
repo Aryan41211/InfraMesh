@@ -18,7 +18,7 @@ from typing import Optional
 
 import pytest
 
-from adapters.base import AdapterResult, AdapterStatus
+from adapters.base import AdapterResult, AdapterStatus, BaseAdapter
 from domain.asset import Asset, AssetDomain, AssetType, AssetStatus
 from domain.dependency import Dependency, DependencyResponse
 from domain.ids import AssetId, DependencyId, PortId
@@ -801,3 +801,150 @@ def test_manifest_records_coupling_fields():
     assert definition["rating"]["rated_electrical_kw"] == pytest.approx(
         329.13 / (0.75 * 0.92), rel=1e-6
     )
+
+
+def test_unconsumed_coupling_conditions_recorded():
+    """When an adapter consumes conditions, nothing is recorded as
+    unconsumed."""
+    coupling, power, water = _build_coupling_mocks()
+
+    # Water adapter that does NOT consume operating conditions.
+    class NonConsumingWaterAdapter(BaseAdapter):
+        def __init__(self) -> None:
+            super().__init__()
+            self.status = AdapterStatus.VALIDATED
+            self.supports_stepping = True
+            self.called = 0
+            self._assets = water.last_result().assets
+            self._ports = water.last_result().ports
+
+        def solver_name(self) -> str:
+            return "mock"
+
+        @property
+        def domain(self) -> AssetDomain:
+            return AssetDomain.WATER
+
+        def build(self, solver_input=None) -> AdapterResult:
+            return AdapterResult(
+                status=AdapterStatus.VALIDATED,
+                assets=self._assets,
+                ports=self._ports,
+            )
+
+        def validate(self) -> bool:
+            self.status = AdapterStatus.VALIDATED
+            return True
+
+        def is_ready(self) -> bool:
+            return True
+
+        def last_result(self):
+            return AdapterResult(
+                status=AdapterStatus.VALIDATED,
+                assets=self._assets,
+                ports=self._ports,
+            )
+
+        def service_availability(self) -> float:
+            return 1.0
+
+        def step(self, simulation_time, macro_step_seconds, conditions=None):
+            self.called += 1
+            # Does NOT call apply_operating_conditions, so no keys consumed.
+
+    non_consuming_water = NonConsumingWaterAdapter()
+
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=300, macro_step_seconds=300)
+    )
+    coordinator.register_adapter("power", power)
+    coordinator.register_adapter("water", non_consuming_water)
+    coordinator.register_pump_coupling(coupling)
+
+    manifest = coordinator.run(scenario_hash="unconsumed-conditions")
+
+    # The water adapter received conditions but did not consume them.
+    assert len(coordinator.unconsumed_coupling_conditions) >= 1
+    record = coordinator.unconsumed_coupling_conditions[0]
+    assert record["adapter"] == "water"
+    assert len(record["unconsumed_keys"]) >= 1
+
+    # Manifest includes unconsumed conditions.
+    assert manifest.unconsumed_coupling_conditions == coordinator.unconsumed_coupling_conditions
+
+
+def test_consumed_coupling_conditions_not_recorded():
+    """When an adapter consumes conditions via apply_operating_conditions,
+    nothing is recorded as unconsumed."""
+    coupling, power, water = _build_coupling_mocks()
+
+    # Water adapter that DOES consume operating conditions.
+    class ConsumingWaterAdapter(BaseAdapter):
+        def __init__(self, assets, ports) -> None:
+            super().__init__()
+            self.status = AdapterStatus.VALIDATED
+            self.supports_stepping = True
+            self.called = 0
+            self._assets = assets
+            self._ports = ports
+
+        def solver_name(self) -> str:
+            return "mock"
+
+        @property
+        def domain(self) -> AssetDomain:
+            return AssetDomain.WATER
+
+        def build(self, solver_input=None) -> AdapterResult:
+            return AdapterResult(
+                status=AdapterStatus.VALIDATED,
+                assets=self._assets,
+                ports=self._ports,
+            )
+
+        def validate(self) -> bool:
+            self.status = AdapterStatus.VALIDATED
+            return True
+
+        def is_ready(self) -> bool:
+            return True
+
+        def last_result(self):
+            return AdapterResult(
+                status=AdapterStatus.VALIDATED,
+                assets=self._assets,
+                ports=self._ports,
+            )
+
+        def service_availability(self) -> float:
+            return 1.0
+
+        def step(self, simulation_time, macro_step_seconds, conditions=None):
+            self.called += 1
+            if conditions:
+                self.apply_operating_conditions(conditions)
+
+        def apply_operating_conditions(self, conditions=None):
+            super().apply_operating_conditions(conditions)
+            # Mark all provided conditions as consumed.
+            self._consumed_condition_keys = set(conditions.keys()) if conditions else set()
+
+    consuming_water = ConsumingWaterAdapter(
+        water.last_result().assets, water.last_result().ports
+    )
+
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=300, macro_step_seconds=300)
+    )
+    coordinator.register_adapter("power", power)
+    coordinator.register_adapter("water", consuming_water)
+    coordinator.register_pump_coupling(coupling)
+
+    manifest = coordinator.run(scenario_hash="consumed-conditions")
+
+    # Water adapter consumes pump conditions via apply_operating_conditions.
+    assert len(coordinator.unconsumed_coupling_conditions) == 0
+    assert manifest.unconsumed_coupling_conditions == []
+
+
