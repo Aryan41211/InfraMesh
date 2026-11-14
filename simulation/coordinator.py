@@ -144,6 +144,10 @@ class SimulationCoordinator:
         # Coupling conditions passed to adapters but not consumed, recorded
         # per macro step to detect silent coupling failures.
         self.unconsumed_coupling_conditions: list[dict[str, Any]] = []
+        # Condition application results from all adapters, recorded per
+        # macro step. Documents whether each condition was validated,
+        # applied to simulator state, and verified against observed state.
+        self.condition_application_results: list[dict[str, Any]] = []
         # Domain service availability sampled after each macro step.
         self.service_history: list[ServiceHistoryPoint] = []
         self._last_error: Optional[str] = None
@@ -249,6 +253,7 @@ class SimulationCoordinator:
         self._pending_changes = []
         self.coupling_evaluations = []
         self.unconsumed_coupling_conditions = []
+        self.condition_application_results = []
         self.service_history = []
 
         # Validate coupling registration and adapter ordering before the
@@ -365,6 +370,9 @@ class SimulationCoordinator:
             unconsumed_coupling_conditions=list(
                 self.unconsumed_coupling_conditions
             ),
+            condition_application_results=list(
+                self.condition_application_results
+            ),
         )
 
         return self._manifest
@@ -434,6 +442,27 @@ class SimulationCoordinator:
                             ],
                         }
                     )
+
+            # Collect condition application results from the adapter.
+            adapter_results = getattr(
+                adapter, "applied_condition_results", []
+            )
+            for result in adapter_results:
+                self.condition_application_results.append(
+                    {
+                        "condition_key": result.condition_key,
+                        "source_asset_id": result.source_asset_id,
+                        "target_asset_id": result.target_asset_id,
+                        "condition_type": result.condition_type,
+                        "expected_state": result.expected_state,
+                        "actual_state": result.actual_state,
+                        "lifecycle_state": result.lifecycle_state.value,
+                        "failure_reason": result.failure_reason,
+                        "simulation_time": result.simulation_time,
+                        "timestep": result.timestep,
+                        "adapter": name,
+                    }
+                )
 
         if not terminal:
             # Couplings whose consumer is not a registered adapter are
