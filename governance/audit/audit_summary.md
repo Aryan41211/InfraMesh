@@ -116,7 +116,18 @@ that gates adapter work.
 
 | Step | Status |
 |---|---|
-| 9 audit commits authored on `main` | Committed (c9505db → f59c7af + 4 pending) |
+| Audit commits authored on `main` | Committed (`c9505db` → `f59c7af`, then `8c5c685` → `952a900`) |
 | Commits 1–4 pushed to `origin/main` | Confirmed (`HEAD == origin/main` after each push) |
-| Commits 5–9 | Pending push (conventional commit per file, then push) |
+| Commits 5–9 | Originally pending push; **subsequently pushed and verified on `origin/main` (2026-11-14)** |
 | Force-push / history rewrite | None |
+
+**Status correction (2026-11-14).** This section originally recorded commits 5–9
+as pending push. They were subsequently pushed to `origin/main`. On 2026-11-14
+their presence was verified using `git fetch origin`, `git cat-file -t <hash>`
+and `git merge-base --is-ancestor <hash> origin/main` (every hash resolves to a
+commit and is an ancestor of `origin/main`) for the previously pending commits
+`8c5c685`, `aa05dcd`, `4e7ffb3`, `9446a03`, `228a6e7`, and the related
+audit-report commit `952a900`. No audit-series commit remains pending push. The
+`(pending)` markers in §3 are retained as the historical state when those rows
+were written; the authoritative dated correction is in
+`governance/audit_corrections.md` (2026-11-14 entry).
