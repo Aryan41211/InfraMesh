@@ -385,6 +385,48 @@ Implementation: `experiments/power_water/sensitivity.py`.
 Tests: `tests/test_power_water_sensitivity.py` (unit) and
 `tests/test_power_water_sensitivity_integration.py` (solver-backed).
 
+### Uncertainty quantification (2026-11-14)
+
+Monte Carlo uncertainty quantification was run on the actual
+solver-backed power->water experiment (48 h horizon, 5 trials, master
+seed=42). Uncertain parameters were sampled from explicitly labelled
+scenario ranges (not statistically calibrated distributions):
+
+| Parameter | Distribution | Range | Baseline |
+|---|---|---|---|
+| outage_time_seconds | uniform | 3 h – 12 h | 6 h |
+| repair_time_seconds | uniform | 18 h – 36 h | 30 h |
+
+Pump efficiency, motor efficiency and power factor were NOT included as
+uncertain parameters because sensitivity analysis showed zero influence
+on water resilience under the ON/OFF capacity rule.
+
+| Statistic | Value |
+|---|---|
+| Mean water resilience | 0.8367 |
+| Median water resilience | 0.8123 |
+| Std deviation | 0.0866 |
+| Min | 0.7693 |
+| Max | 0.9788 |
+| 5th percentile | 0.7695 |
+| 25th percentile | 0.7704 |
+| 75th percentile | 0.8527 |
+| 95th percentile | 0.9536 |
+| 95% CI for mean | [0.7608, 0.9126] |
+| P(resilience < 0.5) | 0.0000 |
+| P(resilience < 0.9) | 0.8000 |
+
+**Key finding:** The baseline resilience of 0.6656 (outage at 6h, repair at
+30h) is at the lower end of the uncertainty distribution. Earlier repair
+times (e.g., 18.6h) produce resilience up to 0.9788, while earlier outage
+starts with later repair produce resilience down to 0.7693. 80% of sampled
+scenarios have resilience below 0.9. The baseline scenario is relatively
+pessimistic compared to the sampled scenario range.
+
+Implementation: `experiments/power_water/uncertainty.py`.
+Tests: `tests/test_power_water_uncertainty.py` (unit) and
+`tests/test_power_water_uncertainty_integration.py` (solver-backed).
+
 ## API Endpoints
 
 
