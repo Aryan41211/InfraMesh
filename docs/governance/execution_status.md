@@ -16,6 +16,7 @@ workstream *within* P1, not a separate phase.
 | P1 — Canonical infrastructure model | COMPLETE | IDs, provenance (incl. SYNTHETIC), units, assets, ports, topology, dependencies, DAG validation, serialization, synthetic fixtures. Hardening sub-workstream: typed property schemas, model/scenario/run/result hashes, unit hardening (offset/gauge/power-energy/flow-volume), dependency invariants, immutability | 93 |
 | P2 — Independent domain adapters | COMPLETE | Power (pandapower), Water (WNTR/EPANET), Transport (NetworkX) adapters | 55 |
 | P3 — Co-simulation coordinator | COMPLETE | One clock, deterministic event ordering, macro-step policy, adapter calls, run manifest | 18 |
+| P3-H — Solver-level verification & condition observability | COMPLETE | WNTR time-indexed solver-result verification, verification levels 0-5, configuration vs solver verification distinction, physical-effect assessment, condition observability API, React dashboard | 34 |
 | P4 — Dependencies and first scenario | COMPLETE | Service-port DAG, response curves, thresholds, delays, hysteresis, backup endurance, causal explanations, isolated-vs-coupled comparison | 23 |
 | P5 — Recovery policies | COMPLETE | Repair-task/resource model, travel-time, FIFO/shortest-duration/criticality-first/dependency-aware greedy policies | 19 |
 | P6 — Metrics, sensitivity and optimization | COMPLETE | Service curves, resilience integrals, T90 with dwell, deficits, sensitivity and uncertainty | 21 |
@@ -26,40 +27,31 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 457 (all passing locally); 470 including the 13 P0
-  evidence tests run by the full suite.
+- **Total tests:** 487 (all passing locally); full suite runs in ~3.5 minutes.
 - test_adapter_base.py: 9
-- test_api.py: 30
-- test_coordinator.py: 26
+- test_api.py: 35
+- test_coordinator.py: 29
+- test_condition_verification.py: 13
 - test_dependency_evaluator.py: 14
 - test_dependency_propagation.py: 17
 - test_domain.py: 22
 - test_geospatial.py: 11
+- test_hydraulic_assessment.py: 15
 - test_metrics.py: 21
 - test_monte_carlo.py: 12
 - test_p1_audit.py: 10
 - test_power_adapter.py: 17
 - test_power_flow_assessment.py: 28
-- test_power_water_integration.py: 3
-- test_power_water_interaction.py: 4
-- test_power_water_interaction_integration.py: 1
-- test_power_water_recovery.py: 7
-- test_power_water_recovery_integration.py: 5
-- test_power_water_reproducibility.py: 9
-- test_power_water_sensitivity.py: 6
-- test_power_water_sensitivity_integration.py: 1
-- test_power_water_uncertainty.py: 22
-- test_power_water_uncertainty_integration.py: 1
 - test_pump_coupling.py: 12
 - test_recovery.py: 19
 - test_scenario.py: 9
 - test_security.py: 12
 - test_serialization.py: 61
 - test_solver_numerics.py: 11
+- test_solver/test_water_solver_verification.py: 6
 - test_transport_accessibility.py: 13
 - test_transport_adapter.py: 14
 - test_water_adapter.py: 15
-- test_hydraulic_assessment.py: 15
 
 ### Cross-domain integration test
 
@@ -549,7 +541,7 @@ Tests: `tests/test_power_water_interaction.py` (unit) and
 ## API Endpoints
 
 
-17 custom REST endpoints (GET/POST only, excluding OPTIONS preflight and framework auto-endpoints /docs, /openapi.json, /redoc):
+19 custom REST endpoints (GET/POST only, excluding OPTIONS preflight and framework auto-endpoints /docs, /openapi.json, /redoc):
 
 | Method | Path |
 |--------|------|
@@ -567,6 +559,8 @@ Tests: `tests/test_power_water_interaction.py` (unit) and
 | POST | /api/v1/simulations/run |
 | GET | /api/v1/simulations/{run_id} |
 | GET | /api/v1/simulations/ |
+| GET | /api/v1/simulations/{run_id}/conditions |
+| GET | /api/v1/simulations/{run_id}/conditions/{condition_key} |
 | POST | /api/v1/metrics/resilience |
 | POST | /api/v1/metrics/deficit |
 | POST | /api/v1/metrics/t90 |
