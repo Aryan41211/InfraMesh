@@ -498,7 +498,7 @@ def run_uncertainty_quantification(
             _binom_cf_95_upper(n_below_0_9, n_successful),
         )
     else:
-        mean_res = median_res = std_res = var_res = se_res = 0.0
+        mean_res = median_res = std_res = se_res = 0.0
         ci_95 = (0.0, 0.0)
         q5 = q25 = q75 = q95 = iqr = 0.0
         prob_below_0_5 = prob_below_0_7 = prob_below_0_9 = 0.0
