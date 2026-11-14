@@ -59,6 +59,12 @@ class RunManifest:
     unconsumed_coupling_conditions: list[dict[str, Any]] = field(
         default_factory=list
     )
+    # Condition application results from all adapters, recorded per
+    # macro step. Documents whether each condition was validated,
+    # applied to simulator state, and verified against observed state.
+    condition_application_results: list[dict[str, Any]] = field(
+        default_factory=list
+    )
 
     def manifest_hash(self) -> str:
         """Return the SHA-256 hash of this manifest content.
@@ -97,5 +103,6 @@ class RunManifest:
             "coupling_definitions": self.coupling_definitions,
             "service_history": self.service_history,
             "unconsumed_coupling_conditions": self.unconsumed_coupling_conditions,
+            "condition_application_results": self.condition_application_results,
             "manifest_hash": self.manifest_hash(),
         }
