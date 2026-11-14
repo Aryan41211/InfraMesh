@@ -3,25 +3,21 @@ import { useParams } from 'react-router-dom';
 import {
   List,
   AlertTriangle,
-  TrendingUp,
-  Clock,
   ChevronRight,
   Search,
   Filter,
-  ChevronDown,
   Info,
   X,
   CheckCircle,
   CircleOff,
   RefreshCw,
 } from 'lucide-react';
-import {
-  listConditions,
-  listSimulations,
-  type ConditionListResponse,
-  type ConditionResult,
-  type ConditionSummary,
-} from '../services/api';
+import { listConditions, listSimulations } from '../services/api';
+import type {
+  ConditionListResponse,
+  ConditionResult,
+  ConditionSummary,
+} from '../types';
 
 type VerificationBadgeVariant =
   | 'verified'
@@ -234,29 +230,6 @@ export function ConditionObservability() {
           <p className="text-2xl font-bold">{value}</p>
         </div>
       </div>
-    </div>
-  );
-
-  const emptyState = (
-    <div className="bg-white p-12 rounded-lg shadow border border-slate-200 text-center">
-      <Clock className="w-10 h-10 text-slate-400 mx-auto mb-3" />
-      <h3 className="text-base font-medium text-slate-900 mb-1">
-        No condition results
-      </h3>
-      <p className="text-sm text-slate-500 mb-4">
-        {error || 'This run has no recorded condition-application results.'}
-      </p>
-      {error && (
-        <button
-          onClick={() => {
-            setError(null);
-            fetchConditions();
-          }}
-          className="text-xs text-blue-600 hover:underline"
-        >
-          Try again
-        </button>
-      )}
     </div>
   );
 
