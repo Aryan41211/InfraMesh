@@ -15,7 +15,7 @@ calculations are substituted for solver results.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 
 from metrics.deficit import DeficitMetrics
