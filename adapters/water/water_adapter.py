@@ -760,6 +760,7 @@ class WaterAdapter(BaseAdapter):
         translated into partial flow.
         """
         super().apply_operating_conditions(conditions)
+        consumed: set[Any] = set()
         for key, condition in self._operating_conditions.items():
             link_name = self._resolve_pump_link(key)
             if link_name is None:
@@ -773,6 +774,8 @@ class WaterAdapter(BaseAdapter):
                     f"'enabled' attribute, got {type(condition).__name__}"
                 )
             self._pump_states[link_name] = enabled
+            consumed.add(key)
+        self._consumed_condition_keys = consumed
 
     def _apply_link_states(self, wn: Any) -> None:
         """Apply pump decisions and exogenous link overrides to a step."""
