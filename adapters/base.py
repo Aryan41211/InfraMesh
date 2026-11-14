@@ -71,6 +71,10 @@ class BaseAdapter:
         self.status = AdapterStatus.NOT_READY
         self._last_result: Optional[AdapterResult] = None
         self._operating_conditions: dict[Any, Any] = {}
+        # True only for adapters backed by a live solver network. The
+        # coordinator steps only these adapters; synthetic builds and
+        # mock adapters remain call-counted but are not advanced.
+        self.supports_stepping: bool = False
 
     @property
     def solver_name(self) -> str:
