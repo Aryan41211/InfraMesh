@@ -71,6 +71,11 @@ class BaseAdapter:
         self.status = AdapterStatus.NOT_READY
         self._last_result: Optional[AdapterResult] = None
         self._operating_conditions: dict[Any, Any] = {}
+        # Keys of operating conditions consumed during the last step.
+        # Adapters that receive coupling conditions should update this set
+        # so the coordinator can detect silent coupling failures where
+        # conditions are passed but ignored.
+        self._consumed_condition_keys: set[Any] = set()
         # True only for adapters backed by a live solver network. The
         # coordinator steps only these adapters; synthetic builds and
         # mock adapters remain call-counted but are not advanced.
@@ -142,6 +147,22 @@ class BaseAdapter:
                 operating condition for the coming macro step.
         """
         self._operating_conditions = dict(conditions or {})
+        # The base implementation stores conditions without acting on
+        # them, so no keys are considered consumed. Subclasses that
+        # act on conditions should update ``_consumed_condition_keys``.
+        self._consumed_condition_keys = set()
+
+    @property
+    def consumed_condition_keys(self) -> set[Any]:
+        """Keys of operating conditions consumed during the last step.
+
+        Adapters that receive coupling conditions should populate this set
+        so the coordinator can detect silent coupling failures where
+        conditions are passed but ignored. The default implementation
+        reports no keys as consumed since the base implementation stores
+        conditions without acting on them.
+        """
+        return set(self._consumed_condition_keys)
 
     def step(
         self,
@@ -167,6 +188,8 @@ class BaseAdapter:
             The updated :class:`AdapterResult`, or None when the adapter
             has not been built.
         """
+        # Reset consumed-condition tracking for this step.
+        self._consumed_condition_keys = set()
         if conditions is not None:
             self.apply_operating_conditions(conditions)
         return self._last_result
