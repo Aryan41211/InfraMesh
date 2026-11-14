@@ -10,6 +10,7 @@ P1 hardening sprint. They are adapter-independent domain tests.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from dataclasses import FrozenInstanceError
@@ -224,6 +225,7 @@ def test_cross_process_hash_stability():
         text=True,
         check=True,
         cwd=str(Path(__file__).resolve().parents[1]),
+        env={**os.environ, "PYTHONPATH": os.path.join(str(Path(__file__).resolve().parents[1]), "src")},
     )
     in_process_hash = model_hash(
         Asset(
