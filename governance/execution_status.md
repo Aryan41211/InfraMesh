@@ -26,7 +26,7 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 401 (all passing locally); 414 including the 13 P0
+- **Total tests:** 410 (all passing locally); 423 including the 13 P0
   evidence tests run by the full suite.
 - test_adapter_base.py: 9
 - test_api.py: 30
@@ -41,6 +41,7 @@ workstream *within* P1, not a separate phase.
 - test_power_adapter.py: 17
 - test_power_flow_assessment.py: 28
 - test_power_water_integration.py: 3
+- test_power_water_reproducibility.py: 9
 - test_pump_coupling.py: 12
 - test_recovery.py: 19
 - test_scenario.py: 9
@@ -310,7 +311,38 @@ Artefacts are written to gitignored `outputs/power_water/` and never
 committed. See `architecture/electricity_water_coupling.md` and
 `experiments/power_water/README.md`.
 
+### Reproducibility validation (2026-11-14)
+
+Two independent executions of the default 48 h power->water experiment
+were run in separate Python processes with fresh network construction and
+no reuse of solver state. All 660 compared fields were identical.
+
+| Comparison | Run 1 | Run 2 | Match |
+|---|---|---|---|
+| Configuration fingerprint | `7a1be07c...` | `7a1be07c...` | Yes |
+| Isolated manifest hash | `7a1be07c15b6...` | `7a1be07c15b6...` | Yes |
+| Coupled manifest hash | `0e178be1fbe...` | `0e178be1fbe...` | Yes |
+| Coupled water mean service | 0.6656 | 0.6656 | Yes |
+| Isolated water mean service | 1.0 | 1.0 | Yes |
+| Coupled power mean service | 0.9833 | 0.9833 | Yes |
+| Water additional deficit | 57,788.7454 s | 57,788.7454 s | Yes |
+| Water resilience loss | 0.3344 | 0.3344 | Yes |
+
+Solver versions: pandapower 3.5.6, WNTR 1.5.0, Python 3.12.10.
+Configuration: 1 h macro step, 48 h horizon, outage t=6 h, repair t=30 h,
+seed=42, pump 335 rated at 329.13 kW.
+
+`manifest_hash()` is a deterministic configuration + result fingerprint:
+it includes scenario/config fields, solver versions, seed, coupling
+definitions and service history, but excludes the run-instance `run_id`
+(UUID). Two runs with identical configuration and results produce
+identical manifest hashes.
+
+Verdict: **EXACTLY REPRODUCIBLE** — no numerical variation, no
+run-specific metadata in the hash, all fields identical across runs.
+
 ## API Endpoints
+
 
 17 custom REST endpoints (GET/POST only, excluding OPTIONS preflight and framework auto-endpoints /docs, /openapi.json, /redoc):
 
