@@ -32,6 +32,58 @@ export interface SimulationRun {
   manifest_hash: string;
 }
 
+export interface ConditionResult {
+  condition_key: string;
+  source_asset_id: string | null;
+  target_asset_id: string | null;
+  condition_type: string;
+  expected_state: unknown;
+  configuration_state: unknown;
+  solver_state: unknown;
+  actual_state: unknown;
+  lifecycle_state: string;
+  verification_level: number;
+  failure_reason: string | null;
+  solver_executed: boolean;
+  solver_error_code: number | null;
+  effect_verified: boolean;
+  effect_measure: Record<string, unknown> | null;
+  simulation_time: number;
+  timestep: number;
+  adapter: string | null;
+}
+
+export interface ConditionSummary {
+  total: number;
+  received: number;
+  applied: number;
+  configuration_verified: number;
+  solver_verified: number;
+  effect_assessed: number;
+  rejected: number;
+  unresolved: number;
+  verification_failed: number;
+  solver_failed: number;
+  result_unavailable: number;
+  not_consumed: number;
+}
+
+export interface ConditionListResponse {
+  run_id: string;
+  summary: ConditionSummary;
+  conditions: ConditionResult[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface ConditionDetailResponse {
+  run_id: string;
+  condition_key: string;
+  summary: ConditionSummary;
+  entries: ConditionResult[];
+}
+
 export interface MetricsResult {
   service_id: string;
   [key: string]: unknown;
