@@ -958,8 +958,9 @@ class WaterAdapter(BaseAdapter):
             AdapterValidationError: if WNTR is unavailable, no template
                 was built, or the simulation fails.
         """
-        if conditions is not None:
-            self.apply_operating_conditions(conditions)
+        # Delegate to base class step() to reset condition tracking,
+        # record simulation time/timestep, and apply operating conditions.
+        super().step(simulation_time, macro_step_seconds, conditions)
         if not WNTR_AVAILABLE:
             raise AdapterValidationError(
                 "WNTR is not installed. Cannot run hydraulics."
