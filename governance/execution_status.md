@@ -26,7 +26,7 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 445 (all passing locally); 458 including the 13 P0
+- **Total tests:** 457 (all passing locally); 470 including the 13 P0
   evidence tests run by the full suite.
 - test_adapter_base.py: 9
 - test_api.py: 30
@@ -48,7 +48,7 @@ workstream *within* P1, not a separate phase.
 - test_power_water_reproducibility.py: 9
 - test_power_water_sensitivity.py: 6
 - test_power_water_sensitivity_integration.py: 1
-- test_power_water_uncertainty.py: 10
+- test_power_water_uncertainty.py: 22
 - test_power_water_uncertainty_integration.py: 1
 - test_pump_coupling.py: 12
 - test_recovery.py: 19
@@ -434,6 +434,55 @@ pessimistic compared to the sampled scenario range.
 Implementation: `experiments/power_water/uncertainty.py`.
 Tests: `tests/test_power_water_uncertainty.py` (unit) and
 `tests/test_power_water_uncertainty_integration.py` (solver-backed).
+
+### Updated uncertainty results (10 trials, 2026-11-14)
+
+A 10-trial Monte Carlo run (master seed 42, same uniform ranges) was
+executed to assess convergence and correct the earlier 5-trial result:
+
+| Statistic | Value |
+|---|---|
+| Mean water resilience | 0.7324 |
+| Median water resilience | 0.7386 |
+| Std deviation | 0.1611 |
+| Min | 0.5194 |
+| Max | 0.9370 |
+| 5th percentile | 0.5287 |
+| 95th percentile | 0.9182 |
+| 95% CI (Student-t) | [0.6171, 0.8476] |
+| CI width | 0.2305 |
+| P(resilience < 0.5) | 0.0000 (CI [0.0000, 0.2589]) |
+| P(resilience < 0.7) | 0.5000 (CI [0.2366, 0.7634]) |
+| P(resilience < 0.9) | 0.9000 (CI [0.5958, 0.9821]) |
+
+**Corrected key finding:** The baseline resilience of 0.6656 falls within
+the sampled distribution — it is NOT at the pessimistic end. The earlier
+5-trial result (min 0.7693) was an artifact of insufficient sample size.
+With 10 trials, the minimum drops to 0.5194, below the baseline. Longer
+outage durations (e.g., outage=3h, repair=36h → 33h duration → resilience
+0.4777) produce values below the baseline. The baseline scenario is
+representative but not extreme.
+
+Implementation: `experiments/power_water/uncertainty.py`.
+Tests: `tests/test_power_water_uncertainty.py` (unit) and
+`tests/test_power_water_uncertainty_integration.py` (solver-backed).
+
+### Benchmark generalization assessment (2026-11-14)
+
+The experiment currently uses two benchmark fixtures:
+
+| Benchmark | Source | Version | License | Role |
+|---|---|---|---|---|
+| IEEE 30-bus | pandapower (`pp.networks.case30()`) | pandapower 3.5.6 | pandapower BSD 3-clause; IEEE case data for research use | Power network |
+| WNTR Net3 | Bundled `Net3.inp` at runtime | WNTR 1.5.0 | EPA public domain / EPANET 2.2 MIT; WNTR repo license | Water network |
+
+**Additional benchmark candidates evaluated:**
+
+- **SimBench:** 13 German benchmark grids. Licenses: dataset ODbL, individual contents DCL, docs GFDL. Not downloaded — requires separate license review and user approval before adoption. Share-alike obligations may restrict redistribution of modified databases.
+
+**Generalization status:** Benchmark generalization beyond IEEE 30-bus + Net3 remains incomplete. No additional licensed benchmark networks have been integrated. The existing fixtures are clearly labeled as uncalibrated feasibility fixtures, not models of any real city's infrastructure. Cross-network generalization cannot be claimed without additional licensed benchmarks.
+
+To extend generalization, a SimBench grid or additional EPANET example would need to be downloaded, license-verified, and integrated through the existing adapter interfaces (PowerAdapter, WaterAdapter) without fixture-specific code.
 
 ### Recovery strategy comparison (2026-11-14)
 
