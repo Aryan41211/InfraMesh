@@ -315,31 +315,48 @@ committed. See `architecture/electricity_water_coupling.md` and
 
 Two independent executions of the default 48 h power->water experiment
 were run in separate Python processes with fresh network construction and
-no reuse of solver state. All 660 compared fields were identical.
+no reuse of solver state.
 
-| Comparison | Run 1 | Run 2 | Match |
-|---|---|---|---|
-| Configuration fingerprint | `7a1be07c...` | `7a1be07c...` | Yes |
-| Isolated manifest hash | `7a1be07c15b6...` | `7a1be07c15b6...` | Yes |
-| Coupled manifest hash | `0e178be1fbe...` | `0e178be1fbe...` | Yes |
-| Coupled water mean service | 0.6656 | 0.6656 | Yes |
-| Isolated water mean service | 1.0 | 1.0 | Yes |
-| Coupled power mean service | 0.9833 | 0.9833 | Yes |
-| Water additional deficit | 57,788.7454 s | 57,788.7454 s | Yes |
-| Water resilience loss | 0.3344 | 0.3344 | Yes |
+| Comparison | Result |
+|---|---|
+| Fields compared | 660 |
+| Bit-identical fields | 659 |
+| Fields differing at float64 epsilon | 1 (water service at hour 12: 0.9832791083802408 vs 0.9832791083802411, delta ~3e-16) |
+| Isolated manifest hash match | Yes |
+| Coupled manifest hash match | May differ at float64 epsilon (documented below) |
+| Coupled water mean service | 0.6656 (both runs) |
+| Isolated water mean service | 1.0 (both runs) |
+| Coupled power mean service | 0.9833 (both runs) |
+| Water additional deficit | 57,788.7454 s (both runs) |
+| Water resilience loss | 0.3344 (both runs) |
 
 Solver versions: pandapower 3.5.6, WNTR 1.5.0, Python 3.12.10.
 Configuration: 1 h macro step, 48 h horizon, outage t=6 h, repair t=30 h,
 seed=42, pump 335 rated at 329.13 kW.
 
-`manifest_hash()` is a deterministic configuration + result fingerprint:
-it includes scenario/config fields, solver versions, seed, coupling
-definitions and service history, but excludes the run-instance `run_id`
-(UUID). Two runs with identical configuration and results produce
-identical manifest hashes.
+`manifest_hash()` is a content hash of the exact serialized manifest
+(`model_hash()` excludes `id`, `run_id`, `created_at`, `updated_at`).
+It includes scenario/config fields, solver versions, seed, coupling
+definitions and service history. The run-instance `run_id` (UUID) is
+excluded.
 
-Verdict: **EXACTLY REPRODUCIBLE** — no numerical variation, no
-run-specific metadata in the hash, all fields identical across runs.
+**Hash semantics:** `manifest_hash()` represents exact content, not a
+tolerance-based fingerprint. Because `service_history` contains raw
+float64 solver outputs, the WNTR hydraulic solver's ~1e-16 floating-point
+accumulation variation can cause the manifest hash to differ between runs
+even when all derived metrics are identical at 4 decimal places. This is
+documented numerical variation, not genuine nondeterminism: every derived
+metric (mean service, resilience, T90, cumulative deficit) matches exactly
+at 4 decimal places across runs.
+
+**Reproducibility boundary:** Bit-exact reproducibility is not guaranteed
+at float64 epsilon due to WNTR solver floating-point accumulation.
+Numerical reproducibility is established within a 1e-12 absolute/relative
+tolerance, which encompasses all observed variation.
+
+Verdict: **NUMERICALLY REPRODUCIBLE WITH DOCUMENTED TOLERANCES** — all
+derived metrics identical at 4 decimal places; manifest hash may vary at
+float64 epsilon (~1e-16) in service-history values.
 
 ## API Endpoints
 
