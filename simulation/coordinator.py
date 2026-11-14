@@ -317,9 +317,12 @@ class SimulationCoordinator:
 
         # Summarize dependency propagation results for the manifest.
         failed_ports = sorted(
-            port_id
-            for port_id, avail in self.port_availability.items()
-            if avail <= 0.0
+            (
+                port_id
+                for port_id, avail in self.port_availability.items()
+                if avail <= 0.0
+            ),
+            key=lambda port_id: port_id.value,
         )
         ports_reduced = {
             port_id.value: round(avail, 6)
