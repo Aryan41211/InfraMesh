@@ -75,6 +75,26 @@ The power adapter reports binary bus availability (1.0 if solved voltage is
 non-NaN and within ±10%, else 0.0). A voltage sag is not interpreted as
 partial supply, so the pump is either fully fed or switched off.
 
+### Structural parameter inactivity under ON/OFF rule
+
+Under the ON/OFF capacity rule with binary power availability, certain
+efficiency parameters are **structurally inactive**: they change the rated
+electrical demand value but do not change the ON/OFF decision:
+
+* At availability = 1.0: `available_kw = rated_kw`, so `enabled = True`
+  regardless of efficiency. Changing pump efficiency, motor efficiency, or
+  power factor changes `rated_kw` but `available_kw` still equals
+  `rated_kw`, so the pump remains on.
+* At availability = 0.0: `available_kw = 0`, so `enabled = False`
+  regardless of efficiency.
+
+This means pump efficiency (0.75), motor efficiency (0.92), and power
+factor (0.95) have zero measured sensitivity to water resilience under
+this coupling model. This is a model-structure limitation, not evidence
+that these parameters are physically irrelevant. A different coupling
+rule (e.g., variable-frequency drive with affinity-law calibration) would
+make them active.
+
 ## Coordinator integration
 
 `simulation.SimulationCoordinator`:
