@@ -165,6 +165,13 @@ def _format_uncertainty_result(result: UncertaintyResult) -> str:
                 "",
             ]
         )
+    else:
+        lines.extend(
+            [
+                "Baseline reference: not available (solver failure)",
+                "",
+            ]
+        )
 
     return "\n".join(lines)
 
