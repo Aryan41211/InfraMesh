@@ -15,13 +15,92 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional, Protocol, runtime_checkable
 
 from .ids import AssetId, PortId
 from .provenance import Provenance
 from .units import Quantity, Unit
 
-from typing import Protocol, runtime_checkable
+
+class ConditionLifecycleState(str, Enum):
+    """Lifecycle state of an operating condition as it moves through the
+    adapter pipeline.
+
+    GENERATED: condition created by the coordinator/coupling.
+    RECEIVED: adapter has accepted the condition into its condition store.
+    VALIDATED: adapter has validated the condition targets a known asset.
+    APPLIED: condition has been translated into simulator state changes.
+    VERIFIED: adapter has confirmed the simulator state reflects the
+        condition.
+    REJECTED: condition was invalid and not applied.
+    UNSUPPORTED: adapter does not support this condition type.
+    UNRESOLVED: condition targets an unknown asset or port.
+    APPLICATION_FAILED: adapter attempted to apply but the simulator
+        rejected or could not represent it.
+    VERIFICATION_FAILED: condition was applied but verification against
+        simulator state failed.
+    """
+
+    GENERATED = "generated"
+    RECEIVED = "received"
+    VALIDATED = "validated"
+    APPLIED = "applied"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+    UNSUPPORTED = "unsupported"
+    UNRESOLVED = "unresolved"
+    APPLICATION_FAILED = "application_failed"
+    VERIFICATION_FAILED = "verification_failed"
+
+
+@dataclass(frozen=True)
+class ConditionApplicationResult:
+    """Result of applying one operating condition to an adapter.
+
+    Records the full lifecycle of a condition from generation through
+    physical verification. An adapter should produce one result per
+    condition it receives during a macro step, so the coordinator can
+    distinguish conditions that were merely acknowledged from conditions
+    that actually changed simulator state.
+
+    Attributes:
+        condition_key: canonical key identifying the condition (e.g.
+            consumer asset id or port id).
+        source_asset_id: asset that produced the condition, if known.
+        target_asset_id: asset the condition targets.
+        condition_type: human-readable condition type (e.g.
+            "pump_power_enabled").
+        expected_state: expected value after application (e.g. True for
+            enabled, False for disabled).
+        actual_state: actual value observed after verification, or None
+            if verification was not performed.
+        lifecycle_state: current lifecycle state of the condition.
+        failure_reason: machine-readable reason if the condition was
+            rejected, unsupported, unresolved, or failed application/
+            verification.
+        simulation_time: simulation time at which the condition was
+            applied, in seconds.
+        timestep: macro-step index at which the condition was applied.
+    """
+
+    condition_key: str
+    source_asset_id: Optional[str] = None
+    target_asset_id: Optional[str] = None
+    condition_type: str = ""
+    expected_state: Any = None
+    actual_state: Any = None
+    lifecycle_state: ConditionLifecycleState = ConditionLifecycleState.RECEIVED
+    failure_reason: Optional[str] = None
+    simulation_time: float = 0.0
+    timestep: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.condition_key:
+            raise ValueError("condition_key must be non-empty")
+        if not self.condition_type:
+            raise ValueError("condition_type must be non-empty")
+        if self.simulation_time < 0.0:
+            raise ValueError("simulation_time must be >= 0")
 
 
 class PortDirection(str, Enum):  # type: ignore[misc]
