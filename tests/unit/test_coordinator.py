@@ -22,7 +22,7 @@ from inframesh.adapters.base import AdapterResult, AdapterStatus, BaseAdapter
 from inframesh.domain.asset import Asset, AssetDomain, AssetType, AssetStatus
 from inframesh.domain.dependency import Dependency, DependencyResponse
 from inframesh.domain.ids import AssetId, DependencyId, PortId
-from inframesh.domain.port import PortDirection, ServicePort
+from inframesh.domain.port import ConditionLifecycleState, PortDirection, ServicePort
 from inframesh.domain.provenance import Provenance
 from inframesh.domain.units import KILOWATT, KILOPASCAL
 
@@ -554,6 +554,65 @@ def test_checkpoint_restore_roundtrip():
     assert coordinator.adapters_called == {"power": 2, "water": 1}
     assert coordinator.events_processed == 5
     assert coordinator.status == CoordinatorStatus.RUNNING
+
+
+def test_checkpoint_restore_preserves_condition_results():
+    """checkpoint/restore preserves condition verification lifecycle results."""
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300, seed=42)
+    )
+    coordinator.simulation_time = 3600.0
+    coordinator.condition_application_results = [
+        {
+            "condition_key": "cond:pump:335",
+            "source_asset_id": "asset:bus:10",
+            "target_asset_id": "asset:pump:335",
+            "condition_type": "pump_power_enabled",
+            "expected_state": False,
+            "configuration_state": False,
+            "solver_state": False,
+            "actual_state": False,
+            "lifecycle_state": ConditionLifecycleState.VERIFIED.value,
+            "verification_level": 4,
+            "failure_reason": None,
+            "solver_executed": True,
+            "solver_error_code": None,
+            "effect_verified": True,
+            "effect_measure": {"pump_flow_max_m3s": 0.0},
+            "simulation_time": 3600.0,
+            "timestep": 1,
+            "adapter": "water",
+        }
+    ]
+    coordinator.unconsumed_coupling_conditions = [
+        {
+            "simulation_time": 3600.0,
+            "adapter": "water",
+            "unconsumed_keys": ["cond:pump:unknown"],
+        }
+    ]
+
+    checkpoint = coordinator.checkpoint()
+
+    # Mutate state, then restore.
+    coordinator.condition_application_results = []
+    coordinator.unconsumed_coupling_conditions = []
+    coordinator.simulation_time = 999.0
+
+    coordinator.restore_from_checkpoint(checkpoint)
+
+    assert coordinator.simulation_time == 3600.0
+    assert len(coordinator.condition_application_results) == 1
+    restored = coordinator.condition_application_results[0]
+    assert restored["condition_key"] == "cond:pump:335"
+    assert restored["verification_level"] == 4
+    assert restored["lifecycle_state"] == ConditionLifecycleState.VERIFIED.value
+    assert restored["solver_state"] is False
+    assert restored["effect_verified"] is True
+    assert len(coordinator.unconsumed_coupling_conditions) == 1
+    assert coordinator.unconsumed_coupling_conditions[0]["unconsumed_keys"] == [
+        "cond:pump:unknown"
+    ]
 
 
 def test_checkpoint_missing_fields_raises():
