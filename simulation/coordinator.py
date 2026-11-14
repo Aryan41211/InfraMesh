@@ -17,9 +17,12 @@ from enum import Enum
 from typing import Any, Optional
 
 from adapters.base import BaseAdapter
+from coupling.contracts import PumpPowerDecision, PumpResponseModel
+from coupling.pump_power import PumpPowerCoupling
 from domain.dependency import Dependency, DependencyResponse
 from domain.graph import DependencyGraph, CycleError
-from domain.ids import PortId
+from domain.ids import AssetId, PortId
+from domain.provenance import Provenance
 from domain.serialization import model_hash
 
 from .event import EventType, SimulationEvent
@@ -78,6 +81,20 @@ class PendingChange:
 
 
 @dataclass
+class ServiceHistoryPoint:
+    """Domain service availability sampled after one macro step.
+
+    Attributes:
+        simulation_time: end of the macro step in seconds. Solver results
+            produced by the step apply to the interval ending here.
+        services: adapter name -> domain service availability in [0, 1].
+    """
+
+    simulation_time: float
+    services: dict[str, float]
+
+
+@dataclass
 class CoordinatorConfig:
     """Configuration for the simulation coordinator.
 
@@ -121,6 +138,12 @@ class SimulationCoordinator:
         self.dependency_evaluations: list[DependencyEvaluation] = []
         # Scheduled availability changes waiting for their delay to elapse.
         self._pending_changes: list[PendingChange] = []
+        # Pump couplings evaluated by the coordinator (supplier -> consumer).
+        self.pump_couplings: list[PumpPowerCoupling] = []
+        self.coupling_evaluations: list[PumpPowerDecision] = []
+        # Domain service availability sampled after each macro step.
+        self.service_history: list[ServiceHistoryPoint] = []
+        self._last_error: Optional[str] = None
 
     def register_adapter(self, name: str, adapter: BaseAdapter) -> None:
         """Register a domain adapter with the coordinator.
@@ -138,6 +161,30 @@ class SimulationCoordinator:
         Dependencies are evaluated in DAG order at each macro boundary.
         """
         self.dependencies.append(dependency)
+
+    def register_pump_coupling(self, coupling: PumpPowerCoupling) -> None:
+        """Register an electricity-to-water pump coupling.
+
+        The coupling is evaluated at each macro boundary after its
+        supplier adapter has stepped and before its consumer adapter
+        steps. Adapter execution is topologically ordered by the coupling
+        graph, so the supplier's availability is always current.
+
+        Args:
+            coupling: pump coupling to register.
+
+        Raises:
+            ValueError: if a coupling with the same identifier is already
+                registered.
+        """
+        if any(
+            existing.coupling_id == coupling.coupling_id
+            for existing in self.pump_couplings
+        ):
+            raise ValueError(
+                f"Coupling already registered: {coupling.coupling_id}"
+            )
+        self.pump_couplings.append(coupling)
 
     def schedule_event(
         self,
@@ -183,6 +230,7 @@ class SimulationCoordinator:
         self.status = CoordinatorStatus.RUNNING
         self.simulation_time = 0.0
         self.events_processed = 0
+        self._last_error = None
 
         # Initialize port availability from adapter results (all ports start
         # at their declared availability, default 1.0).
@@ -196,6 +244,12 @@ class SimulationCoordinator:
         # Reset per-run propagation state.
         self.dependency_evaluations = []
         self._pending_changes = []
+        self.coupling_evaluations = []
+        self.service_history = []
+
+        # Validate coupling registration and adapter ordering before the
+        # first step. A cycle or unknown coupling asset aborts the run.
+        self._ordered_adapters()
 
         # Build dependency graph and validate acyclicity (ADR-006)
         dep_graph = DependencyGraph()
@@ -241,6 +295,14 @@ class SimulationCoordinator:
                 self.status = CoordinatorStatus.COMPLETED
                 break
 
+            if event.event_type in (
+                EventType.POWER_DISRUPTION,
+                EventType.WATER_DISRUPTION,
+                EventType.REPAIR_COMPLETE,
+            ):
+                self._dispatch_event(event)
+                continue
+
             if event.event_type == EventType.MACRO_BOUNDARY:
                 self._handle_macro_boundary(event)
 
@@ -285,39 +347,226 @@ class SimulationCoordinator:
             dependency_evaluations=len(self.dependency_evaluations),
             failed_ports=[p.value for p in failed_ports],
             ports_reduced_availability=ports_reduced,
+            coupling_evaluations=len(self.coupling_evaluations),
+            coupling_definitions=[
+                coupling.provenance_record()
+                for coupling in self.pump_couplings
+            ],
+            service_history=[
+                asdict(point) for point in self.service_history
+            ],
         )
 
         return self._manifest
 
     def _handle_macro_boundary(self, event: SimulationEvent) -> None:
-        """Handle a macro boundary event: call all registered adapters.
+        """Handle a macro boundary event.
 
-        Each adapter that has been built (status READY or VALIDATED)
-        is called at this boundary. Adapter call counts are tracked.
-        Port availability is refreshed from adapter results before
-        dependency propagation runs.
+        Adapters are stepped in coupling topological order. A consumer
+        adapter receives the pump decisions produced from its supplier's
+        freshly refreshed port availability. Service availability is
+        sampled after each step and recorded at the end of the step.
+
+        The terminal boundary (t >= horizon) counts the adapter call but
+        does not step solver-backed adapters, so the simulation never runs
+        beyond the configured horizon.
         """
-        for name, adapter in self.adapters.items():
-            if adapter.is_ready():
-                self.adapters_called[name] += 1
-                # Adapter has already been built; we record the call.
-                # In P4+, the coordinator would pass boundary conditions
-                # to the adapter and collect outputs.
+        t = event.simulation_time
+        macro_step = self.config.macro_step_seconds
+        terminal = t >= self.config.horizon_seconds - 1e-9
 
-        # Refresh port availability from the latest adapter results so
-        # solver-driven changes (e.g. a tripped generator) are reflected
-        # before dependency propagation.
-        for name, adapter in self.adapters.items():
-            result = adapter.last_result()
-            if result is not None:
-                for port in result.ports:
-                    self.port_availability[port.port_id] = port.availability
+        ordered = self._ordered_adapters()
+        asset_to_adapter = self._asset_to_adapter()
+        evaluated: set[str] = set()
+        conditions_by_adapter: dict[str, dict[Any, Any]] = {
+            name: {} for name, _ in ordered
+        }
+
+        for name, adapter in ordered:
+            if not adapter.is_ready():
+                continue
+            self.adapters_called[name] += 1
+            if terminal:
+                continue
+
+            # Evaluate couplings whose consumer is this adapter. The
+            # supplier has already stepped because adapters are ordered.
+            for coupling in self.pump_couplings:
+                if coupling.coupling_id in evaluated:
+                    continue
+                consumer_adapter = asset_to_adapter.get(
+                    coupling.consumer_asset_id.value
+                )
+                if consumer_adapter != name:
+                    continue
+                decision = self._evaluate_pump_coupling(coupling, t)
+                conditions_by_adapter[name][
+                    coupling.consumer_asset_id
+                ] = decision
+                evaluated.add(coupling.coupling_id)
+
+            conditions = conditions_by_adapter[name] or None
+            self._step_adapter(name, adapter, t, macro_step, conditions)
+            self._refresh_availability_from(adapter)
+
+        if not terminal:
+            # Couplings whose consumer is not a registered adapter are
+            # still evaluated so the run records the decision.
+            for coupling in self.pump_couplings:
+                if coupling.coupling_id not in evaluated:
+                    self._evaluate_pump_coupling(coupling, t)
+            self._record_service_history(t + macro_step)
 
         # Apply any pending delayed changes that have come due.
         self._apply_pending_changes()
 
         if self.config.enable_dependencies and self.dependencies:
             self._evaluate_dependencies()
+
+    def _ordered_adapters(self) -> list[tuple[str, BaseAdapter]]:
+        """Return adapters in coupling topological order.
+
+        Ties are broken by registration order so runs are deterministic.
+        Raises RuntimeError if the coupling graph contains a cycle or
+        references an asset no adapter exposes.
+        """
+        names = list(self.adapters)
+        if not self.pump_couplings:
+            return [(name, self.adapters[name]) for name in names]
+
+        asset_to_adapter = self._asset_to_adapter()
+        adjacency: dict[str, set[str]] = {name: set() for name in names}
+        indegree: dict[str, int] = {name: 0 for name in names}
+        for coupling in self.pump_couplings:
+            supplier = asset_to_adapter.get(coupling.supplier_asset_id.value)
+            consumer = asset_to_adapter.get(coupling.consumer_asset_id.value)
+            if supplier is None or consumer is None:
+                self.status = CoordinatorStatus.FAILED
+                raise RuntimeError(
+                    "Pump coupling references an asset not exposed by any "
+                    f"registered adapter: {coupling.coupling_id}"
+                )
+            if supplier == consumer:
+                continue
+            if consumer not in adjacency[supplier]:
+                adjacency[supplier].add(consumer)
+                indegree[consumer] += 1
+
+        order: list[str] = []
+        remaining = list(names)
+        while remaining:
+            ready = [name for name in remaining if indegree[name] == 0]
+            if not ready:
+                self.status = CoordinatorStatus.FAILED
+                raise RuntimeError(
+                    "Coupling graph contains a cycle (ADR-006). "
+                    "Run aborted."
+                )
+            node = ready[0]
+            order.append(node)
+            remaining.remove(node)
+            for consumer in sorted(adjacency[node]):
+                indegree[consumer] -= 1
+
+        return [(name, self.adapters[name]) for name in order]
+
+    def _asset_to_adapter(self) -> dict[str, str]:
+        """Map canonical asset ID values to the adapter that exposes them."""
+        mapping: dict[str, str] = {}
+        for name, adapter in self.adapters.items():
+            last_result = getattr(adapter, "last_result", None)
+            result = last_result() if callable(last_result) else None
+            if result is None:
+                continue
+            for asset in result.assets:
+                mapping[asset.asset_id.value] = name
+        return mapping
+
+    def _evaluate_pump_coupling(
+        self, coupling: PumpPowerCoupling, simulation_time: float
+    ) -> PumpPowerDecision:
+        """Evaluate one pump coupling and record the decision."""
+        availability = self.port_availability.get(
+            coupling.supplier_port_id, 1.0
+        )
+        decision = coupling.evaluate(simulation_time, availability)
+        self.coupling_evaluations.append(decision)
+        return decision
+
+    def _step_adapter(
+        self,
+        name: str,
+        adapter: BaseAdapter,
+        simulation_time: float,
+        macro_step_seconds: int,
+        conditions: Optional[dict[Any, Any]],
+    ) -> None:
+        """Step one adapter, converting failures into a failed run."""
+        if not getattr(adapter, "supports_stepping", False):
+            return
+        step = getattr(adapter, "step", None)
+        if not callable(step):
+            return
+        try:
+            step(simulation_time, macro_step_seconds, conditions=conditions)
+        except Exception as exc:
+            self.status = CoordinatorStatus.FAILED
+            self._last_error = (
+                f"{name} adapter step failed at t={simulation_time}: {exc}"
+            )
+            raise RuntimeError(self._last_error) from exc
+
+    def _refresh_availability_from(self, adapter: BaseAdapter) -> None:
+        """Refresh the port registry from an adapter's latest result."""
+        last_result = getattr(adapter, "last_result", None)
+        result = last_result() if callable(last_result) else None
+        if result is None:
+            return
+        for port in result.ports:
+            self.port_availability[port.port_id] = port.availability
+
+    def _record_service_history(self, simulation_time: float) -> None:
+        """Sample domain service availability after a macro step."""
+        services: dict[str, float] = {}
+        for name, adapter in self.adapters.items():
+            getter = getattr(adapter, "service_availability", None)
+            if not callable(getter):
+                continue
+            value = getter()
+            if value is not None:
+                services[name] = float(value)
+        self.service_history.append(
+            ServiceHistoryPoint(
+                simulation_time=simulation_time, services=services
+            )
+        )
+
+    def _dispatch_event(self, event: SimulationEvent) -> None:
+        """Dispatch a disruption or repair event to its target adapter."""
+        if event.target_adapter is not None:
+            if event.target_adapter not in self.adapters:
+                self.status = CoordinatorStatus.FAILED
+                raise RuntimeError(
+                    "Event targets unknown adapter: "
+                    f"{event.target_adapter!r}"
+                )
+            targets = [event.target_adapter]
+        else:
+            targets = list(self.adapters)
+
+        for name in targets:
+            handler = getattr(self.adapters[name], "handle_event", None)
+            if not callable(handler):
+                continue
+            try:
+                handler(event)
+            except Exception as exc:
+                self.status = CoordinatorStatus.FAILED
+                self._last_error = (
+                    f"{name} adapter failed to handle event "
+                    f"{event.event_id} at t={event.simulation_time}: {exc}"
+                )
+                raise RuntimeError(self._last_error) from exc
 
     def _evaluate_dependencies(self) -> None:
         """Evaluate dependency edges in DAG order.
@@ -518,6 +767,14 @@ class SimulationCoordinator:
             "pending_changes": [
                 asdict(c) for c in self._pending_changes
             ],
+            "coupling_evaluations": [
+                decision.as_dict()
+                for decision in self.coupling_evaluations
+            ],
+            "service_history": [
+                asdict(point) for point in self.service_history
+            ],
+            "last_error": self._last_error,
             "status": self.status.value,
         }
 
@@ -559,3 +816,37 @@ class SimulationCoordinator:
         self._pending_changes = [
             PendingChange(**c) for c in checkpoint.get("pending_changes", [])
         ]
+
+        # Restore pump coupling decisions and service history.
+        self.coupling_evaluations = [
+            PumpPowerDecision(
+                coupling_id=decision["coupling_id"],
+                pump_asset_id=AssetId(decision["pump_asset_id"]),
+                simulation_time=float(decision["simulation_time"]),
+                supplier_availability=float(
+                    decision["supplier_availability"]
+                ),
+                available_power_kw=float(decision["available_power_kw"]),
+                rated_power_kw=float(decision["rated_power_kw"]),
+                enabled=bool(decision["enabled"]),
+                response_model=PumpResponseModel(
+                    decision["response_model"]
+                ),
+                reason=decision["reason"],
+                provenance=Provenance(
+                    decision.get("provenance", Provenance.DERIVED.value)
+                ),
+            )
+            for decision in checkpoint.get("coupling_evaluations", [])
+        ]
+        self.service_history = [
+            ServiceHistoryPoint(
+                simulation_time=float(point["simulation_time"]),
+                services={
+                    str(name): float(value)
+                    for name, value in point.get("services", {}).items()
+                },
+            )
+            for point in checkpoint.get("service_history", [])
+        ]
+        self._last_error = checkpoint.get("last_error")
