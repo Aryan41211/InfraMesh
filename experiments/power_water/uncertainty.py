@@ -22,11 +22,9 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field
-from typing import Optional
 
 from experiments.power_water.config import ExperimentConfig
 from experiments.power_water.sensitivity import _run_coupled_experiment
-from metrics.monte_carlo import MonteCarloResilience, MonteCarloResilienceResult
 from metrics.service_curve import ServiceCurve, ServiceCurvePoint
 
 
