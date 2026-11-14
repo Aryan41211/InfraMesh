@@ -70,6 +70,7 @@ class BaseAdapter:
         self.config = config or {}
         self.status = AdapterStatus.NOT_READY
         self._last_result: Optional[AdapterResult] = None
+        self._operating_conditions: dict[Any, Any] = {}
 
     @property
     def solver_name(self) -> str:
@@ -121,3 +122,69 @@ class BaseAdapter:
     def last_result(self) -> Optional[AdapterResult]:
         """Return the last build/validate result."""
         return self._last_result
+
+    def apply_operating_conditions(
+        self, conditions: Optional[dict[Any, Any]] = None
+    ) -> None:
+        """Accept boundary conditions from the coordinator.
+
+        Coupled adapters receive typed operating conditions (for example,
+        pump enabled/disabled states) before :meth:`step`. The default
+        implementation stores the conditions without acting on them, so
+        uncoupled adapters remain valid.
+
+        Args:
+            conditions: mapping of canonical consumer identifiers to the
+                operating condition for the coming macro step.
+        """
+        self._operating_conditions = dict(conditions or {})
+
+    def step(
+        self,
+        simulation_time: float,
+        macro_step_seconds: int,
+        conditions: Optional[dict[Any, Any]] = None,
+    ) -> Optional[AdapterResult]:
+        """Advance the adapter by one macro step.
+
+        The coordinator is the single simulation clock; adapters never
+        advance time themselves. The default implementation is a no-op
+        that returns the last result, preserving the behaviour of
+        adapters that are not solver-backed.
+
+        Args:
+            simulation_time: start of the macro step in seconds.
+            macro_step_seconds: macro-step duration in seconds.
+            conditions: optional operating conditions for this step. When
+                omitted, the conditions passed to
+                :meth:`apply_operating_conditions` are used.
+
+        Returns:
+            The updated :class:`AdapterResult`, or None when the adapter
+            has not been built.
+        """
+        if conditions is not None:
+            self.apply_operating_conditions(conditions)
+        return self._last_result
+
+    def handle_event(self, event: Any) -> None:
+        """Handle an exogenous or repair event targeted at this adapter.
+
+        The default implementation ignores events. Solver-backed adapters
+        override it to apply network state changes (for example, taking a
+        line out of service).
+
+        Args:
+            event: a ``SimulationEvent`` dispatched by the coordinator.
+        """
+        return None
+
+    def service_availability(self) -> Optional[float]:
+        """Return the domain-level service availability in [0, 1].
+
+        This is a scalar summary of how well the adapter's domain is
+        serving its demand at the last solved step. It is used by the
+        coordinator to build a service history. Adapters that do not
+        define a service level return None.
+        """
+        return None
