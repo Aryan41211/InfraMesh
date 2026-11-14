@@ -12,3 +12,19 @@ adapters:
 This package depends only on ``domain``; it must not import adapters or
 solvers. The simulation coordinator owns coupling evaluation ordering.
 """
+
+from .contracts import (
+    CouplingPortPair,
+    PumpPowerDecision,
+    PumpRating,
+    PumpResponseModel,
+)
+from .pump_power import PumpPowerCoupling
+
+__all__ = [
+    "CouplingPortPair",
+    "PumpPowerCoupling",
+    "PumpPowerDecision",
+    "PumpRating",
+    "PumpResponseModel",
+]
