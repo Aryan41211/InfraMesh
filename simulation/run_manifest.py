@@ -54,6 +54,11 @@ class RunManifest:
     # Domain service availability sampled after each macro step:
     # [{"simulation_time": seconds, "services": {adapter: availability}}].
     service_history: list[dict[str, Any]] = field(default_factory=list)
+    # Coupling conditions passed to adapters but not consumed, recorded
+    # per macro step to detect silent coupling failures.
+    unconsumed_coupling_conditions: list[dict[str, Any]] = field(
+        default_factory=list
+    )
 
     def manifest_hash(self) -> str:
         """Return the SHA-256 hash of this manifest content.
@@ -91,5 +96,6 @@ class RunManifest:
             "coupling_evaluations": self.coupling_evaluations,
             "coupling_definitions": self.coupling_definitions,
             "service_history": self.service_history,
+            "unconsumed_coupling_conditions": self.unconsumed_coupling_conditions,
             "manifest_hash": self.manifest_hash(),
         }
