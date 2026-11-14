@@ -26,10 +26,11 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 382 (all passing locally)
+- **Total tests:** 401 (all passing locally); 414 including the 13 P0
+  evidence tests run by the full suite.
 - test_adapter_base.py: 9
 - test_api.py: 30
-- test_coordinator.py: 22
+- test_coordinator.py: 26
 - test_dependency_evaluator.py: 14
 - test_dependency_propagation.py: 17
 - test_domain.py: 22
@@ -39,6 +40,8 @@ workstream *within* P1, not a separate phase.
 - test_p1_audit.py: 10
 - test_power_adapter.py: 17
 - test_power_flow_assessment.py: 28
+- test_power_water_integration.py: 3
+- test_pump_coupling.py: 12
 - test_recovery.py: 19
 - test_scenario.py: 9
 - test_security.py: 12
@@ -279,6 +282,33 @@ structures; no external geospatial libraries are required.
 | Power | pandapower | Yes | Yes | Yes (IEEE 30-bus) |
 | Water | WNTR/EPANET | Yes | Yes | Yes (Net3) |
 | Transport | NetworkX | Yes | Yes | Yes |
+
+## Electricity-to-water experiment (experiments/power_water)
+
+A reproducible power→pump→water cascade experiment using the real
+coordinator, pandapower (IEEE 30-bus) and WNTR (Net3). Pump 335 is coupled
+to IEEE 30-bus bus 10; pump 10 (Lake source) is forced out of service.
+
+Default scenario: 1 h macro step, 48 h horizon, power outage t = 6 h
+(line 12 removed), repair t = 30 h (line 12 restored).
+
+Measured results (solver-backed, full 48 h run):
+
+| Mode | Water mean service | Water resilience |
+|---|---|---|
+| Isolated (pump always on) | 1.0 | 1.0 |
+| Coupled (power → pump 335) | 0.6656 | 0.6656 |
+
+Coupled water service: 1.0 until hour 10, 0.999 at hour 11,
+0.983 / 0.982 / 0.983 hours 12–14, 0.0 hours 15–30, recovery to 1.0
+from hour 31. Mean service ≈ 0.666. Power mean service 0.9833 both modes.
+
+Cumulative water deficit increase (coupled − isolated):
+57,788.7454 service-seconds. Water resilience loss: 0.3344.
+
+Artefacts are written to gitignored `outputs/power_water/` and never
+committed. See `architecture/electricity_water_coupling.md` and
+`experiments/power_water/README.md`.
 
 ## API Endpoints
 
