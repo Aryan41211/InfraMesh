@@ -427,6 +427,37 @@ Implementation: `experiments/power_water/uncertainty.py`.
 Tests: `tests/test_power_water_uncertainty.py` (unit) and
 `tests/test_power_water_uncertainty_integration.py` (solver-backed).
 
+### Recovery strategy comparison (2026-11-14)
+
+Recovery policies (FIFO, shortest-duration, criticality-first,
+dependency-aware) were compared on a multi-task repair scenario derived
+from the power->water cascade, using the existing recovery.Scheduler.
+Four repair tasks (line 12, pump 335, water pipe, transformer) with two
+electrical crews and one water crew. All failures at t=6 h.
+
+| Policy | Makespan (h) | Total Downtime (h) | Avg Resource Util. |
+|---|---|---|---|
+| FIFO | 16.00 | 15.50 | 0.312 |
+| Shortest duration | 16.00 | 12.50 | 0.312 |
+| Criticality-first | 16.00 | 12.50 | 0.312 |
+| Dependency-aware | 16.00 | 12.50 | 0.312 |
+
+**Key finding:** All policies have identical makespan (16.0 h) because
+tasks are executed sequentially by one effective crew. Shortest-duration,
+criticality-first, and dependency-aware policies reduce total downtime
+by 3.0 h (19%) vs FIFO by doing shorter/critical tasks first.
+Dependency-aware and criticality-first produce identical schedules
+(line 12 → pump 335 → transformer → pipe) because line 12 has both the
+highest criticality (0.9) and unblocks the most downstream assets.
+
+Limitation: the recovery scheduler does not match task required_skill to
+resource skill, so water tasks may be assigned to electrical crews. This
+is a pre-existing scheduler limitation, not introduced by this work.
+
+Implementation: `experiments/power_water/recovery.py`.
+Tests: `tests/test_power_water_recovery.py` (unit) and
+`tests/test_power_water_recovery_integration.py` (scheduler-backed).
+
 ## API Endpoints
 
 
