@@ -91,6 +91,10 @@ class BaseAdapter:
         # coordinator steps only these adapters; synthetic builds and
         # mock adapters remain call-counted but are not advanced.
         self.supports_stepping: bool = False
+        # Simulation time and macro-step index of the current step.
+        # Used by adapters when recording condition application results.
+        self._simulation_time: float = 0.0
+        self._timestep: int = 0
 
     @property
     def solver_name(self) -> str:
@@ -203,6 +207,16 @@ class BaseAdapter:
         """
         return list(self._applied_condition_results)
 
+    @property
+    def simulation_time(self) -> float:
+        """Simulation time of the current macro step, in seconds."""
+        return self._simulation_time
+
+    @property
+    def timestep(self) -> int:
+        """Macro-step index of the current step."""
+        return self._timestep
+
     def record_condition_result(
         self,
         condition_key: str,
@@ -292,6 +306,8 @@ class BaseAdapter:
         # for this step.
         self._consumed_condition_keys = set()
         self._applied_condition_results = []
+        self._simulation_time = float(simulation_time)
+        self._timestep = int(simulation_time / macro_step_seconds)
         if conditions is not None:
             self.apply_operating_conditions(conditions)
         return self._last_result
