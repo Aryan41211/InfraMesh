@@ -14,7 +14,8 @@ See adapters/water/README.md for installation and licensing requirements.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import copy
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
 from domain.asset import Asset, AssetDomain, AssetType, AssetStatus
@@ -62,11 +63,27 @@ class WaterAdapterConfig:
         macro_step_seconds: simulation macro-step in seconds.
         reporting_timestep_hours: WNTR reporting timestep in hours.
         provenance: default provenance class for imported assets.
+        demand_model: WNTR demand model (``"PDD"`` or ``"DDA"``).
+        minimum_pressure_m: PDD pressure at which delivered demand is zero.
+        required_pressure_m: PDD pressure at which demand is fully met.
+        pressure_exponent: PDD exponent applied to the pressure ratio.
+        remove_controls: remove all model controls before stepping. The
+            coordinator owns pump operating conditions, so solver-native
+            time controls would otherwise compete with the coupling.
+        forced_link_status: link name -> ``"open"`` or ``"closed"``. Used
+            to isolate a scenario pathway (for example, forcing an
+            uncoupled source pump closed).
     """
 
     macro_step_seconds: int = 300
     reporting_timestep_hours: float = 1.0
     provenance: str = "benchmark"
+    demand_model: str = "PDD"
+    minimum_pressure_m: float = 0.0
+    required_pressure_m: float = 20.0
+    pressure_exponent: float = 0.5
+    remove_controls: bool = True
+    forced_link_status: dict[str, str] = field(default_factory=dict)
 
 
 class WaterAdapter(BaseAdapter):
@@ -90,6 +107,16 @@ class WaterAdapter(BaseAdapter):
         self._last_wn: Optional[Any] = None
         self._last_results: Optional[Any] = None
         self._last_assessment: Optional[HydraulicAssessment] = None
+        # Solver-backed stepping state.
+        self._template_wn: Optional[Any] = None
+        self._tank_levels: dict[str, float] = {}
+        self._pump_states: dict[str, bool] = {}
+        self._link_overrides: dict[str, bool] = {}
+        self._pump_link_by_asset: dict[str, str] = {}
+        self._pump_link_by_name: dict[str, str] = {}
+        self._junction_name_by_port: dict[PortId, str] = {}
+        self._pump_port_by_name: dict[str, PortId] = {}
+        self._service_availability: Optional[float] = None
 
     @property
     def solver_name(self) -> str:
@@ -136,6 +163,18 @@ class WaterAdapter(BaseAdapter):
         dependencies: list[Dependency] = []
 
         prov = Provenance(self.config.provenance)
+
+        # Synthetic builds are not solver-backed: clear any stepping state
+        # left by a previous real-network build.
+        self._template_wn = None
+        self._tank_levels.clear()
+        self._pump_states.clear()
+        self._link_overrides.clear()
+        self._pump_link_by_asset.clear()
+        self._pump_link_by_name.clear()
+        self._junction_name_by_port.clear()
+        self._pump_port_by_name.clear()
+        self._service_availability = None
 
         # ---- Reservoir ----
         reservoir = Asset(
@@ -403,6 +442,21 @@ class WaterAdapter(BaseAdapter):
         dependencies: list[Dependency] = []
         prov = Provenance(self.config.provenance)
 
+        # Solver-element maps and stepping state are rebuilt for every
+        # build so a stale network cannot leak into a new model.
+        self._pump_link_by_asset.clear()
+        self._pump_link_by_name.clear()
+        self._junction_name_by_port.clear()
+        self._pump_port_by_name.clear()
+        self._pump_states.clear()
+        self._link_overrides.clear()
+        self._service_availability = None
+        self._template_wn = self._prepare_template(wn)
+        self._tank_levels = {
+            name: float(self._template_wn.get_node(name).init_level)
+            for name in self._template_wn.tank_name_list
+        }
+
         # Junctions
         for jname, jnode in wn.junctions():
             asset = Asset(
@@ -414,10 +468,11 @@ class WaterAdapter(BaseAdapter):
                 provenance=prov,
                 properties={"elevation_m": float(jnode.elevation)},
             )
+            port_id = PortId.generate(asset.asset_id, "pressure_consumed")
             assets.append(asset)
             ports.append(
                 ServicePort(
-                    port_id=PortId.generate(asset.asset_id, "pressure_consumed"),
+                    port_id=port_id,
                     asset_id=asset.asset_id,
                     direction=PortDirection.CONSUMES,
                     service_type="pressure",
@@ -427,6 +482,7 @@ class WaterAdapter(BaseAdapter):
                     provenance=prov,
                 )
             )
+            self._junction_name_by_port[port_id] = jname
 
         # Pipes
         for pname, pipe in wn.pipes():
@@ -468,10 +524,11 @@ class WaterAdapter(BaseAdapter):
                 provenance=prov,
                 properties={"power_kw": 0.0, "head_m": 0.0},
             )
+            port_id = PortId.generate(asset.asset_id, "water_flow")
             assets.append(asset)
             ports.append(
                 ServicePort(
-                    port_id=PortId.generate(asset.asset_id, "water_flow"),
+                    port_id=port_id,
                     asset_id=asset.asset_id,
                     direction=PortDirection.PROVIDES,
                     service_type="water_flow",
@@ -481,6 +538,9 @@ class WaterAdapter(BaseAdapter):
                     provenance=prov,
                 )
             )
+            self._pump_link_by_asset[asset.asset_id.value] = pname
+            self._pump_link_by_name[pname] = pname
+            self._pump_port_by_name[pname] = port_id
 
         # Tanks
         for tname, tank in wn.tanks():
@@ -635,6 +695,270 @@ class WaterAdapter(BaseAdapter):
     def get_hydraulic_assessment(self) -> Optional[HydraulicAssessment]:
         """Return the last hydraulic assessment, or None if not yet run."""
         return self._last_assessment
+
+    # ------------------------------------------------------------------
+    # Coupled operation
+    # ------------------------------------------------------------------
+
+    def _prepare_template(self, wn: Any) -> Any:
+        """Return a deep-copied, step-ready WNTR template.
+
+        The caller's network is never mutated. The template removes
+        solver-native controls (the coordinator owns pump states), applies
+        the configured PDD demand model and timesteps, and forces any
+        scenario links open or closed.
+        """
+        from wntr.network.elements import LinkStatus
+
+        template = copy.deepcopy(wn)
+        if self.config.remove_controls:
+            for control_name in list(template.control_name_list):
+                template.remove_control(control_name)
+        step = int(self.config.macro_step_seconds)
+        template.options.time.hydraulic_timestep = step
+        template.options.time.report_timestep = step
+        template.options.hydraulic.demand_model = self.config.demand_model
+        template.options.hydraulic.minimum_pressure = float(
+            self.config.minimum_pressure_m
+        )
+        template.options.hydraulic.required_pressure = float(
+            self.config.required_pressure_m
+        )
+        template.options.hydraulic.pressure_exponent = float(
+            self.config.pressure_exponent
+        )
+        for name, status in self.config.forced_link_status.items():
+            link = template.get_link(name)
+            link.initial_status = (
+                LinkStatus.Open
+                if str(status).strip().lower() == "open"
+                else LinkStatus.Closed
+            )
+        return template
+
+    def _resolve_pump_link(self, key: Any) -> Optional[str]:
+        """Resolve a canonical asset id or link name to a pump link name."""
+        if key is None:
+            return None
+        text = getattr(key, "value", None) or str(key)
+        if text in self._pump_link_by_asset:
+            return self._pump_link_by_asset[text]
+        if text in self._pump_link_by_name:
+            return self._pump_link_by_name[text]
+        return None
+
+    def apply_operating_conditions(
+        self, conditions: Optional[dict[Any, Any]] = None
+    ) -> None:
+        """Translate pump decisions into WNTR link states.
+
+        Each condition must expose a boolean ``enabled`` attribute (for
+        example a :class:`coupling.PumpPowerDecision`). A pump is opened
+        only when enabled and closed otherwise; partial power is never
+        translated into partial flow.
+        """
+        super().apply_operating_conditions(conditions)
+        for key, condition in self._operating_conditions.items():
+            link_name = self._resolve_pump_link(key)
+            if link_name is None:
+                raise AdapterValidationError(
+                    f"Operating condition targets unknown pump: {key!r}"
+                )
+            enabled = getattr(condition, "enabled", None)
+            if not isinstance(enabled, bool):
+                raise AdapterValidationError(
+                    "Pump operating condition must expose a boolean "
+                    f"'enabled' attribute, got {type(condition).__name__}"
+                )
+            self._pump_states[link_name] = enabled
+
+    def _apply_link_states(self, wn: Any) -> None:
+        """Apply pump decisions and exogenous link overrides to a step."""
+        from wntr.network.elements import LinkStatus
+
+        for link_name, enabled in self._pump_states.items():
+            wn.get_link(link_name).initial_status = (
+                LinkStatus.Open if enabled else LinkStatus.Closed
+            )
+        for link_name, enabled in self._link_overrides.items():
+            wn.get_link(link_name).initial_status = (
+                LinkStatus.Open if enabled else LinkStatus.Closed
+            )
+
+    def _link_enabled(self, link_name: str) -> bool:
+        """Return the effective service state of a link at the last step."""
+        from wntr.network.elements import LinkStatus
+
+        if link_name in self._link_overrides:
+            return self._link_overrides[link_name]
+        if link_name in self._pump_states:
+            return self._pump_states[link_name]
+        if self._template_wn is None:
+            return True
+        link = self._template_wn.get_link(link_name)
+        return link.initial_status == LinkStatus.Open
+
+    def _carry_tank_levels(self, wn: Any, results: Any) -> None:
+        """Carry solved tank levels into the next macro step."""
+        head = results.node["head"]
+        last = len(head) - 1
+        for tank_name in wn.tank_name_list:
+            tank = wn.get_node(tank_name)
+            level = float(head[tank_name].iloc[last]) - float(tank.elevation)
+            self._tank_levels[tank_name] = max(
+                float(tank.min_level), min(float(tank.max_level), level)
+            )
+
+    def _refresh_service(
+        self,
+        simulation_time: float,
+        macro_step_seconds: int,
+        wn: Any,
+        results: Any,
+    ) -> None:
+        """Update domain service availability and canonical port availability.
+
+        System service is the solver's delivered demand divided by the
+        demand required at the end of the step. It is a solver output, not
+        a synthetic pressure model. Junction port availability is binary:
+        a junction is available only when its solved pressure meets the
+        configured required pressure.
+        """
+        result = self._last_result
+        if result is None:
+            return
+        junction_names = list(wn.junction_name_list)
+        last = len(results.node["demand"]) - 1
+        delivered = float(
+            results.node["demand"][junction_names].iloc[last].sum()
+        )
+        required = sum(
+            float(wn.get_node(name).demand_timeseries_list.at(
+                simulation_time + macro_step_seconds
+            ))
+            for name in junction_names
+        )
+        self._service_availability = (
+            min(1.0, delivered / required) if required > 0.0 else 1.0
+        )
+
+        pressure = results.node["pressure"]
+        availability: dict[PortId, float] = {}
+        for port_id, junction_name in self._junction_name_by_port.items():
+            value = float(pressure[junction_name].iloc[last])
+            availability[port_id] = (
+                1.0 if value >= self.config.required_pressure_m else 0.0
+            )
+        for link_name, port_id in self._pump_port_by_name.items():
+            availability[port_id] = 1.0 if self._link_enabled(link_name) else 0.0
+
+        result.ports = [
+            replace(port, availability=availability[port.port_id])
+            if port.port_id in availability
+            else port
+            for port in result.ports
+        ]
+
+    def handle_event(self, event: Any) -> None:
+        """Apply a water disruption or repair event to a link.
+
+        Adapters do not import the simulation package, so the event type is
+        compared by its string value. Only pump and pipe outages are
+        supported.
+        """
+        event_type = getattr(getattr(event, "event_type", None), "value", None)
+        if event_type not in ("water_disruption", "repair_complete"):
+            return
+        if self._template_wn is None:
+            raise AdapterValidationError(
+                "No WNTR template available. Call build(wn) first."
+            )
+        parameters = getattr(event, "parameters", None) or {}
+        element_type = parameters.get("element_type")
+        if element_type not in ("pump", "pipe"):
+            raise AdapterValidationError(
+                "Water adapter only supports pump/pipe events, got "
+                f"element_type={element_type!r} for event "
+                f"{getattr(event, 'event_id', '?')}"
+            )
+        link_name = parameters.get("element_key")
+        if link_name is None:
+            link_name = parameters.get("element_index")
+        if link_name is None or str(link_name) not in self._template_wn.link_name_list:
+            raise AdapterValidationError(
+                f"Unknown water link in event: {link_name!r}"
+            )
+        self._link_overrides[str(link_name)] = event_type == "repair_complete"
+
+    def step(
+        self,
+        simulation_time: float,
+        macro_step_seconds: int,
+        conditions: Optional[dict[Any, Any]] = None,
+    ) -> Optional[AdapterResult]:
+        """Solve one water macro step from a fresh template copy.
+
+        Each step runs a one-step WNTR simulation with the carried tank
+        levels, the configured demand pattern offset and the current pump
+        states. Running from a deep copy avoids WNTR's dry-out
+        re-simulation limitation and makes post-repair recovery explicit.
+
+        Args:
+            simulation_time: start of the macro step in seconds.
+            macro_step_seconds: macro-step duration in seconds.
+            conditions: optional pump operating conditions for this step.
+
+        Returns:
+            The updated :class:`AdapterResult`.
+
+        Raises:
+            AdapterValidationError: if WNTR is unavailable, no template
+                was built, or the simulation fails.
+        """
+        if conditions is not None:
+            self.apply_operating_conditions(conditions)
+        if not WNTR_AVAILABLE:
+            raise AdapterValidationError(
+                "WNTR is not installed. Cannot run hydraulics."
+            )
+        if self._template_wn is None:
+            raise AdapterValidationError(
+                "No WNTR template available. Call build(wn) first."
+            )
+
+        wn = copy.deepcopy(self._template_wn)
+        step = int(macro_step_seconds)
+        wn.options.time.duration = step
+        wn.options.time.report_start = 0
+        wn.options.time.pattern_start = float(simulation_time)
+        wn.options.time.report_timestep = step
+        wn.options.time.hydraulic_timestep = step
+        for tank_name, level in self._tank_levels.items():
+            wn.get_node(tank_name).init_level = level
+        self._apply_link_states(wn)
+
+        try:
+            results = wntr.sim.WNTRSimulator(wn).run_sim()
+        except Exception as exc:
+            raise AdapterValidationError(
+                f"WNTR simulation failed at t={simulation_time}: {exc}"
+            ) from exc
+
+        self._last_wn = wn
+        self._last_results = results
+        self._last_assessment = _assess_hydraulics(
+            wn,
+            results,
+            required_pressure_m=self.config.required_pressure_m,
+            max_velocity_mps=3.0,
+        )
+        self._carry_tank_levels(wn, results)
+        self._refresh_service(simulation_time, macro_step_seconds, wn, results)
+        return self._last_result
+
+    def service_availability(self) -> Optional[float]:
+        """Return delivered demand divided by required demand."""
+        return self._service_availability
 
     def validate(self) -> bool:
         """Run water adapter self-validation before coupling (P2 gate).
