@@ -32,7 +32,7 @@ from typing import Optional
 
 from inframesh.adapters.power import PowerAdapter
 from inframesh.adapters.water import WaterAdapter
-from coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
+from inframesh.coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
 from inframesh.domain.ids import PortId
 from inframesh.domain.provenance import Provenance
 
