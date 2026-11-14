@@ -93,3 +93,28 @@ fixtures with the exact documented configuration and reading raw solver fields.
   removing 210 `frontend/node_modules` README entries. Added
   `ops/regenerate_pack_manifest.py` for reproducibility.
 
+## 2026-11-14 — P1/P2 audit commit-push status correction
+
+Corrected the commit-and-push status recorded in
+`governance/audit/audit_summary.md` §6. At the time that summary was written,
+audit commits 5–9 were recorded as **pending push**. They were subsequently
+pushed to `origin/main`; their presence there has now been verified.
+
+- **Originally recorded as pending:** the audit-summary, P1-report appendix,
+  corrections-log, manifest, project-status and audit-report commits following
+  `f59c7af` in the audit series.
+- **Verified commit hashes (all present on `origin/main`):**
+  - `8c5c685` — docs(audit): add audit summary with verdict and next task
+  - `aa05dcd` — docs(report): add P1 audit findings appendix to P1 report
+  - `4e7ffb3` — docs(audit): record P1/P2 audit in corrections log
+  - `9446a03` — build(manifest): regenerate pack_manifest for P1 report and audit files
+  - `228a6e7` — docs(status): mark P1 complete, next phase P2 pending acceptance
+  - `952a900` — docs(audit): add P1/P2 implementation audit report
+- **Verification method (2026-11-14):** `git fetch origin`;
+  `git cat-file -t <hash>` (every hash returns `commit`); and
+  `git merge-base --is-ancestor <hash> origin/main` (exit 0 for every hash),
+  cross-checked with `git log -1 --format='%h %s' <hash>`.
+- **Corrected status:** no audit commit from this series remains pending push;
+  all are ancestors of `origin/main`. The earlier "Pending push" wording in
+  `audit_summary.md` §6 is retained as historical record and annotated with
+  this correction. No force-push or history rewrite was involved.
