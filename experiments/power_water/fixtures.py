@@ -21,6 +21,7 @@ from adapters.power import PowerAdapter
 from adapters.water import WaterAdapter, WaterAdapterConfig
 from coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
 from domain.ids import PortId
+from domain.provenance import Provenance
 
 from .config import ExperimentConfig
 
@@ -152,7 +153,7 @@ def build_coupling(
         pump_efficiency=config.pump_efficiency,
         motor_efficiency=config.motor_efficiency,
         power_factor=config.power_factor,
-        provenance=config.provenance,
+        provenance=Provenance(config.provenance),
     )
 
     ports = CouplingPortPair(
@@ -165,5 +166,5 @@ def build_coupling(
         coupling_id="coupling:pump_335",
         ports=ports,
         rating=rating,
-        provenance=config.provenance,
+        provenance=Provenance(config.provenance),
     )
