@@ -1,0 +1,25 @@
+[project]
+name = "inframesh"
+version = "1.0.0"
+description = "InfraMesh — Simulation-First Infrastructure Testbed"
+requires-python = ">=3.12"
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["inframesh*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "slow: marks tests as slow (deselect with -m 'not slow')",
+    "integration: marks tests as integration tests",
+    "solver: marks tests as solver-backed tests",
+]
+
+[tool.ruff]
+line-length = 88
