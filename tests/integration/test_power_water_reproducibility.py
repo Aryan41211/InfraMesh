@@ -270,7 +270,7 @@ def _run_experiment_subprocess() -> dict[str, Any]:
         fh.write(_AUDIT_SCRIPT)
 
     env = os.environ.copy()
-    env["PYTHONPATH"] = os.getcwd()
+    env["PYTHONPATH"] = os.path.join(os.getcwd(), "src")
 
     completed = subprocess.run(
         [sys.executable, script_path],
