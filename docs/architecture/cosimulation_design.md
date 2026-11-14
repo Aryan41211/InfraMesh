@@ -83,3 +83,30 @@ Run manifest pins network hashes, solver/adapter/coordinator versions, settings,
 - Catch direct and indirect dependency cycles.
 - Test backup depletion, hysteresis and restoration.
 - Measure macro-step sensitivity where coupling outcomes may change.
+
+## 11. Condition verification levels
+
+Operating conditions must not be conflated as they move through the adapter
+pipeline. Each condition carries a verification level:
+
+| Level | Meaning | Evidence |
+|---|---|---|
+| 0 | Received | Adapter accepted the condition into its store |
+| 1 | Validated | Condition satisfies the operating-condition contract |
+| 2 | Applied | Condition translated into simulator configuration |
+| 3 | Configuration verified | Configured initial state matches expected state |
+| 4 | Solver verified | Time-indexed solver output matches expected state |
+| 5 | Effect assessed | Hydraulic outputs (flow, head, pressure) assessed |
+
+Configuration state (`initial_status`) is **not** solver state. A condition must
+only reach level 4 after comparing genuine time-indexed solver results (for
+example WNTR `results.link["status"]`) against the expected operating state,
+across every sampled timestep in the step. A missing solver result, a failed
+solver run, or a non-zero solver error code must never produce a successful
+verification result. Zero flow must not be conflated with a disabled pump:
+status and hydraulic effect are assessed separately.
+
+The manifest records `condition_summary` (generated, received, applied,
+configuration_verified, solver_verified, effect_assessed, rejected, unresolved,
+failed, result_unavailable, not_consumed) and `manifest_schema_version` so
+readers can distinguish pre- and post-solver-verification manifests.
