@@ -7,6 +7,8 @@ uncertainty quantification module.
 
 from __future__ import annotations
 
+import pytest
+
 from experiments.power_water.uncertainty import (
     UNCERTAIN_PARAMETERS,
     _binom_cf_95_lower,
@@ -145,17 +147,21 @@ def test_t_95_critical_converges_to_normal():
 
 
 def test_binom_ci_zero_successes():
-    """Zero successes gives lower bound 0."""
+    """Zero successes gives lower bound 0 and upper bound > 0."""
     lo, hi = _binom_cf_95_lower(0, 10), _binom_cf_95_upper(0, 10)
     assert lo == 0.0
+    # Upper bound = 1 - 0.05^(1/10) ≈ 0.259
     assert 0.0 < hi <= 1.0
+    assert hi == pytest.approx(1.0 - 0.05 ** (1.0 / 10), rel=1e-6)
 
 
 def test_binom_ci_all_successes():
-    """All successes gives upper bound 1."""
+    """All successes gives upper bound 1 and lower bound < 1."""
     lo, hi = _binom_cf_95_lower(10, 10), _binom_cf_95_upper(10, 10)
     assert hi == 1.0
+    # Lower bound = 0.05^(1/10) ≈ 0.741
     assert 0.0 <= lo < 1.0
+    assert lo == pytest.approx(0.05 ** (1.0 / 10), rel=1e-6)
 
 
 def test_binom_ci_contains_proportion():

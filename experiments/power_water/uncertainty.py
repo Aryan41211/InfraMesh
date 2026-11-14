@@ -94,16 +94,8 @@ def _binom_cf_95_lower(successes: int, n: int) -> float:
     if successes == 0:
         return 0.0
     if successes == n:
-        return 0.0  # lower bound not meaningful at 100%
-    # Beta approximation: lower = Beta(alpha/2, successes, n - successes + 1)
-    # Using the relationship with the F distribution:
-    # lower = successes / (successes + (n - successes + 1) * F)
-    # where F = F(alpha/2, 2*(n - successes + 1), 2*successes)
-    # We use a simple numerical approximation via the normal approx with
-    # continuity correction for the lower bound when exact computation is
-    # not available, but for exact Clopper-Pearson we need the inverse CDF.
-    # For simplicity and correctness, use the Wilson-style lower bound
-    # which is close to Clopper-Pearson for moderate n:
+        # Lower bound = alpha^(1/n) where alpha = 0.05
+        return 0.05 ** (1.0 / n)
     from statistics import NormalDist
 
     z = NormalDist().inv_cdf(0.975)
@@ -119,10 +111,11 @@ def _binom_cf_95_upper(successes: int, n: int) -> float:
 
     Returns 1 when successes == n.
     """
-    if successes == 0:
-        return 0.0  # upper bound not meaningful at 0%
     if successes == n:
         return 1.0
+    if successes == 0:
+        # Upper bound = 1 - alpha^(1/n) where alpha = 0.05
+        return 1.0 - 0.05 ** (1.0 / n)
     from statistics import NormalDist
 
     z = NormalDist().inv_cdf(0.975)
