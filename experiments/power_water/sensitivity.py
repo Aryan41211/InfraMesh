@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from adapters.power import PowerAdapter
-from adapters.water import WaterAdapter, WaterAdapterConfig
+from adapters.water import WaterAdapter
 from coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
 from domain.ids import PortId
 from domain.provenance import Provenance
