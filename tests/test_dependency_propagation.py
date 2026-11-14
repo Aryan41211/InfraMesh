@@ -13,8 +13,11 @@ previous no-op stub), including:
 * Cycle detection: cyclic dependencies still fail the run.
 * Manifest records dependency evaluation counts and failed ports.
 * Determinism: same seed/config produces identical results.
+* Cross-domain cascade: real synthetic power/water adapters, where a power
+  supplier failure propagates to a water pump and restoration recovers it.
 
-Tests use mock adapters (no pandapower, WNTR or NetworkX required).
+Most tests use mock adapters; the cross-domain cascade tests build the real
+synthetic adapters. No pandapower, WNTR or NetworkX solver run is required.
 """
 
 from __future__ import annotations
@@ -28,7 +31,8 @@ from domain.asset import Asset, AssetDomain, AssetType
 from domain.dependency import Dependency, DependencyResponse
 from domain.ids import AssetId, DependencyId, PortId
 from domain.port import PortDirection, ServicePort
-from domain.units import KILOWATT
+from domain.provenance import Provenance
+from domain.units import KILOWATT, UNITLESS
 
 from simulation.coordinator import (
     CoordinatorConfig,
@@ -639,3 +643,298 @@ def test_dependency_evaluation_fields():
         triggered=False,
     )
     assert e2.triggered is False
+
+
+# ---------------------------------------------------------------------------
+# Cross-domain cascade: power -> water (real synthetic adapters)
+# ---------------------------------------------------------------------------
+
+
+def test_cross_domain_power_to_water_cascade():
+    """Power failure propagates to water pump; restoration recovers it.
+
+    End-to-end cross-domain dependency propagation through the actual
+    coordinator, adapters and dependency evaluator, using real synthetic
+    adapter builds (no pandapower/WNTR solver installation required).
+
+    Scenario:
+    1. Power generator supplies electricity to water pump (PROPORTIONAL).
+    2. Both start at full availability (1.0).
+    3. Power generator fails (availability → 0.0).
+    4. Dependency evaluator propagates: pump water flow → 0.0.
+    5. Power is restored (availability → 1.0).
+    6. Dependency evaluator propagates: pump water flow → 1.0.
+
+    The cross-domain coupling is explicitly ASSUMED: power (kW) and water
+    flow (kPa) have different physical units, so the dependency propagates
+    availability fractions [0,1] rather than physical quantities. This is
+    documented as an assumed coupling, not a physically validated one.
+    """
+    from adapters.power import PowerAdapter
+    from adapters.water import WaterAdapter
+
+    # Build real synthetic adapters (no solver installation required).
+    power = PowerAdapter()
+    power.build()
+    water = WaterAdapter()
+    water.build()
+
+    power_result = power.last_result()
+    water_result = water.last_result()
+    assert power_result is not None
+    assert water_result is not None
+
+    # Locate the power generator supply port and water pump flow port by
+    # characteristics (port IDs are UUID-based hashes, not human-readable).
+    gen_supply_port = next(
+        p for p in power_result.ports
+        if p.service_type == "power"
+        and p.unit.symbol == "MW"
+        and p.direction == PortDirection.PROVIDES
+    )
+    pump_flow_port = next(
+        p for p in water_result.ports
+        if p.service_type == "water_flow"
+        and p.unit.symbol == "kPa"
+        and p.direction == PortDirection.PROVIDES
+    )
+
+    # Set up coordinator with cross-domain dependency.
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
+    )
+    coordinator.register_adapter("power", power)
+    coordinator.register_adapter("water", water)
+
+    # Cross-sector dependency: power generator → water pump.
+    # service_type="availability" and unit=UNITLESS because the physical
+    # units differ (kW vs kPa); only the availability fraction propagates.
+    dep = Dependency(
+        dependency_id=DependencyId("dep:power-to-water"),
+        supplier_asset_id=gen_supply_port.asset_id,
+        consumer_asset_id=pump_flow_port.asset_id,
+        supplier_port_id=gen_supply_port.port_id,
+        consumer_port_id=pump_flow_port.port_id,
+        service_type="availability",
+        unit=UNITLESS,
+        response_function=DependencyResponse.PROPORTIONAL,
+        delay_seconds=0.0,
+        provenance=Provenance.ASSUMED,
+    )
+    coordinator.add_dependency(dep)
+
+    # Phase 1: run with all healthy.
+    coordinator.run(scenario_hash="cross-domain-cascade")
+    assert coordinator.status == CoordinatorStatus.COMPLETED
+
+    # Both healthy: power=1.0, water=1.0.
+    assert coordinator.port_availability[gen_supply_port.port_id] == 1.0
+    assert coordinator.port_availability[pump_flow_port.port_id] == 1.0
+    assert len(coordinator.dependency_evaluations) == 3  # 3 macro boundaries
+
+    # Phase 2: power generator fails.
+    coordinator.port_availability[gen_supply_port.port_id] = 0.0
+    coordinator.simulation_time = 600.0
+    coordinator._evaluate_dependencies()
+
+    # Water pump loses power → flow drops to 0.0 (proportional).
+    assert coordinator.port_availability[pump_flow_port.port_id] == 0.0
+    triggered = [e for e in coordinator.dependency_evaluations if e.triggered]
+    assert len(triggered) >= 1
+    assert triggered[-1].consumer_availability_after == 0.0
+
+    # Phase 3: power is restored.
+    coordinator.port_availability[gen_supply_port.port_id] = 1.0
+    coordinator.simulation_time = 900.0
+    coordinator._evaluate_dependencies()
+
+    # Water pump recovers.
+    assert coordinator.port_availability[pump_flow_port.port_id] == 1.0
+    triggered = [e for e in coordinator.dependency_evaluations if e.triggered]
+    restore = [e for e in triggered if e.consumer_availability_after == 1.0]
+    assert len(restore) >= 1
+
+
+def test_cross_domain_partial_power_availability():
+    """Partial power availability yields proportional water flow."""
+    from adapters.power import PowerAdapter
+    from adapters.water import WaterAdapter
+
+    power = PowerAdapter()
+    power.build()
+    water = WaterAdapter()
+    water.build()
+
+    power_result = power.last_result()
+    water_result = water.last_result()
+
+    gen_supply_port = next(
+        p for p in power_result.ports
+        if p.service_type == "power"
+        and p.unit.symbol == "MW"
+        and p.direction == PortDirection.PROVIDES
+    )
+    pump_flow_port = next(
+        p for p in water_result.ports
+        if p.service_type == "water_flow"
+        and p.unit.symbol == "kPa"
+        and p.direction == PortDirection.PROVIDES
+    )
+
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
+    )
+    coordinator.register_adapter("power", power)
+    coordinator.register_adapter("water", water)
+
+    dep = Dependency(
+        dependency_id=DependencyId("dep:partial-power"),
+        supplier_asset_id=gen_supply_port.asset_id,
+        consumer_asset_id=pump_flow_port.asset_id,
+        supplier_port_id=gen_supply_port.port_id,
+        consumer_port_id=pump_flow_port.port_id,
+        service_type="availability",
+        unit=UNITLESS,
+        response_function=DependencyResponse.PROPORTIONAL,
+    )
+    coordinator.add_dependency(dep)
+    coordinator.run(scenario_hash="cross-domain-partial")
+
+    # Power at 0.4 → water flow at 0.4 (proportional).
+    coordinator.port_availability[gen_supply_port.port_id] = 0.4
+    coordinator.simulation_time = 600.0
+    coordinator._evaluate_dependencies()
+
+    assert coordinator.port_availability[pump_flow_port.port_id] == pytest.approx(0.4)
+
+
+def test_cross_domain_multi_supplier_water_pump():
+    """Water pump with two power suppliers: any failure propagates."""
+    from adapters.power import PowerAdapter
+    from adapters.water import WaterAdapter
+
+    power = PowerAdapter()
+    power.build()
+    water = WaterAdapter()
+    water.build()
+
+    power_result = power.last_result()
+    water_result = water.last_result()
+
+    # Two power supply ports (gen_a supply_mw and bus_a power_available).
+    supply_ports = [
+        p for p in power_result.ports
+        if p.service_type == "power"
+        and p.unit.symbol in ("MW", "kW")
+        and p.direction == PortDirection.PROVIDES
+    ]
+    assert len(supply_ports) >= 2
+
+    pump_flow_port = next(
+        p for p in water_result.ports
+        if p.service_type == "water_flow"
+        and p.unit.symbol == "kPa"
+        and p.direction == PortDirection.PROVIDES
+    )
+
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
+    )
+    coordinator.register_adapter("power", power)
+    coordinator.register_adapter("water", water)
+
+    # Both suppliers feed the pump (PROPORTIONAL).
+    for i, sp in enumerate(supply_ports[:2]):
+        dep = Dependency(
+            dependency_id=DependencyId(f"dep:multi-supply-{i}"),
+            supplier_asset_id=sp.asset_id,
+            consumer_asset_id=pump_flow_port.asset_id,
+            supplier_port_id=sp.port_id,
+            consumer_port_id=pump_flow_port.port_id,
+            service_type="availability",
+            unit=UNITLESS,
+            response_function=DependencyResponse.PROPORTIONAL,
+        )
+        coordinator.add_dependency(dep)
+
+    coordinator.run(scenario_hash="cross-domain-multi-supplier")
+
+    # Both healthy: pump=1.0.
+    assert coordinator.port_availability[pump_flow_port.port_id] == 1.0
+
+    # One supplier fails: pump drops to 0.0 (min aggregation).
+    coordinator.port_availability[supply_ports[0].port_id] = 0.0
+    coordinator.simulation_time = 600.0
+    coordinator._evaluate_dependencies()
+
+    assert coordinator.port_availability[pump_flow_port.port_id] == 0.0
+
+    # Restore first supplier, fail the other: pump still drops to 0.0.
+    coordinator.port_availability[supply_ports[0].port_id] = 1.0
+    coordinator.port_availability[supply_ports[1].port_id] = 0.0
+    coordinator.simulation_time = 900.0
+    coordinator._evaluate_dependencies()
+
+    assert coordinator.port_availability[pump_flow_port.port_id] == 0.0
+
+
+def test_cross_domain_delayed_dependency():
+    """Cross-domain dependency with delay_seconds schedules change."""
+    from adapters.power import PowerAdapter
+    from adapters.water import WaterAdapter
+
+    power = PowerAdapter()
+    power.build()
+    water = WaterAdapter()
+    water.build()
+
+    power_result = power.last_result()
+    water_result = water.last_result()
+
+    gen_supply_port = next(
+        p for p in power_result.ports
+        if p.service_type == "power"
+        and p.unit.symbol == "MW"
+        and p.direction == PortDirection.PROVIDES
+    )
+    pump_flow_port = next(
+        p for p in water_result.ports
+        if p.service_type == "water_flow"
+        and p.unit.symbol == "kPa"
+        and p.direction == PortDirection.PROVIDES
+    )
+
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
+    )
+    coordinator.register_adapter("power", power)
+    coordinator.register_adapter("water", water)
+
+    dep = Dependency(
+        dependency_id=DependencyId("dep:delayed-power-water"),
+        supplier_asset_id=gen_supply_port.asset_id,
+        consumer_asset_id=pump_flow_port.asset_id,
+        supplier_port_id=gen_supply_port.port_id,
+        consumer_port_id=pump_flow_port.port_id,
+        service_type="availability",
+        unit=UNITLESS,
+        response_function=DependencyResponse.PROPORTIONAL,
+        delay_seconds=300.0,  # one macro step
+    )
+    coordinator.add_dependency(dep)
+    coordinator.run(scenario_hash="cross-domain-delayed")
+
+    # Power fails at t=0; change delayed by 300s.
+    coordinator.port_availability[gen_supply_port.port_id] = 0.0
+    coordinator.simulation_time = 0.0
+    coordinator._evaluate_dependencies()
+
+    # Change not yet applied.
+    assert coordinator.port_availability[pump_flow_port.port_id] == 1.0
+    assert len(coordinator._pending_changes) == 1
+
+    # Advance to t=300: delay elapsed, change applied.
+    coordinator.simulation_time = 300.0
+    coordinator._apply_pending_changes()
+    assert coordinator.port_availability[pump_flow_port.port_id] == 0.0
+    assert len(coordinator._pending_changes) == 0
