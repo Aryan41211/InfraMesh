@@ -372,9 +372,10 @@ class ExperimentSensitivityAnalysis:
             self.results,
             key=lambda r: (
                 r.normalized_sensitivity is None,
-                abs(r.normalized_sensitivity) if r.normalized_sensitivity is not None else 0.0,
+                -abs(r.normalized_sensitivity)
+                if r.normalized_sensitivity is not None
+                else 0.0,
             ),
-            reverse=True,
         )
 
 
