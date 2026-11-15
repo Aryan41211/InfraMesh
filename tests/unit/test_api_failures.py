@@ -502,3 +502,178 @@ def test_successful_run_still_works_after_failed_run():
     data = resp.json()
     assert data["status"] == "completed"
     assert data["manifest"]["status"] == "completed"
+
+
+# ---------------------------------------------------------------------------
+# Real-solver failure through the API
+# ---------------------------------------------------------------------------
+
+
+def test_api_power_failure_through_api():
+    """A genuine pandapower failure (slack bus removed) propagates through
+    the full API stack: API -> coordinator -> adapter -> solver -> failed
+    run stored and retrievable."""
+    _clear_runs()
+
+    from inframesh.experiments.power_water.config import ExperimentConfig
+    from inframesh.experiments.power_water.fixtures import (
+        build_power_network,
+        build_water_network,
+        build_coupling,
+    )
+
+    config = ExperimentConfig(
+        horizon_seconds=4 * 3600,
+        macro_step_seconds=3600,
+        outage_time_seconds=1 * 3600,
+        repair_time_seconds=3 * 3600,
+        seed=7,
+    )
+    net, power = build_power_network(config)
+    water = build_water_network(config)
+
+    # Genuine failure: remove the slack bus so pandapower runpp fails.
+    net.ext_grid.in_service = False
+
+    # Register both adapters directly into the API's run store.
+    from inframesh.api.routes.simulations import _adapters
+    _adapters["power"] = power
+    _adapters["water"] = water
+
+    try:
+        resp = client.post("/api/v1/simulations/run", params={
+            "horizon_seconds": config.horizon_seconds,
+            "macro_step_seconds": config.macro_step_seconds,
+            "seed": config.seed,
+        })
+        assert resp.status_code == 400
+        detail = resp.json()["detail"]
+        assert "run_id" in detail
+        run_id = detail["run_id"]
+    finally:
+        _adapters.pop("power", None)
+        _adapters.pop("water", None)
+
+    # Retrieve the failed run via GET.
+    resp = client.get(f"/api/v1/simulations/{run_id}")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["run_id"] == run_id
+    assert data["status"] == "failed"
+    manifest = data["manifest"]
+    assert manifest["status"] == "failed"
+    assert manifest["manifest_schema_version"] == "1.1"
+
+
+def test_api_water_failure_through_api():
+    """A genuine WNTR hydraulic failure (all links removed) propagates
+    through the full API stack: API -> coordinator -> water adapter ->
+    solver -> failed run stored and retrievable."""
+    _clear_runs()
+
+    from inframesh.experiments.power_water.config import ExperimentConfig
+    from inframesh.experiments.power_water.fixtures import build_water_network
+
+    config = ExperimentConfig(
+        horizon_seconds=4 * 3600,
+        macro_step_seconds=3600,
+        outage_time_seconds=1 * 3600,
+        repair_time_seconds=3 * 3600,
+        seed=7,
+    )
+    water = build_water_network(config)
+
+    # Remove all controls and links to cause a genuine WNTR failure.
+    import wntr
+
+    wn = water._template_wn
+    for ctrl_name in list(wn.control_name_list):
+        wn.remove_control(ctrl_name)
+    for link_name in list(wn.link_name_list):
+        wn.remove_link(link_name)
+
+    from inframesh.api.routes.simulations import _adapters
+    _adapters["water"] = water
+
+    try:
+        resp = client.post("/api/v1/simulations/run", params={
+            "horizon_seconds": config.horizon_seconds,
+            "macro_step_seconds": config.macro_step_seconds,
+            "seed": config.seed,
+        })
+        assert resp.status_code == 400
+        detail = resp.json()["detail"]
+        assert "run_id" in detail
+        run_id = detail["run_id"]
+    finally:
+        from inframesh.api.routes.simulations import _adapters as _a2
+        _a2.pop("water", None)
+
+    resp = client.get(f"/api/v1/simulations/{run_id}")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["run_id"] == run_id
+    assert data["status"] == "failed"
+    manifest = data["manifest"]
+    assert manifest["status"] == "failed"
+    assert manifest["manifest_schema_version"] == "1.1"
+
+
+def test_api_successful_run_still_works_after_failed_run():
+    """A successful run still completes after a failed run has been stored
+    in the same run store."""
+    _clear_runs()
+
+    # First, a failing run (water with all links removed).
+    from inframesh.experiments.power_water.config import ExperimentConfig
+    from inframesh.experiments.power_water.fixtures import build_water_network
+
+    config = ExperimentConfig(
+        horizon_seconds=4 * 3600,
+        macro_step_seconds=3600,
+        seed=7,
+    )
+    water = build_water_network(config)
+
+    import wntr.sim
+
+    orig = wntr.sim.WNTRSimulator
+
+    class _FailingSim:
+        def __init__(self, network):
+            self.network = network
+
+        def run_sim(self):
+            raise RuntimeError("Hydraulic solver did not converge")
+
+    wntr.sim.WNTRSimulator = _FailingSim
+    try:
+        from inframesh.api.routes.simulations import _adapters
+        _adapters["water"] = water
+        resp = client.post("/api/v1/simulations/run", params={
+            "horizon_seconds": config.horizon_seconds,
+            "macro_step_seconds": config.macro_step_seconds,
+            "seed": config.seed,
+        })
+        assert resp.status_code == 400
+    finally:
+        wntr.sim.WNTRSimulator = orig
+        from inframesh.api.routes.simulations import _adapters as _a2
+        _a2.pop("water", None)
+
+    # Then a successful baseline run (no adapters registered).
+    resp = client.post("/api/v1/simulations/run", params={
+        "horizon_seconds": 3600,
+        "macro_step_seconds": 300,
+    })
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "completed"
+    run_id = data["run_id"]
+
+    # Retrieve the successful run.
+    resp = client.get(f"/api/v1/simulations/{run_id}")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "completed"
+    assert data["manifest"]["status"] == "completed"
