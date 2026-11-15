@@ -904,7 +904,11 @@ class WaterAdapter(BaseAdapter):
             setting = results.link["setting"]
         except (AttributeError, KeyError, TypeError):
             setting = None
-        if setting is not None and link_name in setting.columns:
+        if (
+            setting is not None
+            and link_name in setting.columns
+            and len(setting[link_name]) > 0
+        ):
             measure["pump_setting"] = round(
                 float(setting[link_name].iloc[-1]), 6
             )
@@ -1046,6 +1050,23 @@ class WaterAdapter(BaseAdapter):
             raise AdapterValidationError(
                 f"WNTR simulation failed at t={simulation_time}: {exc}"
             ) from exc
+
+        # A WNTR run that cannot converge can still return a result object
+        # with zero rows. Verification, tank carry-over and service scoring
+        # all read the last row, so an empty result must be rejected here
+        # explicitly instead of failing later with an opaque pandas
+        # IndexError.
+        try:
+            demand_rows = len(results.node["demand"])
+        except (AttributeError, KeyError, TypeError):
+            demand_rows = 0
+        if demand_rows == 0:
+            raise AdapterValidationError(
+                "WNTR returned no hydraulic results at t="
+                f"{simulation_time} (error_code="
+                f"{getattr(results, 'error_code', None)}); no service state "
+                "can be derived for this macro step."
+            )
 
         # Genuine solver-result verification: compare the time-indexed
         # solver output against the requested operating condition. The
