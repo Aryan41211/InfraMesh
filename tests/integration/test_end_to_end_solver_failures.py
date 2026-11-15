@@ -15,6 +15,9 @@ correctly:
   fails during a later macro step; dependent pump conditions are not
   incorrectly applied after the upstream failure; the run cannot be
   mistaken for a successful simulation.
+* Checkpoint/restore with real solvers: checkpoint before failure,
+  restore with fresh adapter, verify failed state preserved and
+  re-running fails again.
 
 Mock adapters are NOT used here: every test builds real adapters, real
 benchmark networks, and the real coordinator.
@@ -85,6 +88,9 @@ def test_power_solver_failure_propagates():
         seed=7,
     )
     net, power = build_power_network(config)
+
+    # Genuine failure: remove the slack bus so runpp cannot find a
+    # reference bus and raises "No reference bus is available."
     net.ext_grid.in_service = False
 
     # Run through the coordinator: the failure propagates, the run
@@ -228,3 +234,131 @@ def test_power_water_coupled_failure_propagates():
     assert coord.status == CoordinatorStatus.FAILED
     assert coord._last_error is not None
     assert "Hydraulic solver did not converge" in coord._last_error
+
+
+# ---------------------------------------------------------------------------
+# D. Real-solver checkpoint and restore
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(not SOLVERS_AVAILABLE, reason="pandapower and WNTR required")
+def test_water_checkpoint_and_restore():
+    """Checkpoint before failure, restore with a fresh adapter, verify the
+    restored state preserves the failed state (not converted to success).
+    """
+    config = ExperimentConfig(
+        horizon_seconds=4 * 3600,
+        macro_step_seconds=3600,
+        outage_time_seconds=1 * 3600,
+        repair_time_seconds=3 * 3600,
+        seed=7,
+    )
+    water = build_water_network(config)
+
+    class _FailingSim:
+        def __init__(self, network):
+            self.network = network
+
+        def run_sim(self):
+            raise RuntimeError("Hydraulic solver did not converge")
+
+    import wntr.sim
+
+    orig = wntr.sim.WNTRSimulator
+    wntr.sim.WNTRSimulator = _FailingSim
+    try:
+        coord = SimulationCoordinator(
+            CoordinatorConfig(
+                macro_step_seconds=config.macro_step_seconds,
+                horizon_seconds=config.horizon_seconds,
+                seed=config.seed,
+            )
+        )
+        coord.register_adapter("water", water)
+
+        with pytest.raises(RuntimeError):
+            coord.run()
+
+        assert coord.status == CoordinatorStatus.FAILED
+
+        # Capture checkpoint at failure.
+        checkpoint = coord.checkpoint()
+        assert checkpoint["status"] == "failed"
+
+        # Restore into a fresh coordinator with a fresh adapter.
+        restored = SimulationCoordinator(
+            CoordinatorConfig(
+                macro_step_seconds=config.macro_step_seconds,
+                horizon_seconds=config.horizon_seconds,
+                seed=config.seed,
+            )
+        )
+        restored_water = build_water_network(config)
+        restored.register_adapter("water", restored_water)
+        restored.restore_from_checkpoint(checkpoint)
+
+        # Failed state is preserved, not converted to success.
+        assert restored.status == CoordinatorStatus.FAILED
+        assert restored.simulation_time == checkpoint["simulation_time"]
+
+        # Re-running after restore fails again at the same step.
+        with pytest.raises(RuntimeError):
+            restored.run()
+        assert restored.status == CoordinatorStatus.FAILED
+    finally:
+        wntr.sim.WNTRSimulator = orig
+
+
+@pytest.mark.skipif(not SOLVERS_AVAILABLE, reason="pandapower and WNTR required")
+def test_power_checkpoint_before_failure():
+    """Checkpoint before failure preserves the state at that point.
+    Restoring and re-running fails again at the same step."""
+    config = ExperimentConfig(
+        horizon_seconds=4 * 3600,
+        macro_step_seconds=3600,
+        outage_time_seconds=1 * 3600,
+        repair_time_seconds=3 * 3600,
+        seed=7,
+    )
+    net, power = build_power_network(config)
+    net.ext_grid.in_service = False
+
+    coord = SimulationCoordinator(
+        CoordinatorConfig(
+            macro_step_seconds=config.macro_step_seconds,
+            horizon_seconds=config.horizon_seconds,
+            seed=config.seed,
+        )
+    )
+    coord.register_adapter("power", power)
+
+    with pytest.raises(RuntimeError):
+        coord.run()
+
+    assert coord.status == CoordinatorStatus.FAILED
+
+    # Checkpoint before failure.
+    checkpoint = coord.checkpoint()
+    assert checkpoint["status"] == "failed"
+
+    # Restore into a fresh coordinator with a fresh power adapter.
+    net2, power2 = build_power_network(config)
+    net2.ext_grid.in_service = False
+
+    restored = SimulationCoordinator(
+        CoordinatorConfig(
+            macro_step_seconds=config.macro_step_seconds,
+            horizon_seconds=config.horizon_seconds,
+            seed=config.seed,
+        )
+    )
+    restored.register_adapter("power", power2)
+    restored.restore_from_checkpoint(checkpoint)
+
+    assert restored.status == CoordinatorStatus.FAILED
+    assert restored.simulation_time == checkpoint["simulation_time"]
+
+    # Re-running fails again.
+    with pytest.raises(RuntimeError):
+        restored.run()
+    assert restored.status == CoordinatorStatus.FAILED
