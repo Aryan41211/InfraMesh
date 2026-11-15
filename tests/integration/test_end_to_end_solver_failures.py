@@ -357,3 +357,60 @@ def test_power_checkpoint_before_failure():
     with pytest.raises(RuntimeError):
         restored.run()
     assert restored.status == CoordinatorStatus.FAILED
+
+
+# ---------------------------------------------------------------------------
+# E. Genuine WNTR solver failure (not injected)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(not SOLVERS_AVAILABLE, reason="pandapower and WNTR required")
+def test_water_solver_genuine_failure_propagates():
+    """A genuine WNTR hydraulic failure (all links removed so solver
+    cannot compute) propagates through the coordinator with FAILED
+    status.
+
+    This uses a real WNTR adapter and real Net3 network with the
+    genuine WNTR solver -- no mocking of run_sim(). The failure is
+    produced by removing all controls and all links, which causes
+    WNTR's internal solver to raise ValueError ("cannot infer
+    dimensions from zero sized index arrays").
+    """
+    config = ExperimentConfig(
+        horizon_seconds=4 * 3600,
+        macro_step_seconds=3600,
+        outage_time_seconds=1 * 3600,
+        repair_time_seconds=3 * 3600,
+        seed=7,
+    )
+    water = build_water_network(config)
+
+    # Remove all controls first, then remove all links. This leaves a
+    # network with junctions but no source and no connections, which
+    # causes WNTR's hydraulic solver to fail with a ValueError.
+    import wntr
+
+    wn = water._template_wn
+    for ctrl_name in list(wn.control_name_list):
+        wn.remove_control(ctrl_name)
+    for link_name in list(wn.link_name_list):
+        wn.remove_link(link_name)
+
+    # Run through the coordinator: the failure propagates, the run
+    # aborts with FAILED status, and the error is recorded.
+    coord = SimulationCoordinator(
+        CoordinatorConfig(
+            macro_step_seconds=config.macro_step_seconds,
+            horizon_seconds=config.horizon_seconds,
+            seed=config.seed,
+        )
+    )
+    coord.register_adapter("water", water)
+
+    with pytest.raises(RuntimeError):
+        coord.run()
+
+    assert coord.status == CoordinatorStatus.FAILED
+    assert coord._last_error is not None
+    assert "WNTR simulation failed" in coord._last_error
+
