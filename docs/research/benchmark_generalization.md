@@ -301,6 +301,41 @@ python -m pytest tests/ -q
 5. **SimBench integration is deferred** pending license review and user
    approval. The ODbL/DCL/GFDL licensing requires separate evaluation.
 
+### Phase 2 — Sensitivity and uncertainty (2026-11-16)
+
+The Phase 2 audit (`outputs/phase2/phase2_results.json`) ran the
+power→water experiment matrix across the registered benchmark setups.
+Results are preserved and not regenerated. Pre-guard KY4/multi records
+are provisional and do not override guarded Phase 3 results.
+
+| Setup | Config | Status | Coupled water resilience | Loss | Additional deficit (s) |
+|---|---|---|---|---|---|
+| ieee30-net3 | baseline-48h | ok | 0.6656 | 0.3344 | 57,788.7454 |
+| ieee14-net3 | baseline-48h | ok | 1.0000 | 0.0000 | 0.0000 |
+| ieee118-net3 | baseline-48h | ok | 0.6656 | 0.3344 | 57,788.7454 |
+| ieee30-ky4 | baseline-48h | **failed** | — | — | — |
+| ieee118-ky4 | baseline-48h | **failed** | — | — | — |
+| ieee30-ky4 | short-outage-48h | ok | 0.9548 | 0.0373 | 6,442.3750 |
+| ieee118-ky4 | short-outage-48h | ok | 0.9548 | 0.0373 | 6,442.3750 |
+
+- Both KY4 baseline-48h experiments fail at t=108000 s (30 h, the repair
+  step): `WNTR returned no hydraulic results`. **Classification: solver
+  failure.** The short-outage variants (repair at 18 h) complete on both
+  KY4 setups.
+- Scenario matrices: Net3 single-outage-335 = 0.6656; KY4-multi baseline
+  scenarios all complete (0.9194–0.9912); KY4 baseline
+  `single-outage-Pump_2` fails.
+
+**Limitation:** Phase 2 alone cannot characterize KY4 sensitivity or
+recovery because every 48 h KY4 run hits the solver limit. Phase 3
+(`docs/research/robustness_sensitivity.md`) addresses this with a
+failure-aware protocol and a bounded 12 h design, since no 48 h KY4 trial
+completes.
+
+Full Phase 3 results, sensitivity effects, uncertainty confidence
+intervals, and cross-configuration comparison are in
+`docs/research/robustness_sensitivity.md`.
+
 ### Recommended next milestone
 
 Integrate at least one additional water benchmark (ky4 has 2 pumps and
