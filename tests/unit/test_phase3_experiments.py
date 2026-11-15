@@ -174,6 +174,34 @@ def test_effects_skip_failed_trials_and_baseline():
     assert phase3._effects([baseline, failed], baseline, [_domain()]) == []
 
 
+def test_effects_skip_normalization_when_baseline_is_zero():
+    domain = ParameterDomain(
+        name="minimum_pressure_m",
+        unit="m",
+        rationale="zero-delivery pressure",
+        values=(0.0, 2.5),
+        baseline=0.0,
+    )
+    baseline = _outcome(
+        "baseline",
+        STATUS_SUCCESS,
+        metrics={"water_mean_availability": 0.8},
+    )
+    trial = _outcome(
+        "trial",
+        STATUS_SUCCESS,
+        varied={"minimum_pressure_m": 2.5},
+        metrics={"water_mean_availability": 0.75},
+    )
+
+    effects = phase3._effects([baseline, trial], baseline, [domain])
+
+    assert effects[0]["deltas"]["water_mean_availability"] == pytest.approx(
+        -0.05
+    )
+    assert effects[0]["normalized_deltas"] == {}
+
+
 def test_effects_empty_when_baseline_failed():
     baseline = _outcome("baseline", STATUS_FAILED)
     trial = _outcome(
