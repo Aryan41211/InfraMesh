@@ -216,7 +216,31 @@ NET6 = BenchmarkProvenance(
     commercial_use_permitted="yes",
     role="water network",
     limitations=(
-        "Larger example network; longer solver runtime than Net3."
+        "Larger example network (3323 junctions, 61 pumps); longer solver "
+        "runtime than Net3. Suitable for scale experiments but slower."
+    ),
+)
+
+KY4 = BenchmarkProvenance(
+    id="wntr-ky4",
+    name="WNTR KY4",
+    domain="water",
+    source="US EPA EPANET / WNTR example network (Kentucky)",
+    canonical_url="https://github.com/USEPA/WNTR",
+    version="WNTR 1.5.0",
+    license="EPANET software public domain (EPA); WNTR repository MIT",
+    license_notes=(
+        "EPA describes EPANET software as public domain; the WNTR Python "
+        "toolkit is MIT licensed. ky4.inp is bundled with WNTR and loaded "
+        "at runtime; it is not copied into the repository."
+    ),
+    redistribution_permitted="yes",
+    commercial_use_permitted="yes",
+    role="water network",
+    limitations=(
+        "Medium-size network (959 junctions, 2 pumps); pump '~@Pump-1' "
+        "starts closed and '~@Pump-2' starts open. Suitable for multi-pump "
+        "coupling experiments."
     ),
 )
 
@@ -234,6 +258,7 @@ BENCHMARKS: dict[str, BenchmarkProvenance] = {
         NET1,
         NET2,
         NET6,
+        KY4,
     )
 }
 
