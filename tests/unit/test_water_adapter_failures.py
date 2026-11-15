@@ -199,6 +199,88 @@ def test_empty_solver_result_reports_status_and_warnings(monkeypatch):
     )
 
 
+def test_partial_step_result_is_rejected(monkeypatch):
+    """A step solved only to its start is not an end-of-step service state.
+
+    WNTR stops at the failing timestep and returns the rows solved before
+    it. For a one-step run that is the t=0 row: the start, not the end, of
+    the macro step. Accepting it would carry a stale tank state forward
+    and score demand that was never solved at the end of the step.
+    """
+    inp = _net3_path()
+    if inp is None:
+        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
+
+    import pandas as pd
+
+    adapter = WaterAdapter()
+    wn = wntr.network.WaterNetworkModel(inp)
+    adapter.build(wn)
+    adapter.validate()
+
+    class _PartialStepSim:
+        def __init__(self, network):
+            self.network = network
+
+        def run_sim(self):
+            row = pd.DataFrame(
+                {"j": [0.0]}, index=[0]
+            )
+            return SimpleNamespace(
+                error_code=0,
+                time=[0],
+                node={"demand": row, "head": row, "pressure": row},
+                link={"flowrate": row, "setting": row},
+            )
+
+    monkeypatch.setattr(
+        "inframesh.adapters.water.water_adapter.wntr.sim.WNTRSimulator",
+        _PartialStepSim,
+    )
+
+    with pytest.raises(
+        AdapterValidationError, match="did not complete the macro step"
+    ):
+        adapter.step(3600.0, 3600)
+
+
+def test_short_result_without_error_code_is_also_rejected(monkeypatch):
+    """A short result is rejected even when WNTR left error_code unset."""
+    inp = _net3_path()
+    if inp is None:
+        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
+
+    import pandas as pd
+
+    adapter = WaterAdapter()
+    wn = wntr.network.WaterNetworkModel(inp)
+    adapter.build(wn)
+    adapter.validate()
+
+    class _ShortStepSim:
+        def __init__(self, network):
+            self.network = network
+
+        def run_sim(self):
+            row = pd.DataFrame({"j": [0.0]}, index=[0])
+            return SimpleNamespace(
+                error_code=None,
+                time=[0],
+                node={"demand": row, "head": row, "pressure": row},
+                link={"flowrate": row, "setting": row},
+            )
+
+    monkeypatch.setattr(
+        "inframesh.adapters.water.water_adapter.wntr.sim.WNTRSimulator",
+        _ShortStepSim,
+    )
+
+    with pytest.raises(
+        AdapterValidationError, match="did not complete the macro step"
+    ):
+        adapter.step(3600.0, 3600)
+
+
 # ---------------------------------------------------------------------------
 # Invalid pump operating conditions
 # ---------------------------------------------------------------------------
