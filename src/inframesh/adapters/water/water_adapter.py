@@ -65,13 +65,13 @@ except ImportError:  # pragma: no cover - depends on environment
 def _solver_status_name(error_code: Any) -> str:
     """Return a readable WNTR result status for ``results.error_code``.
 
-    WNTR encodes failure as ``ResultsStatus.error == 0`` and success as
-    ``ResultsStatus.converged == 1``. Printing the raw code alone is
-    ambiguous ("error_code=0" reads like "no error"), so diagnostics
-    must name the status as well as the code.
+    WNTR leaves ``error_code`` unset (``None``) when a run completes and
+    sets it to ``ResultsStatus.error == 0`` when a solve fails. Printing
+    the raw code alone is ambiguous ("error_code=0" reads like "no
+    error"), so diagnostics must name the status as well as the code.
     """
     if error_code is None:
-        return "unknown"
+        return "converged (WNTR leaves error_code unset on success)"
     if WNTR_AVAILABLE:
         try:
             return wntr.sim.results.ResultsStatus(int(error_code)).name
@@ -1106,12 +1106,12 @@ class WaterAdapter(BaseAdapter):
         # all read the last row, so an empty result must be rejected here
         # explicitly instead of failing later with an opaque pandas
         # IndexError.
+        error_code = getattr(results, "error_code", None)
         try:
             demand_rows = len(results.node["demand"])
         except (AttributeError, KeyError, TypeError):
             demand_rows = 0
         if demand_rows == 0:
-            error_code = getattr(results, "error_code", None)
             detail = _format_solver_warnings(self._last_solver_warnings)
             raise AdapterValidationError(
                 "WNTR returned no hydraulic results at t="
@@ -1120,14 +1120,40 @@ class WaterAdapter(BaseAdapter):
                 f"can be derived for this macro step.{detail}"
             )
 
+        # A WNTR run that fails part-way through the macro step can return
+        # the rows solved before the failure. Those rows describe the start
+        # of the step, not its end, so carrying the last row forward would
+        # silently continue from a stale state and score the wrong demand.
+        # Only a complete, converged step (last solved offset == step) is a
+        # valid service state.
+        try:
+            solved_times = list(results.time)
+        except (AttributeError, TypeError):  # pragma: no cover - defensive
+            solved_times = []
+        last_solved_offset = float(solved_times[-1]) if solved_times else None
+        step_complete = (
+            error_code is None
+            and last_solved_offset is not None
+            and abs(last_solved_offset - float(step)) < 1e-6
+        )
+        if not step_complete:
+            detail = _format_solver_warnings(self._last_solver_warnings)
+            raise AdapterValidationError(
+                "WNTR did not complete the macro step at t="
+                f"{simulation_time}: error_code={error_code} "
+                f"(status={_solver_status_name(error_code)}), rows="
+                f"{demand_rows}, last solved offset="
+                f"{last_solved_offset!r}, expected offset={float(step)}. "
+                "Partial-step results are not a valid end-of-step service "
+                f"state.{detail}"
+            )
+
         # Genuine solver-result verification: compare the time-indexed
         # solver output against the requested operating condition. The
         # configured ``initial_status`` (Level 3) is verified separately
         # from the solver-reported status (Level 4), and a missing or
         # failed solver result is never treated as successful verification.
         from wntr.network.elements import LinkStatus
-
-        error_code = getattr(results, "error_code", None)
 
         # Replace each APPLIED condition result with its final
         # verification outcome so there is exactly one result per
