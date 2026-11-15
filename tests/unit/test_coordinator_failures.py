@@ -16,14 +16,12 @@ silently become successful results.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import pytest
 
 from inframesh.adapters.base import AdapterResult, AdapterStatus
 from inframesh.domain.asset import Asset, AssetDomain, AssetType, AssetStatus
 from inframesh.domain.ids import AssetId, PortId
-from inframesh.domain.port import PortDirection, ServicePort
 from inframesh.domain.provenance import Provenance
 from inframesh.domain.units import KILOWATT
 from inframesh.simulation.coordinator import (

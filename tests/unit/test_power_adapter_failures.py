@@ -27,7 +27,7 @@ except ImportError:  # pragma: no cover - exercised only without pandapower
     pp = None
 
 from inframesh.adapters.base import AdapterValidationError
-from inframesh.adapters.power import PowerAdapter, PowerAdapterConfig
+from inframesh.adapters.power import PowerAdapter
 from inframesh.domain.port import ConditionLifecycleState
 
 

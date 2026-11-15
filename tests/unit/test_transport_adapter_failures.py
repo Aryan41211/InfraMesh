@@ -23,8 +23,7 @@ except ImportError:  # pragma: no cover - exercised only without NetworkX
     nx = None
 
 from inframesh.adapters.base import AdapterValidationError
-from inframesh.adapters.transport import TransportAdapter, TransportAdapterConfig
-from inframesh.adapters.transport.transport_adapter import NETWORKX_AVAILABLE
+from inframesh.adapters.transport import TransportAdapter
 
 
 # ---------------------------------------------------------------------------

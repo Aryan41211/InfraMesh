@@ -30,8 +30,7 @@ except ImportError:  # pragma: no cover - exercised only without WNTR
     wntr = None
 
 from inframesh.adapters.base import AdapterValidationError
-from inframesh.adapters.water import WaterAdapter, WaterAdapterConfig
-from inframesh.domain.port import ConditionLifecycleState
+from inframesh.adapters.water import WaterAdapter
 
 
 def _net3_path():
