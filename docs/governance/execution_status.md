@@ -20,38 +20,46 @@ workstream *within* P1, not a separate phase.
 | P4 — Dependencies and first scenario | COMPLETE | Service-port DAG, response curves, thresholds, delays, hysteresis, backup endurance, causal explanations, isolated-vs-coupled comparison | 23 |
 | P5 — Recovery policies | COMPLETE | Repair-task/resource model, travel-time, FIFO/shortest-duration/criticality-first/dependency-aware greedy policies | 19 |
 | P6 — Metrics, sensitivity and optimization | COMPLETE | Service curves, resilience integrals, T90 with dwell, deficits, sensitivity and uncertainty | 21 |
-| P7 — UI and mapping | COMPLETE | FastAPI backend API + React/TypeScript/Vite frontend with MapLibre | 18 (API) |
+| P7 — UI and mapping | COMPLETE | FastAPI backend API + React/TypeScript/Vite frontend with MapLibre. Frontend: 40 vitest tests across 6 components (ConditionObservability, Dashboard, AssetList, SimulationView, MetricsView, Navbar). | 18 (API) + 40 (frontend) |
 | P8 — Research validation | COMPLETE (docs only) | Related-work matrix, statistical analysis, negative results, external review plan | — |
 | P9 — Hardening and safe release | COMPLETE | Security tests (9), SBOM, backup/restore, quotas, resource limits, artifact review, reproducible installation | 9 |
 | P10 — Release and maintenance | COMPLETE | Versioned release, reproducibility steps, issue process, provenance and update policy | — |
 
 ## Test Suite
 
-- **Total tests:** 487 (all passing locally); full suite runs in ~3.5 minutes.
-- test_adapter_base.py: 9
-- test_api.py: 35
-- test_coordinator.py: 29
-- test_condition_verification.py: 13
-- test_dependency_evaluator.py: 14
-- test_dependency_propagation.py: 17
-- test_domain.py: 22
-- test_geospatial.py: 11
-- test_hydraulic_assessment.py: 15
-- test_metrics.py: 21
-- test_monte_carlo.py: 12
-- test_p1_audit.py: 10
-- test_power_adapter.py: 17
-- test_power_flow_assessment.py: 28
-- test_pump_coupling.py: 12
-- test_recovery.py: 19
-- test_scenario.py: 9
-- test_security.py: 12
-- test_serialization.py: 61
-- test_solver_numerics.py: 11
-- test_solver/test_water_solver_verification.py: 6
-- test_transport_accessibility.py: 13
-- test_transport_adapter.py: 14
-- test_water_adapter.py: 15
+- **Total tests:** 527 (487 backend + 40 frontend, all passing locally); full backend suite runs in ~3.5 minutes; frontend suite runs in ~1 second.
+- Backend:
+  - test_adapter_base.py: 9
+  - test_api.py: 35
+  - test_coordinator.py: 29
+  - test_condition_verification.py: 13
+  - test_dependency_evaluator.py: 14
+  - test_dependency_propagation.py: 17
+  - test_domain.py: 22
+  - test_geospatial.py: 11
+  - test_hydraulic_assessment.py: 15
+  - test_metrics.py: 21
+  - test_monte_carlo.py: 12
+  - test_p1_audit.py: 10
+  - test_power_adapter.py: 17
+  - test_power_flow_assessment.py: 28
+  - test_pump_coupling.py: 12
+  - test_recovery.py: 19
+  - test_scenario.py: 9
+  - test_security.py: 12
+  - test_serialization.py: 61
+  - test_solver_numerics.py: 11
+  - test_solver/test_water_solver_verification.py: 6
+  - test_transport_accessibility.py: 13
+  - test_transport_adapter.py: 14
+  - test_water_adapter.py: 15
+- Frontend (vitest):
+  - src/components/ConditionObservability.test.tsx: 9
+  - src/components/Dashboard.test.tsx: 6
+  - src/components/AssetList.test.tsx: 6
+  - src/components/SimulationView.test.tsx: 8
+  - src/components/MetricsView.test.tsx: 8
+  - src/components/Navbar.test.tsx: 3
 
 ### Cross-domain integration test
 
