@@ -227,3 +227,134 @@ def test_coupled_case_records_structured_failure(monkeypatch):
     assert record["failure_category"] == "solver_non_convergence"
     assert record["failure"]["last_valid_seconds"] == 3600.0
     assert record["metrics"] is None
+
+
+# ---------------------------------------------------------------------------
+# Direct-vs-coordinator equivalence
+# ---------------------------------------------------------------------------
+
+
+def _coordinated_completion(availabilities: list[float], minimum: float):
+    """Return a coordinated-result stub with a water curve and metrics."""
+
+    class _Result:
+        water_curve = SimpleNamespace(
+            points=[
+                SimpleNamespace(availability=value)
+                for value in availabilities
+            ]
+        )
+        water = SimpleNamespace(min_availability=minimum)
+
+    return _Result()
+
+
+def test_equivalence_reports_compared_when_both_paths_complete(monkeypatch):
+    """A completed direct run compared with a completed coordinator run."""
+    monkeypatch.setattr(sweep, "_step_record", _record)
+    monkeypatch.setattr(
+        sweep,
+        "run_coupled_scenario",
+        lambda *args, **kwargs: _coordinated_completion(
+            [1.0, 1.0, 0.5], 0.5
+        ),
+    )
+    config = _config(horizon_seconds=14 * 3600)
+    direct = sweep._run_one(
+        _FakeSetup(fail_at=None), config, 6, "~@Pump-2"
+    )
+
+    record = sweep._equivalence_check(
+        object(), config, 6, "~@Pump-2", reference_run=direct
+    )
+
+    assert record["status"] == "compared"
+    assert record["direct_status"] == "completed"
+    assert record["coordinated_samples"] == 2
+    # The coordinator sample sequence is shorter than the direct one, so
+    # the delta covers only the overlapping steps.
+    assert record["max_abs_service_delta"] == 0.5
+    assert record["direct_failure"] is None
+
+
+def test_equivalence_reports_same_step_when_both_paths_fail(monkeypatch):
+    """Agreement is claimed only when both paths stop at the same step."""
+    monkeypatch.setattr(sweep, "_step_record", _record)
+
+    class _CoordinatorState:
+        simulation_time = 7200.0
+        events_processed = 2
+        service_history = [
+            SimpleNamespace(
+                simulation_time=3600.0,
+                services={"power": 1.0, "water": 1.0},
+            )
+        ]
+
+        def manifest(self):
+            return None
+
+    def _raise(*args, **kwargs):
+        raise _build_run_failure(
+            _config(),
+            "coupled",
+            _CoordinatorState(),
+            AdapterValidationError(ZERO_ROW_MESSAGE),
+        )
+
+    monkeypatch.setattr(sweep, "run_coupled_scenario", _raise)
+    config = _config()
+    direct = sweep._run_one(
+        _FakeSetup(fail_at=7200.0), config, 6, "~@Pump-2"
+    )
+
+    record = sweep._equivalence_check(
+        object(), config, 6, "~@Pump-2", reference_run=direct
+    )
+
+    assert record["status"] == "both_failed"
+    assert record["same_failure_step"] is True
+    assert record["same_failure_category"] is True
+    assert record["direct_failure"]["failed_at_seconds"] == 7200.0
+    assert record["coordinator_failure"]["failed_at_seconds"] == 7200.0
+
+
+def test_equivalence_does_not_claim_agreement_when_stop_steps_differ(
+    monkeypatch,
+):
+    """Different stop steps are a discrepancy, not agreement."""
+    monkeypatch.setattr(sweep, "_step_record", _record)
+
+    class _CoordinatorState:
+        simulation_time = 10800.0
+        events_processed = 3
+        service_history = [
+            SimpleNamespace(
+                simulation_time=3600.0,
+                services={"power": 1.0, "water": 1.0},
+            )
+        ]
+
+        def manifest(self):
+            return None
+
+    def _raise(*args, **kwargs):
+        raise _build_run_failure(
+            _config(),
+            "coupled",
+            _CoordinatorState(),
+            AdapterValidationError(ZERO_ROW_MESSAGE),
+        )
+
+    monkeypatch.setattr(sweep, "run_coupled_scenario", _raise)
+    config = _config()
+    direct = sweep._run_one(
+        _FakeSetup(fail_at=7200.0), config, 6, "~@Pump-2"
+    )
+
+    record = sweep._equivalence_check(
+        object(), config, 6, "~@Pump-2", reference_run=direct
+    )
+
+    assert record["status"] == "coordinator_failed"
+    assert record["same_failure_step"] is False
