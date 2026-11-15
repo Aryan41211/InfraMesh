@@ -158,12 +158,16 @@ successfully runs on IEEE 14-bus, IEEE 30-bus, and IEEE 118-bus without
 fixture-specific code.
 
 However, cascade **manifestation** is not consistent across topologies:
-- IEEE 30-bus (radial): cascade occurs — line 12 removal islands bus 10
-- IEEE 118-bus (meshed but with radial branches): cascade occurs — line 103 removal islands bus 72
-- IEEE 14-bus (meshed): no cascade — line 7 removal does not island bus 9 (alternative path maintains voltage)
+- IEEE 30-bus (meshed): cascade occurs — line 12 removal islands bus 10
+- IEEE 118-bus (meshed): cascade occurs — line 103 removal islands bus 72
+- IEEE 14-bus (meshed): no cascade — line 7 removal does not island bus 9
+  because the meshed network provides an alternative power path
 
 **Conclusion:** The mechanism generalizes, but the observable cascade
-effect is topology-dependent.
+effect is topology-dependent. All three IEEE networks are meshed (cycle
+ranks: 7, 12, 62 respectively); the distinction is whether the specific
+line removal creates an electrical island, not whether the network is
+radial or meshed.
 
 ### RQ2 — Cascading failure behavior
 
@@ -172,13 +176,16 @@ IEEE 118-bus (both 0.6656 resilience, 0.3344 loss) because:
 - Same water network (WNTR Net3)
 - Same pump (335, same rating)
 - Same outage/repair timing (6h→30h, 24h duration)
+- Same binary ON/OFF coupling rule
 
 The only difference is power mean service (0.9833 vs 0.9958), reflecting
 the different fraction of the power network affected by the outage.
 
 **Conclusion:** Cascade magnitude is driven by the water network and pump
-rating, not the power network size. Cascade occurrence is driven by power
-network topology (radial vs meshed).
+rating, not the power network size or topology. Cascade occurrence is
+driven by whether a specific line removal creates an electrical island
+in the power network — a contingency property, not a radial-vs-meshed
+classification.
 
 ### RQ3 — Resilience and recovery
 
@@ -275,10 +282,13 @@ python -m pytest tests/ -q
 1. **The coupling mechanism generalizes** across IEEE 14-bus, 30-bus,
    and 118-bus power networks with WNTR Net3 water network.
 
-2. **Cascade occurrence is topology-dependent.** Radial or
-   radially-branched networks (IEEE 30-bus, IEEE 118-bus) produce
-   cascades when a critical line is removed. Meshed networks
-   (IEEE 14-bus) provide alternative paths that prevent islanding.
+2. **Cascade occurrence is contingency-dependent.** Whether removing a
+   specific line creates an electrical island depends on the power
+   network's contingency structure (bridge edges and alternative paths),
+   not on a radial-vs-meshed classification. All three IEEE networks are
+   meshed; IEEE 30-bus and IEEE 118-bus have bridge lines whose removal
+   islands the coupled pump's bus, while IEEE 14-bus does not for the
+   tested line-bus pair.
 
 3. **Cascade magnitude (when it occurs) is determined by the water
    network and pump rating, not the power network size.** IEEE 30-bus
@@ -293,7 +303,8 @@ python -m pytest tests/ -q
 
 ### Recommended next milestone
 
-Integrate at least one additional water benchmark (Net2, Net6, ky4, or
-ky10) with a suitable pump, and evaluate SimBench pending license
-approval. Extend the coupling framework to support multi-pump
-configurations.
+Integrate at least one additional water benchmark (ky4 has 2 pumps and
+is suitable for multi-pump experiments), extend the coupling framework
+to support multi-pump configurations, and conduct controlled
+comparative experiments to evaluate generalization across water network
+topologies and pump configurations.
