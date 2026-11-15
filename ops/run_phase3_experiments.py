@@ -408,6 +408,7 @@ def _effects(
             if (
                 parameter_change not in (None, 0.0)
                 and float(base_metric) != 0.0
+                and float(base_value) != 0.0
             ):
                 normalized[metric] = (
                     (delta / float(base_metric))
