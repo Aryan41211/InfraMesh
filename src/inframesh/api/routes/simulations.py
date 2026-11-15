@@ -234,7 +234,21 @@ async def add_dependency(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         manifest = coordinator.run(scenario_hash="api-dependency-run")
     except RuntimeError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        manifest = coordinator.manifest()
+        run_id = manifest.run_id
+        _runs[run_id] = {
+            "manifest": manifest,
+            "status": coordinator.status.value,
+            "dependency_evaluations": len(coordinator.dependency_evaluations),
+            "port_availability": {
+                str(pid): avail
+                for pid, avail in coordinator.port_availability.items()
+            },
+        }
+        raise HTTPException(
+            status_code=400,
+            detail={"error": str(exc), "run_id": run_id},
+        )
 
     run_id = manifest.run_id
     _runs[run_id] = {
@@ -285,7 +299,19 @@ async def run_simulation(
     try:
         manifest = coordinator.run(scenario_hash="api-run")
     except RuntimeError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        # A failed run still produces a partial manifest via the
+        # coordinator. Store it so the run remains retrievable and the
+        # failure is observable through the API rather than silently lost.
+        manifest = coordinator.manifest()
+        run_id = manifest.run_id
+        _runs[run_id] = {
+            "manifest": manifest,
+            "status": coordinator.status.value,
+        }
+        raise HTTPException(
+            status_code=400,
+            detail={"error": str(exc), "run_id": run_id},
+        )
 
     run_id = manifest.run_id
     _runs[run_id] = {
