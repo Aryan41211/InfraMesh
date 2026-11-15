@@ -933,6 +933,8 @@ class SimulationCoordinator:
             ),
             "adapter_checkpoints": {
                 name: adapter.checkpoint()
+                if hasattr(adapter, "checkpoint")
+                else {}
                 for name, adapter in self.adapters.items()
             },
         }
@@ -1017,7 +1019,8 @@ class SimulationCoordinator:
         # Restore adapter checkpoint state.
         adapter_checkpoints = checkpoint.get("adapter_checkpoints", {})
         for name, adapter in self.adapters.items():
-            if name in adapter_checkpoints:
+            if name in adapter_checkpoints and hasattr(adapter, "checkpoint_state"):
                 adapter.checkpoint_state = adapter_checkpoints[name]
-                adapter.restore_from_checkpoint(adapter_checkpoints[name])
+                if hasattr(adapter, "restore_from_checkpoint"):
+                    adapter.restore_from_checkpoint(adapter_checkpoints[name])
         self._last_error = checkpoint.get("last_error")
