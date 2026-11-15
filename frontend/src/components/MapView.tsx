@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { listAssets } from '../services/api';
 import type { Asset } from '../types';
+import { assetsToGeoJsonFeatures } from './geoUtils';
 import maplibregl from 'maplibre-gl';
 
 const DOMAIN_COLORS: Record<string, string> = {
@@ -65,34 +66,7 @@ export function MapView() {
       map.removeSource('assets');
     }
 
-    const features = assets
-      .filter((a) => {
-        const lat = typeof a.properties?.latitude === 'number'
-          ? a.properties.latitude
-          : null;
-        const lng = typeof a.properties?.longitude === 'number'
-          ? a.properties.longitude
-          : null;
-        return lat != null && lng != null;
-      })
-      .map((a) => {
-        const lat = a.properties?.latitude as number;
-        const lng = a.properties?.longitude as number;
-        return {
-          type: 'Feature' as const,
-          geometry: {
-            type: 'Point' as const,
-            coordinates: [lng, lat],
-          },
-          properties: {
-            id: a.asset_id,
-            label: a.label,
-            domain: a.domain,
-            type: a.asset_type,
-            status: a.status,
-          },
-        };
-      });
+    const features = assetsToGeoJsonFeatures(assets);
 
     if (features.length === 0) return;
 
