@@ -1,6 +1,6 @@
 # InfraMesh Execution Status
 
-**Last updated:** 2026-11-14  
+**Last updated:** 2026-11-15  
 **Current branch:** main  
 **HEAD / origin/main:** synchronized (verify with `git rev-parse HEAD origin/main`)  
 **Working tree:** clean
@@ -21,13 +21,13 @@ workstream *within* P1, not a separate phase.
 | P5 — Recovery policies | COMPLETE | Repair-task/resource model, travel-time, FIFO/shortest-duration/criticality-first/dependency-aware greedy policies | 19 |
 | P6 — Metrics, sensitivity and optimization | COMPLETE | Service curves, resilience integrals, T90 with dwell, deficits, sensitivity and uncertainty | 21 |
 | P7 — UI and mapping | COMPLETE | FastAPI backend API + React/TypeScript/Vite frontend with MapLibre. Frontend: 40 vitest tests across 6 components (ConditionObservability, Dashboard, AssetList, SimulationView, MetricsView, Navbar). | 18 (API) + 40 (frontend) |
-| P8 — Research validation | COMPLETE (docs only) | Related-work matrix, statistical analysis, negative results, external review plan | — |
+| P8 — Research validation | COMPLETE | Related-work matrix, statistical analysis, negative results, external review plan, benchmark generalization experiments (IEEE 14/30/118-bus + WNTR Net1/3) | — |
 | P9 — Hardening and safe release | COMPLETE | Security tests (9), SBOM, backup/restore, quotas, resource limits, artifact review, reproducible installation | 9 |
 | P10 — Release and maintenance | COMPLETE | Versioned release, reproducibility steps, issue process, provenance and update policy | — |
 
 ## Test Suite
 
-- **Total tests:** 594 (527 backend + 67 frontend, all passing locally); full backend suite runs in ~6 minutes; frontend suite runs in ~5 seconds.
+- **Total tests:** 633 (566 backend + 67 frontend, all passing locally); full backend suite runs in ~6 minutes; frontend suite runs in ~5 seconds.
 - Backend:
   - test_adapter_base.py: 9
   - test_api.py: 35
@@ -288,9 +288,11 @@ coordinate bounds checking (longitude [-180, 180], latitude [-90, 90]
 for WGS 84). All functions are pure and work on Python native data
 structures; no external geospatial libraries are required.
 
-## Open P0 Conditions (blocking P2 benchmark validation)
+## Open P0 Conditions
 
-- Benchmark power/water cases not yet selected or license-approved
+- Benchmark power/water cases: IEEE 14-bus, IEEE 30-bus, IEEE 118-bus,
+  WNTR Net1, Net3 integrated and license-reviewed. SimBench (ODbL/DCL/GFDL)
+  deferred pending separate license review and user approval.
 - PostGIS deferred; SQLite/file prototype adopted per ADR-008
 
 ## P2 Adapter Status
@@ -476,22 +478,34 @@ Implementation: `experiments/power_water/uncertainty.py`.
 Tests: `tests/test_power_water_uncertainty.py` (unit) and
 `tests/test_power_water_uncertainty_integration.py` (solver-backed).
 
-### Benchmark generalization assessment (2026-11-14)
+### Benchmark generalization assessment (2026-11-15)
 
-The experiment currently uses two benchmark fixtures:
+The experiment now uses multiple benchmark configurations:
 
-| Benchmark | Source | Version | License | Role |
+| Setup | Power | Water | License | Coupled resilience |
 |---|---|---|---|---|
-| IEEE 30-bus | pandapower (`pp.networks.case30()`) | pandapower 3.5.6 | pandapower BSD 3-clause; IEEE case data for research use | Power network |
-| WNTR Net3 | Bundled `Net3.inp` at runtime | WNTR 1.5.0 | EPA public domain / EPANET 2.2 MIT; WNTR repo license | Water network |
+| ieee30-net3 | IEEE 30-bus | WNTR Net3 | BSD 3-clause / EPANET public domain | 0.6656 |
+| ieee14-net3 | IEEE 14-bus | WNTR Net3 | BSD 3-clause / EPANET public domain | 1.0000 |
+| ieee118-net3 | IEEE 118-bus | WNTR Net3 | BSD 3-clause / EPANET public domain | 0.6656 |
+| ieee30-net1 | IEEE 30-bus | WNTR Net1 | BSD 3-clause / EPANET public domain | N/A (no pump 335) |
 
-**Additional benchmark candidates evaluated:**
+**Key findings:**
 
-- **SimBench:** 13 German benchmark grids. Licenses: dataset ODbL, individual contents DCL, docs GFDL. Not downloaded — requires separate license review and user approval before adoption. Share-alike obligations may restrict redistribution of modified databases.
+- The coupling mechanism generalizes across IEEE 14/30/118-bus without
+  fixture-specific code.
+- Cascade occurrence is topology-dependent: IEEE 30-bus and IEEE 118-bus
+  (radial/radially-branched) produce cascades; IEEE 14-bus (meshed) does
+  not with single-line outage.
+- Cascade magnitude (when it occurs) is identical (0.6656) because the
+  water network, pump, and outage timing are the same.
 
-**Generalization status:** Benchmark generalization beyond IEEE 30-bus + Net3 remains incomplete. No additional licensed benchmark networks have been integrated. The existing fixtures are clearly labeled as uncalibrated feasibility fixtures, not models of any real city's infrastructure. Cross-network generalization cannot be claimed without additional licensed benchmarks.
+**Additional candidates evaluated but not integrated:**
+- IEEE 300-bus: larger than needed for Phase 1
+- WNTR Net2, Net6, ky4, ky10: limited pump/tank configurations
+- SimBench: ODbL/DCL/GFDL — license review pending user approval
 
-To extend generalization, a SimBench grid or additional EPANET example would need to be downloaded, license-verified, and integrated through the existing adapter interfaces (PowerAdapter, WaterAdapter) without fixture-specific code.
+See `docs/research/benchmark_generalization.md` for the full research
+report.
 
 ### Recovery strategy comparison (2026-11-14)
 
