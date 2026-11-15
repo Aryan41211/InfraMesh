@@ -294,28 +294,53 @@ class SimulationCoordinator:
             priority=100,
         )
 
-        # Process events in deterministic order
-        while not self.event_queue.is_empty():
-            event = self.event_queue.pop()
-            self.simulation_time = event.simulation_time
-            self.events_processed += 1
+        # Process events in deterministic order. A failing adapter aborts
+        # the run; in that case we still build a partial run manifest so
+        # the failure and any partial results remain observable through
+        # ``manifest()`` and the API, rather than being silently lost.
+        try:
+            while not self.event_queue.is_empty():
+                event = self.event_queue.pop()
+                self.simulation_time = event.simulation_time
+                self.events_processed += 1
 
-            if event.event_type == EventType.STOP:
-                self.status = CoordinatorStatus.COMPLETED
-                break
+                if event.event_type == EventType.STOP:
+                    self.status = CoordinatorStatus.COMPLETED
+                    break
 
-            if event.event_type in (
-                EventType.POWER_DISRUPTION,
-                EventType.WATER_DISRUPTION,
-                EventType.REPAIR_COMPLETE,
-            ):
-                self._dispatch_event(event)
-                continue
+                if event.event_type in (
+                    EventType.POWER_DISRUPTION,
+                    EventType.WATER_DISRUPTION,
+                    EventType.REPAIR_COMPLETE,
+                ):
+                    self._dispatch_event(event)
+                    continue
 
-            if event.event_type == EventType.MACRO_BOUNDARY:
-                self._handle_macro_boundary(event)
+                if event.event_type == EventType.MACRO_BOUNDARY:
+                    self._handle_macro_boundary(event)
+        except Exception:
+            self.status = CoordinatorStatus.FAILED
+            self._manifest = self._build_manifest(scenario_hash)
+            raise
 
-        # Build run manifest
+        self._manifest = self._build_manifest(scenario_hash)
+        return self._manifest
+
+    def _build_manifest(self, scenario_hash: str) -> RunManifest:
+        """Build a run manifest from the current coordinator state.
+
+        Builds a :class:`RunManifest` from the coordinator's recorded
+        state. On a successful run this reflects the completed run; on a
+        failed run (after an adapter step raised) it reflects the partial
+        state captured up to the point of failure, with ``status`` set to
+        ``"failed"`` and any recorded error preserved.
+
+        Args:
+            scenario_hash: scenario hash recorded on run inputs.
+
+        Returns:
+            A :class:`RunManifest` populated from coordinator state.
+        """
         adapter_versions = {}
         solver_versions = {}
         for name, adapter in self.adapters.items():
@@ -379,7 +404,7 @@ class SimulationCoordinator:
 
         config_hash = model_hash(self.config.__dict__)
 
-        self._manifest = RunManifest(
+        return RunManifest(
             run_id=f"run:{uuid.uuid4()}",
             scenario_id="scenario:default",
             scenario_version="1.0",
@@ -414,8 +439,6 @@ class SimulationCoordinator:
             condition_summary=condition_summary,
             manifest_schema_version="1.1",
         )
-
-        return self._manifest
 
     def _handle_macro_boundary(self, event: SimulationEvent) -> None:
         """Handle a macro boundary event.
