@@ -8,6 +8,7 @@ tests/integration/test_generic_runner.py.
 
 from __future__ import annotations
 
+from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_fixtures import (
     BENCHMARK_SETUPS,
     BenchmarkSetup,
@@ -179,6 +180,24 @@ def test_ky4_setups_reference_ky4_water_benchmark():
         assert setup.water_benchmark.id == "wntr-ky4"
         assert setup.water_benchmark.domain == "water"
         assert setup.water_benchmark.redistribution_permitted == "yes"
+
+
+def test_water_builder_passes_pdd_configuration_through():
+    """The generic water builder forwards the configured PDD thresholds."""
+    setup = get_benchmark_setup("ieee30-net3")
+    config = ExperimentConfig(
+        demand_model="PDD",
+        minimum_pressure_m=1.5,
+        required_pressure_m=22.5,
+        pressure_exponent=0.6,
+    )
+
+    adapter = setup.build_water(config)
+
+    assert adapter.config.demand_model == "PDD"
+    assert adapter.config.minimum_pressure_m == 1.5
+    assert adapter.config.required_pressure_m == 22.5
+    assert adapter.config.pressure_exponent == 0.6
 
 
 def test_ky4_multi_setup_has_two_distinct_pumps_and_buses():
