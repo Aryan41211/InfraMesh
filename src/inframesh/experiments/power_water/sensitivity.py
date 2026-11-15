@@ -41,6 +41,11 @@ from inframesh.experiments.power_water.fixtures import (
     build_power_network,
     build_water_network,
 )
+from inframesh.experiments.power_water.generic_fixtures import (
+    BENCHMARK_SETUPS,
+    BenchmarkSetup,
+)
+from inframesh.experiments.power_water.generic_runner import run_coupled_scenario
 from inframesh.simulation.coordinator import (
     CoordinatorConfig,
     SimulationCoordinator,
@@ -379,15 +384,98 @@ class ExperimentSensitivityAnalysis:
         )
 
 
+def run_benchmark_sensitivity_analysis(
+    setup: BenchmarkSetup,
+    base_config: Optional[ExperimentConfig] = None,
+    parameter_specs: Optional[dict[str, ParameterSpecification]] = None,
+) -> ExperimentSensitivityAnalysis:
+    """Run one-at-a-time sensitivity analysis on any benchmark setup.
+
+    This is the benchmark-generic counterpart of
+    :func:`run_oat_sensitivity_analysis`. It reuses the generic coupled
+    scenario runner, so the same code path produces the isolated-vs-coupled
+    experiment and the sensitivity runs.
+
+    Only coupled mode is simulated: in isolated mode the pump is unaffected
+    by the power outage, so water resilience is 1.0 by construction and
+    carries no sensitivity information.
+
+    Args:
+        setup: benchmark setup defining networks, line and pump mappings.
+        base_config: baseline configuration. Defaults to
+            :class:`ExperimentConfig` defaults.
+        parameter_specs: parameter specifications to vary. Defaults to
+            :data:`PARAMETER_SPECS`.
+
+    Returns:
+        An :class:`ExperimentSensitivityAnalysis` with one result per
+        parameter and test value.
+    """
+    if base_config is None:
+        base_config = ExperimentConfig()
+    if parameter_specs is None:
+        parameter_specs = PARAMETER_SPECS
+
+    analysis = ExperimentSensitivityAnalysis(
+        horizon_seconds=base_config.horizon_seconds,
+        baseline_config=base_config,
+    )
+
+    baseline_result = run_coupled_scenario(setup, base_config)
+    base_water_resilience = baseline_result.water.resilience_score
+    base_mean_water_service = baseline_result.water.mean_availability
+
+    for param_name, spec in parameter_specs.items():
+        for test_value in spec.test_values:
+            test_config = _build_config_with_parameter(
+                base_config, spec.config_field, test_value
+            )
+            test_result = run_coupled_scenario(setup, test_config)
+            test_water_resilience = test_result.water.resilience_score
+            test_mean_water_service = test_result.water.mean_availability
+
+            result = ExperimentSensitivityResult(
+                parameter_name=param_name,
+                config_field=spec.config_field,
+                unit=spec.unit,
+                baseline_value=spec.baseline,
+                test_value=test_value,
+                provenance=spec.provenance,
+                meaning=spec.meaning,
+                base_water_resilience=base_water_resilience,
+                test_water_resilience=test_water_resilience,
+                base_mean_water_service=base_mean_water_service,
+                test_mean_water_service=test_mean_water_service,
+            )
+
+            # Same sensitivity formulas as the baseline analysis.
+            delta_param = test_value - spec.baseline
+            if delta_param != 0:
+                result.sensitivity = (
+                    test_water_resilience - base_water_resilience
+                ) / delta_param
+            if spec.baseline != 0 and base_water_resilience != 0:
+                param_ratio = test_value / spec.baseline
+                metric_ratio = test_water_resilience / base_water_resilience
+                if param_ratio != 1:
+                    result.normalized_sensitivity = (
+                        metric_ratio - 1
+                    ) / (param_ratio - 1)
+
+            analysis.add_result(result)
+
+    return analysis
+
+
 def run_oat_sensitivity_analysis(
     horizon_seconds: int = SENSITIVITY_HORIZON_SECONDS,
     seed: int = 42,
 ) -> ExperimentSensitivityAnalysis:
-    """Run one-at-a-time sensitivity analysis on all experiment parameters.
+    """Run one-at-a-time sensitivity analysis on the baseline benchmark.
 
-    For each parameter in PARAMETER_SPECS, each test value is run
-    individually against the baseline configuration. The metric is the
-    coupled-mode water resilience score.
+    Baseline-compatible wrapper around
+    :func:`run_benchmark_sensitivity_analysis` using the IEEE 30-bus +
+    WNTR Net3 setup.
 
     Args:
         horizon_seconds: simulation horizon for sensitivity runs. Must be
@@ -405,56 +493,6 @@ def run_oat_sensitivity_analysis(
         repair_time_seconds=30 * 3600,
         seed=seed,
     )
-
-    analysis = ExperimentSensitivityAnalysis(
-        horizon_seconds=horizon_seconds,
-        baseline_config=base_config,
+    return run_benchmark_sensitivity_analysis(
+        BENCHMARK_SETUPS["ieee30-net3"], base_config
     )
-
-    # Baseline metric: coupled water resilience with the baseline config.
-    (
-        base_water_resilience,
-        base_mean_water_service,
-    ) = _run_coupled_experiment(base_config)
-
-    for param_name, spec in PARAMETER_SPECS.items():
-        for test_value in spec.test_values:
-            test_config = _build_config_with_parameter(
-                base_config, spec.config_field, test_value
-            )
-            (
-                test_water_resilience,
-                test_mean_water_service,
-            ) = _run_coupled_experiment(test_config)
-
-            result = ExperimentSensitivityResult(
-                parameter_name=param_name,
-                config_field=spec.config_field,
-                unit=spec.unit,
-                baseline_value=spec.baseline,
-                test_value=test_value,
-                provenance=spec.provenance,
-                meaning=spec.meaning,
-                base_water_resilience=base_water_resilience,
-                test_water_resilience=test_water_resilience,
-                base_mean_water_service=base_mean_water_service,
-                test_mean_water_service=test_mean_water_service,
-            )
-
-            # Compute sensitivity using the same formulas as SensitivityResult.
-            delta_param = test_value - spec.baseline
-            if delta_param != 0:
-                result.sensitivity = (
-                    test_water_resilience - base_water_resilience
-                ) / delta_param
-            if spec.baseline != 0 and base_water_resilience != 0:
-                param_ratio = test_value / spec.baseline
-                metric_ratio = test_water_resilience / base_water_resilience
-                if param_ratio != 1:
-                    result.normalized_sensitivity = (
-                        metric_ratio - 1
-                    ) / (param_ratio - 1)
-
-            analysis.add_result(result)
-
-    return analysis
