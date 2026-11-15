@@ -27,7 +27,7 @@ from inframesh.simulation.event import EventType
 from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_fixtures import (
     BenchmarkSetup,
-    build_coupling_generic,
+    build_couplings_generic,
 )
 
 
@@ -133,7 +133,7 @@ def _run_mode(
     config: ExperimentConfig,
     setup: BenchmarkSetup,
     mode: str,
-    coupling=None,
+    couplings: Optional[list] = None,
 ) -> ModeResult:
     """Run the experiment in one mode (isolated or coupled) on a benchmark setup."""
     net, power = setup.build_power(config)
@@ -150,8 +150,9 @@ def _run_mode(
     coord.register_adapter("power", power)
     coord.register_adapter("water", water)
 
-    if mode == "coupled" and coupling is not None:
-        coord.register_pump_coupling(coupling)
+    if mode == "coupled" and couplings:
+        for coupling in couplings:
+            coord.register_pump_coupling(coupling)
 
     coord.schedule_event(
         config.outage_time_seconds,
@@ -214,15 +215,12 @@ def run_experiment(
 
     _, power = setup.build_power(config)
     water = setup.build_water(config)
-    coupling = build_coupling_generic(
-        power, water, config,
-        bus_index=setup.bus_index,
-        pump_label=setup.pump_label,
-        coupling_id=setup.coupling_id,
+    couplings = build_couplings_generic(
+        power, water, config, pump_mappings=setup.pump_mappings
     )
 
     isolated = _run_mode(config, setup, "isolated")
-    coupled = _run_mode(config, setup, "coupled", coupling=coupling)
+    coupled = _run_mode(config, setup, "coupled", couplings=couplings)
 
     water_additional_deficit = coupled.water.cumulative_deficit - isolated.water.cumulative_deficit
     water_resilience_loss = (
