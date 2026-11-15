@@ -10,9 +10,11 @@ bus/line indices, pump label, and coupling ID.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Optional, Sequence
+from dataclasses import asdict, dataclass
+from enum import Enum
+from typing import Any, Optional, Sequence
 
+from inframesh.adapters.base import AdapterValidationError
 from inframesh.metrics.deficit import DeficitMetrics
 from inframesh.metrics.resilience import ResilienceMetrics
 from inframesh.metrics.service_curve import ServiceCurve, ServiceCurvePoint
@@ -70,6 +72,226 @@ class ExperimentResult:
     water_additional_deficit: float
     water_resilience_loss: float
     cascade_summary: str
+
+
+class FailureCategory(str, Enum):
+    """Execution outcome of a solver-backed experiment case.
+
+    Only categories that this layer can substantiate from available
+    evidence are defined. A zero-row WNTR result proves the solver did
+    not converge for that macro step; it does not by itself prove the
+    hydraulic state is physically infeasible, so no separate
+    "hydraulic infeasibility" category is inferred from it.
+    """
+
+    SUCCESS = "success"
+    SOLVER_NON_CONVERGENCE = "solver_non_convergence"
+    INVALID_CONFIGURATION = "invalid_configuration"
+    INVALID_INPUT = "invalid_input"
+    UNEXPECTED_SOFTWARE_ERROR = "unexpected_software_error"
+
+
+@dataclass(frozen=True)
+class PartialRunMetrics:
+    """Metrics computed only over an incomplete run's observed interval.
+
+    ``observed_interval_seconds`` is the interval that actually produced
+    solver-backed service samples (0 through the last valid sample). It is
+    not the intended horizon: the unobserved remainder must never be
+    treated as zero service or as full service, and these metrics are not
+    directly comparable with full-horizon metrics.
+    """
+
+    observed_interval_seconds: float
+    intended_horizon_seconds: float
+    last_valid_seconds: Optional[float]
+    power: Optional[DomainMetrics]
+    water: Optional[DomainMetrics]
+
+
+@dataclass(frozen=True)
+class RunFailure:
+    """Structured record of a run that ended before its horizon.
+
+    Separates what was observed (``last_valid_seconds``,
+    ``observed_interval_seconds``, partial metrics) from the failure
+    classification and its exception evidence. ``unobserved_seconds`` is
+    the remainder of the intended horizon for which no service
+    measurement exists.
+    """
+
+    mode: str
+    category: FailureCategory
+    error_type: str
+    message: str
+    failed_at_seconds: Optional[float]
+    last_valid_seconds: Optional[float]
+    observed_interval_seconds: float
+    unobserved_seconds: float
+    intended_horizon_seconds: float
+    events_processed: int
+    cause_chain: tuple[str, ...]
+    partial: Optional[PartialRunMetrics]
+    partial_error: Optional[str] = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-serialisable representation of the failure."""
+        partial: Optional[dict[str, Any]] = None
+        if self.partial is not None:
+            partial = {
+                "observed_interval_seconds": self.partial.observed_interval_seconds,
+                "intended_horizon_seconds": self.partial.intended_horizon_seconds,
+                "last_valid_seconds": self.partial.last_valid_seconds,
+                "power": (
+                    asdict(self.partial.power)
+                    if self.partial.power is not None
+                    else None
+                ),
+                "water": (
+                    asdict(self.partial.water)
+                    if self.partial.water is not None
+                    else None
+                ),
+            }
+        return {
+            "mode": self.mode,
+            "category": self.category.value,
+            "error_type": self.error_type,
+            "error": self.message,
+            "failed_at_seconds": self.failed_at_seconds,
+            "last_valid_seconds": self.last_valid_seconds,
+            "observed_interval_seconds": self.observed_interval_seconds,
+            "unobserved_seconds": self.unobserved_seconds,
+            "intended_horizon_seconds": self.intended_horizon_seconds,
+            "events_processed": self.events_processed,
+            "cause_chain": list(self.cause_chain),
+            "partial": partial,
+            "partial_error": self.partial_error,
+        }
+
+
+class ExperimentRunFailure(RuntimeError):
+    """Raised when an experiment run cannot complete its horizon.
+
+    Wraps a :class:`RunFailure` so callers can record the failure
+    category, the last valid timestep, and partial-interval metrics
+    without re-deriving them from the exception message.
+    """
+
+    def __init__(self, failure: RunFailure) -> None:
+        super().__init__(failure.message)
+        self.failure = failure
+
+
+# Exception-chain markers that identify a WNTR non-convergence rather
+# than an unrelated software defect. These come from the water adapter's
+# zero-row diagnostic and WNTR's own non-convergence warning.
+_NON_CONVERGENCE_MARKERS = (
+    "no hydraulic results",
+    "did not converge",
+    "maximum iterations",
+    "exceeded maximum number of trials",
+)
+
+
+def _exception_chain(error: BaseException) -> list[BaseException]:
+    """Return ``error`` and its cause/context chain, without cycles."""
+    chain: list[BaseException] = []
+    seen: set[int] = set()
+    current: Optional[BaseException] = error
+    while current is not None and id(current) not in seen:
+        chain.append(current)
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return chain
+
+
+def classify_run_failure(error: BaseException) -> FailureCategory:
+    """Classify a failed run conservatively from its exception chain.
+
+    Only an explicit solver non-convergence marker is reported as
+    :attr:`FailureCategory.SOLVER_NON_CONVERGENCE`. Adapter rejections
+    that are not solver failures are invalid input, ``ValueError`` is an
+    invalid configuration, and anything else is an unexpected software
+    error. A software defect is never reported as a hydraulic finding.
+    """
+    chain = _exception_chain(error)
+    combined = " | ".join(str(exc) for exc in chain).lower()
+    if any(marker in combined for marker in _NON_CONVERGENCE_MARKERS):
+        return FailureCategory.SOLVER_NON_CONVERGENCE
+    if any(isinstance(exc, AdapterValidationError) for exc in chain):
+        return FailureCategory.INVALID_INPUT
+    if any(isinstance(exc, ValueError) for exc in chain):
+        return FailureCategory.INVALID_CONFIGURATION
+    return FailureCategory.UNEXPECTED_SOFTWARE_ERROR
+
+
+def _partial_metrics(
+    history: Sequence[Any], intended_horizon_seconds: float
+) -> tuple[Optional[PartialRunMetrics], Optional[str]]:
+    """Build observed-interval metrics from the service history so far.
+
+    The curve is truncated at the last recorded sample. No value is
+    invented for the unobserved remainder, and the intended horizon is
+    recorded alongside the observed interval so the two cannot be
+    confused.
+    """
+    points = list(history)
+    if not points:
+        return None, None
+    last_valid = float(points[-1].simulation_time)
+    if last_valid <= 0.0:
+        return None, None
+    try:
+        power_curve = _service_curve_from_history(
+            "power", points, last_valid
+        )
+        water_curve = _service_curve_from_history(
+            "water", points, last_valid
+        )
+        observed = PartialRunMetrics(
+            observed_interval_seconds=last_valid,
+            intended_horizon_seconds=float(intended_horizon_seconds),
+            last_valid_seconds=last_valid,
+            power=_domain_metrics("power", power_curve, last_valid),
+            water=_domain_metrics("water", water_curve, last_valid),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        return None, f"{type(exc).__name__}: {exc}"
+    return observed, None
+
+
+def _build_run_failure(
+    config: ExperimentConfig,
+    mode: str,
+    coord: SimulationCoordinator,
+    error: BaseException,
+) -> ExperimentRunFailure:
+    """Build a structured failure record from a failed coordinator run."""
+    history = list(getattr(coord, "service_history", []))
+    last_valid = float(history[-1].simulation_time) if history else None
+    observed = last_valid if last_valid is not None else 0.0
+    intended = float(config.horizon_seconds)
+    partial, partial_error = _partial_metrics(history, intended)
+    failure = RunFailure(
+        mode=mode,
+        category=classify_run_failure(error),
+        error_type=type(error).__name__,
+        message=str(error),
+        failed_at_seconds=float(getattr(coord, "simulation_time", 0.0)),
+        last_valid_seconds=last_valid,
+        observed_interval_seconds=observed,
+        unobserved_seconds=max(0.0, intended - observed),
+        intended_horizon_seconds=intended,
+        events_processed=int(getattr(coord, "events_processed", 0)),
+        cause_chain=tuple(
+            f"{type(item).__name__}: {item}"
+            for item in _exception_chain(error)
+        ),
+        partial=partial,
+        partial_error=partial_error,
+    )
+    return ExperimentRunFailure(failure)
 
 
 def _service_curve_from_history(
@@ -188,7 +410,10 @@ def _run_mode(
             parameters=parameters,
         )
 
-    manifest = coord.run(scenario_hash=config.provenance)
+    try:
+        manifest = coord.run(scenario_hash=config.provenance)
+    except Exception as error:  # noqa: BLE001 - recorded as structured failure
+        raise _build_run_failure(config, mode, coord, error) from error
 
     power_curve = _service_curve_from_history(
         "power", coord.service_history, config.horizon_seconds
