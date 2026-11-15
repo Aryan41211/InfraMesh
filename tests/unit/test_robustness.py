@@ -316,6 +316,41 @@ def _sampling_domains() -> list[ParameterDomain]:
     ]
 
 
+def test_quantized_sampling_snaps_to_the_requested_step():
+    base = ExperimentConfig()
+    domain = ParameterDomain(
+        name="outage_start_hours",
+        unit="h",
+        rationale="timing",
+        values=(6.0,),
+        baseline=6.0,
+        distribution="uniform",
+        lower=3.0,
+        upper=12.0,
+        quantize=1.0,
+    )
+
+    specs = sample_specs("ieee30-net3", base, [domain], 9, 5)
+
+    for spec in specs:
+        start = spec.varied["outage_start_hours"]
+        assert start == round(start)
+        assert 3.0 <= start <= 12.0
+        assert spec.config.outage_time_seconds == int(start * HOUR)
+
+
+def test_quantize_must_be_positive():
+    with pytest.raises(ValueError, match="quantize must be > 0"):
+        ParameterDomain(
+            name="outage_start_hours",
+            unit="h",
+            rationale="timing",
+            values=(6.0,),
+            baseline=6.0,
+            quantize=0.0,
+        )
+
+
 def test_sampling_is_reproducible_for_a_master_seed():
     base = ExperimentConfig()
     first = sample_specs("ieee30-net3", base, _sampling_domains(), 8, 7)
