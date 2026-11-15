@@ -1158,6 +1158,44 @@ class WaterAdapter(BaseAdapter):
         """Return delivered demand divided by required demand."""
         return self._service_availability
 
+    def checkpoint(self) -> dict[str, Any]:
+        """Create a serializable checkpoint of the water adapter state.
+
+        Captures simulation time, timestep, tank levels, pump states,
+        link overrides, and service availability. The checkpoint can be
+        passed to :meth:`restore_from_checkpoint` to resume stepping
+        from this point.
+
+        Returns:
+            A dictionary containing the serializable adapter state.
+        """
+        return {
+            "simulation_time": self._simulation_time,
+            "timestep": self._timestep,
+            "tank_levels": dict(self._tank_levels),
+            "pump_states": dict(self._pump_states),
+            "link_overrides": dict(self._link_overrides),
+            "service_availability": self._service_availability,
+        }
+
+    def restore_from_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        """Restore adapter state from a checkpoint.
+
+        Restores simulation time, timestep, tank levels, pump states,
+        link overrides, and service availability from a checkpoint
+        produced by :meth:`checkpoint`.
+
+        Args:
+            checkpoint: A checkpoint dictionary produced by
+                :meth:`checkpoint`.
+        """
+        self._simulation_time = float(checkpoint.get("simulation_time", 0.0))
+        self._timestep = int(checkpoint.get("timestep", 0))
+        self._tank_levels = dict(checkpoint.get("tank_levels", {}))
+        self._pump_states = dict(checkpoint.get("pump_states", {}))
+        self._link_overrides = dict(checkpoint.get("link_overrides", {}))
+        self._service_availability = checkpoint.get("service_availability")
+
     def validate(self) -> bool:
         """Run water adapter self-validation before coupling (P2 gate).
 
