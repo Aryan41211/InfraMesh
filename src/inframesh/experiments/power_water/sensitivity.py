@@ -239,7 +239,7 @@ def _run_coupled_experiment(
         parameters={"element_type": "line", "element_index": config.line_index},
     )
 
-    manifest = coord.run(scenario_hash=config.provenance)
+    coord.run(scenario_hash=config.provenance)
 
     # Extract water service curve from coordinator service history.
     from inframesh.metrics.service_curve import ServiceCurve, ServiceCurvePoint
