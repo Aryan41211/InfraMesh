@@ -18,13 +18,18 @@ correctly:
 * Checkpoint/restore with real solvers: checkpoint before failure,
   restore with fresh adapter, verify failed state preserved and
   re-running fails again.
+* Genuine WNTR solver failure (not injected): remove all controls and
+  all links from a WNTR Net3 network so the hydraulic solver cannot
+  compute a solution, producing a genuine ValueError.
+* Water adapter checkpoint/restore: checkpoint WNTR adapter state
+  (tank levels, pump states) and restore into a fresh adapter, verifying
+  state preservation and continued simulation.
 
 Mock adapters are NOT used here: every test builds real adapters, real
 benchmark networks, and the real coordinator.
 """
 
 from __future__ import annotations
-
 
 import pytest
 
@@ -51,6 +56,8 @@ from inframesh.experiments.power_water.fixtures import (
     build_power_network,
     build_water_network,
 )
+
+from inframesh.simulation.event import EventType
 
 
 def _make_bus_asset(asset_id: AssetId, label: str) -> Asset:
@@ -238,7 +245,7 @@ def test_power_water_coupled_failure_propagates():
 
 @pytest.mark.skipif(not SOLVERS_AVAILABLE, reason="pandapower and WNTR required")
 def test_water_checkpoint_and_restore():
-    """Checkpoint before failure, restore with a fresh adapter, verify the
+    """Checkpoint before failure, restore with fresh adapter, verify the
     restored state preserves the failed state (not converted to success).
     """
     config = ExperimentConfig(
@@ -414,3 +421,64 @@ def test_water_solver_genuine_failure_propagates():
     assert coord._last_error is not None
     assert "WNTR simulation failed" in coord._last_error
 
+
+# ---------------------------------------------------------------------------
+# F. Water adapter checkpoint/restore with real WNTR adapter state
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(not SOLVERS_AVAILABLE, reason="pandapower and WNTR required")
+def test_water_adapter_checkpoint_restore_state():
+    """Adapter checkpoint/restore preserves WNTR-specific state (tank
+    levels, pump states) and allows simulation to continue from the
+    checkpointed state.
+    """
+    config = ExperimentConfig(
+        horizon_seconds=4 * 3600,
+        macro_step_seconds=3600,
+        outage_time_seconds=1 * 3600,
+        repair_time_seconds=3 * 3600,
+        seed=7,
+    )
+    water = build_water_network(config)
+
+    # Run one successful step to establish baseline state.
+    coord = SimulationCoordinator(
+        CoordinatorConfig(
+            macro_step_seconds=config.macro_step_seconds,
+            horizon_seconds=config.horizon_seconds,
+            seed=config.seed,
+        )
+    )
+    coord.register_adapter("water", water)
+
+    # Run one macro step successfully.
+    coord.run()  # Will run through entire horizon since no failure events
+
+    # Get the water adapter's state before checkpointing.
+    adapter_checkpoint = water.checkpoint()
+
+    # Verify checkpoint contains expected state keys.
+    assert "simulation_time" in adapter_checkpoint
+    assert "tank_levels" in adapter_checkpoint
+    assert "pump_states" in adapter_checkpoint
+
+    # Build a fresh adapter and restore from checkpoint.
+    water2 = build_water_network(config)
+    restored_water = build_water_network(config)
+    restored_water.restore_from_checkpoint(adapter_checkpoint)
+
+    # Verify restored state matches the original.
+    assert restored_water.simulation_time == water.simulation_time
+    assert restored_water._timestep == water._timestep
+    assert restored_water._tank_levels == water._tank_levels
+    assert restored_water._pump_states == water._pump_states
+
+    # Run the restored adapter for one more step.
+    restored_water.step(restored_water.simulation_time, config.macro_step_seconds)
+
+    # Run the original adapter for one more step.
+    water.step(water.simulation_time, config.macro_step_seconds)
+
+    # Both should produce the same service availability.
+    assert restored_water.service_availability() == water.service_availability()
