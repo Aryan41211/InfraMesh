@@ -25,7 +25,6 @@ benchmark networks, and the real coordinator.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import pytest
 
@@ -38,11 +37,8 @@ except ImportError:  # pragma: no cover - exercised only without solvers
     SOLVERS_AVAILABLE = False
 
 from inframesh.adapters.base import AdapterValidationError
-from inframesh.adapters.power import PowerAdapter
-from inframesh.adapters.water import WaterAdapter
-from inframesh.coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
 from inframesh.domain.asset import Asset, AssetDomain, AssetType, AssetStatus
-from inframesh.domain.ids import AssetId, PortId
+from inframesh.domain.ids import AssetId
 from inframesh.domain.provenance import Provenance
 from inframesh.simulation.coordinator import (
     CoordinatorConfig,
@@ -55,7 +51,6 @@ from inframesh.experiments.power_water.fixtures import (
     build_power_network,
     build_water_network,
 )
-from inframesh.simulation.event import EventType
 
 
 def _make_bus_asset(asset_id: AssetId, label: str) -> Asset:

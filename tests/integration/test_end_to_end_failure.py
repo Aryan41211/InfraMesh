@@ -270,8 +270,11 @@ def test_partial_result_and_manifest_integrity():
     assert coordinator.status == CoordinatorStatus.FAILED
     # simulation_time reflects the failed step's time: step 2 at t=300s.
     assert coordinator.simulation_time == 300.0
-    # Manifest not built because run() raised before reaching manifest code.
-    assert coordinator.manifest() is None
+    # Manifest IS built even on failure, with status="failed" and
+    # partial results from completed steps.
+    manifest = coordinator.manifest()
+    assert manifest is not None
+    assert manifest.status == "failed"
     # Events processed includes macro boundaries up to and including the
     # failed step (t=0 and t=300).
     assert coordinator.events_processed >= 2
