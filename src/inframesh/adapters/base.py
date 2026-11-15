@@ -333,3 +333,32 @@ class BaseAdapter:
         define a service level return None.
         """
         return None
+
+    def checkpoint(self) -> dict[str, Any]:
+        """Create a serializable checkpoint of the adapter state.
+
+        Captures adapter-specific state needed to resume stepping
+        from this point. Subclasses that maintain solver state
+        (tank levels, pump states, etc.) should override this to
+        include that state. The checkpoint can be passed to
+        :meth:`restore_from_checkpoint` to resume the simulation.
+
+        Returns:
+            A dictionary containing the serializable adapter state.
+            The base implementation returns an empty dictionary.
+        """
+        return {}
+
+    def restore_from_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        """Restore adapter state from a checkpoint.
+
+        Restores adapter-specific state captured by
+        :meth:`checkpoint`. Subclasses that maintain solver state
+        should override this to restore that state.
+
+        Args:
+            checkpoint: A checkpoint dictionary produced by
+                :meth:`checkpoint`. The base implementation does
+                nothing.
+        """
+        return None
