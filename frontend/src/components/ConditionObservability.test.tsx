@@ -110,6 +110,19 @@ import { listConditions, listSimulations } from '../services/api';
 const mockedListConditions = vi.mocked(listConditions);
 const mockedListSimulations = vi.mocked(listSimulations);
 
+// Helper to wrap mock data in the AxiosResponse shape expected by listConditions/listSimulations.
+function mockResponse<T>(data: T) {
+  return {
+    data,
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config: {},
+  } as unknown as ReturnType<typeof listConditions> extends Promise<infer R>
+    ? R
+    : never;
+}
+
 function renderComponent(runId?: string) {
   const path = runId ? `/conditions/${runId}` : '/conditions';
 
@@ -126,11 +139,13 @@ function renderComponent(runId?: string) {
 describe('ConditionObservability', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedListSimulations.mockResolvedValue({ data: mockListSimulations });
+    mockedListSimulations.mockResolvedValue(
+      mockResponse(mockListSimulations) as any
+    );
   });
 
   it('shows run picker when no run is selected', async () => {
-    mockedListConditions.mockResolvedValue({ data: mockListResponse });
+    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
 
     renderComponent();
 
@@ -143,7 +158,7 @@ describe('ConditionObservability', () => {
   });
 
   it('displays condition overview summary cards', async () => {
-    mockedListConditions.mockResolvedValue({ data: mockListResponse });
+    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
 
     renderComponent('run:test-123');
 
@@ -165,7 +180,7 @@ describe('ConditionObservability', () => {
   });
 
   it('displays condition results table', async () => {
-    mockedListConditions.mockResolvedValue({ data: mockListResponse });
+    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
 
     renderComponent('run:test-123');
 
@@ -184,7 +199,7 @@ describe('ConditionObservability', () => {
   });
 
   it('shows verification indicators with correct colors', async () => {
-    mockedListConditions.mockResolvedValue({ data: mockListResponse });
+    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
 
     renderComponent('run:test-123');
 
@@ -209,7 +224,7 @@ describe('ConditionObservability', () => {
     expect(unavailableBadge).toHaveClass('text-slate-700');  });
 
   it('shows failure reason in detail panel when condition is clicked', async () => {
-    mockedListConditions.mockResolvedValue({ data: mockListResponse });
+    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
 
     renderComponent('run:test-123');
 
@@ -232,7 +247,7 @@ describe('ConditionObservability', () => {
   });
 
   it('filters conditions by verification level', async () => {
-    mockedListConditions.mockResolvedValue({ data: mockListResponse });
+    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
 
     renderComponent('run:test-123');
 
@@ -259,9 +274,9 @@ describe('ConditionObservability', () => {
   });
 
   it('shows empty state when no conditions match filters', async () => {
-    mockedListConditions.mockResolvedValue({
-      data: { ...mockListResponse, conditions: [], total: 0 },
-    });
+    mockedListConditions.mockResolvedValue(
+      mockResponse({ ...mockListResponse, conditions: [], total: 0 })
+    );
 
     renderComponent('run:test-123');
 
@@ -286,12 +301,12 @@ describe('ConditionObservability', () => {
   });
 
   it('shows not consumed warning when unconsumed conditions exist', async () => {
-    mockedListConditions.mockResolvedValue({
-      data: {
+    mockedListConditions.mockResolvedValue(
+      mockResponse({
         ...mockListResponse,
         summary: { ...mockSummary, not_consumed: 2 },
-      },
-    });
+      })
+    );
 
     renderComponent('run:test-123');
 
