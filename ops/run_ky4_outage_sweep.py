@@ -37,9 +37,16 @@ Usage (from the repository root, with ``src`` on ``PYTHONPATH``)::
 
     python ops/run_ky4_outage_sweep.py --out ky4_sweep.json
 
-The script is deterministic for fixed package versions and a fixed
-benchmark. It takes tens of minutes because every step solves the real
-WNTR network.
+The same protocol can be run on another water benchmark as a control::
+
+    python ops/run_ky4_outage_sweep.py --setup-id ieee30-net3 \
+        --skip-coupled --skip-equivalence --out net3_sweep.json
+
+The Net3 control uses the same outage durations and pump schedule, so a
+boundary observed on KY4 can be compared with a network that does not
+show one. The script is deterministic for fixed package versions and a
+fixed benchmark. It takes tens of minutes because every step solves the
+real WNTR network.
 """
 
 from __future__ import annotations
@@ -74,6 +81,10 @@ from inframesh.simulation.event import EventType
 SETUP_ID = "ieee30-ky4"
 EXPERIMENT_ID = "ky4-outage-sweep-48h"
 
+# The same protocol can be run on another water benchmark as a control.
+# The Net3 control answers whether an observed KY4 boundary is specific
+# to that network rather than a property of the outage protocol.
+CONTROL_SETUP_ID = "ieee30-net3"
 # Candidate outage durations for the first sweep. The list is a set of
 # protocol choices, not an assumption that the transition lies inside it.
 DEFAULT_DURATIONS_HOURS = (6, 9, 12, 15, 18, 21, 24)
@@ -226,6 +237,7 @@ def _run_one(
     duration_hours: int,
     pump_label: str,
     repetition: int = 1,
+    experiment_id: str = EXPERIMENT_ID,
 ) -> dict[str, Any]:
     """Run one direct pump-outage configuration on a fresh adapter."""
     outage_start = OUTAGE_START_HOURS * 3600
@@ -285,7 +297,7 @@ def _run_one(
     }
 
     return {
-        "experiment_id": f"{EXPERIMENT_ID}-{duration_hours}h-r{repetition}",
+        "experiment_id": f"{experiment_id}-{duration_hours}h-r{repetition}",
         "repetition": repetition,
         "outage_start_seconds": float(outage_start),
         "repair_time_seconds": float(repair),
@@ -370,6 +382,7 @@ def _repeat_boundary_runs(
     pump_label: str,
     runs: list[dict[str, Any]],
     durations: list[int],
+    experiment_id: str = EXPERIMENT_ID,
 ) -> list[dict[str, Any]]:
     """Re-run boundary durations on fresh adapters and compare outcomes.
 
@@ -382,7 +395,14 @@ def _repeat_boundary_runs(
         reference = next(
             run for run in runs if run["outage_duration_hours"] == hours
         )
-        repeat = _run_one(setup, config, hours, pump_label, repetition=2)
+        repeat = _run_one(
+            setup,
+            config,
+            hours,
+            pump_label,
+            repetition=2,
+            experiment_id=experiment_id,
+        )
         reference_services = [
             step["service_availability"] for step in reference["steps"]
         ]
@@ -413,7 +433,11 @@ def _repeat_boundary_runs(
 
 
 def _coupled_case(
-    setup, base_config: ExperimentConfig, duration_hours: int, pump_label: str
+    setup,
+    base_config: ExperimentConfig,
+    duration_hours: int,
+    pump_label: str,
+    experiment_id: str = EXPERIMENT_ID,
 ) -> dict[str, Any]:
     """Run the coupled power-line-outage case for a given outage duration."""
     config = replace(
@@ -423,7 +447,7 @@ def _coupled_case(
         ) * 3600,
     )
     record: dict[str, Any] = {
-        "experiment_id": f"{EXPERIMENT_ID}-coupled-{duration_hours}h",
+        "experiment_id": f"{experiment_id}-coupled-{duration_hours}h",
         "outage_duration_hours": duration_hours,
         "config": asdict(config),
         "kind": "coupled_power_line_outage",
@@ -582,6 +606,16 @@ def _equivalence_check(
     }
 
 
+def _experiment_id_for(setup_id: str) -> str:
+    """Derive a sweep experiment ID from the benchmark setup ID."""
+    short = setup_id
+    for prefix in ("ieee14-", "ieee30-", "ieee118-"):
+        if short.startswith(prefix):
+            short = short[len(prefix) :]
+            break
+    return f"{short}-outage-sweep-48h"
+
+
 def _versions() -> dict[str, str]:
     """Return the solver and package versions that produced the artifact."""
     return {
@@ -598,9 +632,11 @@ def build_artifact(
     durations_hours: tuple[int, ...],
     include_coupled: bool = True,
     include_equivalence: bool = True,
+    setup_id: str = SETUP_ID,
 ) -> dict[str, Any]:
     """Run the sweep and return the JSON-serialisable artifact."""
-    setup = get_benchmark_setup(SETUP_ID)
+    experiment_id = _experiment_id_for(setup_id)
+    setup = get_benchmark_setup(setup_id)
     base_config = ExperimentConfig(
         horizon_seconds=HORIZON_HOURS * 3600,
         macro_step_seconds=MACRO_STEP_SECONDS,
@@ -630,8 +666,16 @@ def build_artifact(
 
     runs: list[dict[str, Any]] = []
     for hours in durations_hours:
-        print(f"[sweep] outage {hours} h", flush=True)
-        runs.append(_run_one(setup, base_config, hours, pump_label))
+        print(f"[sweep] {setup_id} outage {hours} h", flush=True)
+        runs.append(
+            _run_one(
+                setup,
+                base_config,
+                hours,
+                pump_label,
+                experiment_id=experiment_id,
+            )
+        )
 
     summary = _summarize_sweep(runs)
     boundary_durations = [
@@ -643,7 +687,12 @@ def build_artifact(
         if hours is not None
     ]
     repetitions = _repeat_boundary_runs(
-        setup, base_config, pump_label, runs, boundary_durations
+        setup,
+        base_config,
+        pump_label,
+        runs,
+        boundary_durations,
+        experiment_id=experiment_id,
     )
 
     coupled_cases: list[dict[str, Any]] = []
@@ -651,7 +700,13 @@ def build_artifact(
         for hours in COUPLED_CASE_HOURS:
             print(f"[coupled] outage {hours} h", flush=True)
             coupled_cases.append(
-                _coupled_case(setup, base_config, hours, pump_label)
+                _coupled_case(
+                    setup,
+                    base_config,
+                    hours,
+                    pump_label,
+                    experiment_id=experiment_id,
+                )
             )
 
     equivalence_checks: list[dict[str, Any]] = []
@@ -688,8 +743,8 @@ def build_artifact(
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "phase": "research-validation-phase-2",
-        "experiment_id": EXPERIMENT_ID,
-        "setup_id": SETUP_ID,
+        "experiment_id": experiment_id,
+        "setup_id": setup_id,
         "water_benchmark": asdict(setup.water_benchmark),
         "pump_label": pump_label,
         "tank_configuration": tanks,
@@ -725,6 +780,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Comma-separated outage durations in hours.",
     )
     parser.add_argument(
+        "--setup-id",
+        default=SETUP_ID,
+        help=(
+            "Benchmark setup to sweep "
+            f"(default {SETUP_ID}; use {CONTROL_SETUP_ID} as a control)."
+        ),
+    )
+    parser.add_argument(
         "--skip-coupled",
         action="store_true",
         help="Skip the coupled 12 h/24 h coordinator cases.",
@@ -743,6 +806,7 @@ def main(argv: list[str] | None = None) -> int:
         durations,
         include_coupled=not args.skip_coupled,
         include_equivalence=not args.skip_equivalence,
+        setup_id=args.setup_id,
     )
     with open(args.out, "w", encoding="utf-8") as handle:
         json.dump(artifact, handle, indent=2)
