@@ -45,6 +45,7 @@ from inframesh.experiments.power_water.generic_fixtures import (
 )
 from inframesh.experiments.power_water.generic_runner import (
     ExperimentResult,
+    classify_run_failure,
     run_experiment,
 )
 from inframesh.experiments.power_water.multi_pump import (
@@ -63,10 +64,10 @@ CONFIGS: dict[str, ExperimentConfig] = {
         repair_time_seconds=30 * 3600,
         seed=42,
     ),
-    # Same outage start, 12 h outage instead of 24 h. KY4 cannot be solved
-    # through a 24 h pump outage (the restored pump drives the network into
-    # an unsolvable state), so the shorter outage is the longest one that
-    # stays hydraulically feasible on that benchmark.
+    # Same outage start, 12 h outage instead of 24 h. The 24 h outage is
+    # kept in the baseline matrix so that both configurations are recorded
+    # side by side; this case tests whether a shorter outage reaches the
+    # repair step with a solvable hydraulic state on KY4.
     "short-outage-48h": ExperimentConfig(
         horizon_seconds=48 * 3600,
         macro_step_seconds=3600,
@@ -231,14 +232,24 @@ def _failure_record(
     """Record a run that could not produce metrics, without hiding it.
 
     A failed run is data: it marks a benchmark/config combination whose
-    hydraulic state is not solvable under the current adapter. It is
-    recorded explicitly so no comparison silently drops a case.
+    hydraulic state could not be solved through the requested window. It
+    is recorded explicitly so no comparison silently drops a case, and
+    the structured failure (when the runner produced one) keeps the
+    failing timestep, the last valid timestep, the observed interval and
+    any partial-interval metrics separate from full-horizon metrics.
     """
     setup = get_benchmark_setup(setup_id)
-    return {
+    failure = getattr(error, "failure", None)
+    category = (
+        failure.category.value
+        if failure is not None
+        else classify_run_failure(error).value
+    )
+    record: dict[str, Any] = {
         "setup_id": setup_id,
         "kind": "pump_scenario" if scenario_id else "isolated_vs_coupled",
         "status": "failed",
+        "failure_category": category,
         "config_label": config_label,
         "scenario_id": scenario_id,
         "power_benchmark": asdict(setup.power_benchmark),
@@ -248,6 +259,9 @@ def _failure_record(
         "error_type": type(error).__name__,
         "error": str(error),
     }
+    if failure is not None:
+        record["failure"] = failure.to_dict()
+    return record
 
 
 def _run_comparative(
