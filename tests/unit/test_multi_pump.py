@@ -2,7 +2,7 @@
 
 These tests do not run the hydraulic solver. They cover scenario
 generation, validation, event translation, and ranking. Solver-backed
-scenario execution is covered by tests/integration/test_multi_pump.py.
+scenario execution is covered by tests/integration/test_multi_pump_outages.py.
 """
 
 from __future__ import annotations
