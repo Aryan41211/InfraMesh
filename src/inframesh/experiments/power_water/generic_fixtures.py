@@ -421,6 +421,46 @@ IEEE_118_KY4_SETUP = BenchmarkSetup(
     ],
 )
 
+# IEEE 30-bus + WNTR KY4 (multi-pump coupling)
+# Two pumps coupled to different buses:
+#   Pump '~@Pump-2' -> bus 10 (line 12 removal islands bus 10 -> pump off)
+#   Pump '~@Pump-1' -> bus 12 (not affected by line 12 outage -> stays on)
+# KY4 pump '~@Pump-1' starts closed; forced open to enable coupling.
+# Line 12 removal islands bus 10 (validated via contingency analysis).
+# This tests multi-pump coupling with partial outage (one pump affected,
+# one pump unaffected).
+IEEE_30_KY4_MULTI_SETUP = BenchmarkSetup(
+    power_benchmark=BENCHMARKS["ieee-30-bus"],
+    water_benchmark=BENCHMARKS["wntr-ky4"],
+    build_power=lambda config: build_power_network_generic(
+        config, pp.networks.case30, bus_index=10
+    ),
+    build_water=lambda config: build_water_network_generic(
+        config,
+        _wntr_inp_path("ky4.inp"),
+        forced_pump_closed={"~@Pump-1": "open"},
+    ),
+    line_index=12,
+    pump_mappings=[
+        PumpMapping(
+            bus_index=10,
+            pump_label="~@Pump-2",
+            coupling_id="coupling:pump_ky4_2_multi",
+            pump_hydraulic_kw=227.1,
+            pump_flow_m3s=0.8832627496,
+            pump_head_m=26.2128,
+        ),
+        PumpMapping(
+            bus_index=12,
+            pump_label="~@Pump-1",
+            coupling_id="coupling:pump_ky4_1_multi",
+            pump_hydraulic_kw=227.1,
+            pump_flow_m3s=0.8832627496,
+            pump_head_m=26.2128,
+        ),
+    ],
+)
+
 # All predefined setups, keyed by setup id
 BENCHMARK_SETUPS: dict[str, BenchmarkSetup] = {
     "ieee30-net3": IEEE_30_NET3_SETUP,
@@ -429,6 +469,7 @@ BENCHMARK_SETUPS: dict[str, BenchmarkSetup] = {
     "ieee30-net1": IEEE_30_NET1_SETUP,
     "ieee30-ky4": IEEE_30_KY4_SETUP,
     "ieee118-ky4": IEEE_118_KY4_SETUP,
+    "ieee30-ky4-multi": IEEE_30_KY4_MULTI_SETUP,
 }
 
 
