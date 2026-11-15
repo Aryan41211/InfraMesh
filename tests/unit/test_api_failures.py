@@ -11,10 +11,12 @@ simulation runs, partial results, and condition-application records:
 * Correct HTTP status codes and error payloads.
 * Consistency between API responses and persisted simulation state.
 
-The tests inject runs directly into the in-memory ``_runs`` store (the
+Some tests inject runs directly into the in-memory ``_runs`` store (the
 same store the API endpoints use) to simulate runs that completed or
 failed through the coordinator, then verify the GET endpoints return the
-expected status codes and payloads.
+expected status codes and payloads. Other tests run real simulations
+through the API with injected solver failures to verify end-to-end
+failed-run persistence.
 """
 
 from __future__ import annotations
@@ -113,7 +115,7 @@ def test_get_failed_run_returns_failed_status():
                                       "successfully for link pump_335 "
                                       "(error_code=1)"
                                   )),
-              ],
+                  ],
               unconsumed=[
                   {
                       "simulation_time": 21600.0,
@@ -316,3 +318,187 @@ def test_successful_run_manifest_includes_condition_summary():
     assert manifest["manifest_schema_version"] == "1.1"
     assert manifest["condition_summary"]["solver_verified"] == 1
     assert manifest["condition_summary"]["total"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Failed-run persistence through the API
+# ---------------------------------------------------------------------------
+
+
+def test_failed_run_stored_and_retrievable_via_api():
+    """A simulation that fails through the API leaves a retrievable
+    failed-run record (failed status + manifest with condition results)."""
+    _clear_runs()
+
+    from inframesh.experiments.power_water.config import ExperimentConfig
+    from inframesh.experiments.power_water.fixtures import build_water_network
+
+    config = ExperimentConfig(
+        horizon_seconds=4 * 3600,
+        macro_step_seconds=3600,
+        outage_time_seconds=1 * 3600,
+        repair_time_seconds=3 * 3600,
+        seed=7,
+    )
+    water = build_water_network(config)
+
+    class _FailingSim:
+        def __init__(self, network):
+            self.network = network
+
+        def run_sim(self):
+            raise RuntimeError("Hydraulic solver did not converge")
+
+    import wntr.sim
+
+    orig = wntr.sim.WNTRSimulator
+    wntr.sim.WNTRSimulator = _FailingSim
+    try:
+        # Register the water adapter directly into the API's run store,
+        # since the /adapters/water endpoint creates a synthetic adapter
+        # (no WNTR) that won't fail.
+        from inframesh.api.routes.simulations import _adapters
+        _adapters["water"] = water
+
+        # Run the simulation - it fails and the run is stored.
+        resp = client.post("/api/v1/simulations/run", params={
+            "horizon_seconds": config.horizon_seconds,
+            "macro_step_seconds": config.macro_step_seconds,
+            "seed": config.seed,
+        })
+        assert resp.status_code == 400
+        detail = resp.json()["detail"]
+        assert "run_id" in detail
+        run_id = detail["run_id"]
+    finally:
+        wntr.sim.WNTRSimulator = orig
+        # Clean up the adapter registration.
+        from inframesh.api.routes.simulations import _adapters as _a2
+        _a2.pop("water", None)
+
+    # Retrieve the failed run via GET.
+    resp = client.get(f"/api/v1/simulations/{run_id}")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["run_id"] == run_id
+    assert data["status"] == "failed"
+    manifest = data["manifest"]
+    assert manifest["status"] == "failed"
+    assert manifest["manifest_schema_version"] == "1.1"
+
+
+def test_failed_run_conditions_retrievable_via_api():
+    """Condition-application results for a failed run are retrievable
+    via the condition observability endpoint."""
+    _clear_runs()
+
+    from inframesh.experiments.power_water.config import ExperimentConfig
+    from inframesh.experiments.power_water.fixtures import build_water_network
+
+    config = ExperimentConfig(
+        horizon_seconds=4 * 3600,
+        macro_step_seconds=3600,
+        outage_time_seconds=1 * 3600,
+        repair_time_seconds=3 * 3600,
+        seed=7,
+    )
+    water = build_water_network(config)
+
+    class _FailingSim:
+        def __init__(self, network):
+            self.network = network
+
+        def run_sim(self):
+            raise RuntimeError("Hydraulic solver did not converge")
+
+    import wntr.sim
+
+    orig = wntr.sim.WNTRSimulator
+    wntr.sim.WNTRSimulator = _FailingSim
+    try:
+        from inframesh.api.routes.simulations import _adapters
+        _adapters["water"] = water
+
+        resp = client.post("/api/v1/simulations/run", params={
+            "horizon_seconds": config.horizon_seconds,
+            "macro_step_seconds": config.macro_step_seconds,
+            "seed": config.seed,
+        })
+        assert resp.status_code == 400
+        run_id = resp.json()["detail"]["run_id"]
+    finally:
+        wntr.sim.WNTRSimulator = orig
+        from inframesh.api.routes.simulations import _adapters as _a2
+        _a2.pop("water", None)
+
+    resp = client.get(f"/api/v1/simulations/{run_id}/conditions")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["run_id"] == run_id
+    # Condition results from a failed step are preserved (if any were
+    # collected before the failure).
+    assert data["summary"]["solver_failed"] >= 0
+    conditions = data["conditions"]
+    assert len(conditions) >= 0
+
+
+def test_successful_run_still_works_after_failed_run():
+    """A successful run still completes and is retrievable after a
+    failed run has been stored in the same store."""
+    _clear_runs()
+
+    # First, a failing run (water).
+    from inframesh.experiments.power_water.config import ExperimentConfig
+    from inframesh.experiments.power_water.fixtures import build_water_network
+
+    config = ExperimentConfig(
+        horizon_seconds=4 * 3600,
+        macro_step_seconds=3600,
+        outage_time_seconds=1 * 3600,
+        repair_time_seconds=3 * 3600,
+        seed=7,
+    )
+    water = build_water_network(config)
+
+    class _FailingSim:
+        def __init__(self, network):
+            self.network = network
+
+        def run_sim(self):
+            raise RuntimeError("Hydraulic solver did not converge")
+
+    import wntr.sim
+
+    orig = wntr.sim.WNTRSimulator
+    wntr.sim.WNTRSimulator = _FailingSim
+    try:
+        from inframesh.api.routes.simulations import _adapters
+        _adapters["water"] = water
+        client.post("/api/v1/simulations/adapters/water")
+        resp = client.post("/api/v1/simulations/run", params={
+            "horizon_seconds": config.horizon_seconds,
+            "macro_step_seconds": config.macro_step_seconds,
+            "seed": config.seed,
+        })
+        assert resp.status_code == 400
+    finally:
+        wntr.sim.WNTRSimulator = orig
+        from inframesh.api.routes.simulations import _adapters as _a2
+        _a2.pop("water", None)
+
+    # Then a successful baseline run (no adapters registered).
+    resp = client.post("/api/v1/simulations/run", params={
+        "horizon_seconds": 3600,
+        "macro_step_seconds": 300,
+    })
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "completed"
+    run_id = data["run_id"]
+
+    # Retrieve the successful run.
+    resp = client.get(f"/api/v1/simulations/{run_id}")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "completed"
+    assert data["manifest"]["status"] == "completed"

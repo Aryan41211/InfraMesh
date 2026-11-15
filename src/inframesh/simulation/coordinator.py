@@ -635,6 +635,30 @@ class SimulationCoordinator:
         try:
             step(simulation_time, macro_step_seconds, conditions=conditions)
         except Exception as exc:
+            # Collect condition application results before the failure,
+            # so results from this step are preserved in the manifest.
+            adapter_results = getattr(adapter, "applied_condition_results", [])
+            for result in adapter_results:
+                self.condition_application_results.append({
+                    "condition_key": result.condition_key,
+                    "source_asset_id": result.source_asset_id,
+                    "target_asset_id": result.target_asset_id,
+                    "condition_type": result.condition_type,
+                    "expected_state": result.expected_state,
+                    "configuration_state": result.configuration_state,
+                    "solver_state": result.solver_state,
+                    "actual_state": result.actual_state,
+                    "lifecycle_state": result.lifecycle_state.value,
+                    "verification_level": result.verification_level,
+                    "failure_reason": result.failure_reason,
+                    "solver_executed": result.solver_executed,
+                    "solver_error_code": result.solver_error_code,
+                    "effect_verified": result.effect_verified,
+                    "effect_measure": result.effect_measure,
+                    "simulation_time": result.simulation_time,
+                    "timestep": result.timestep,
+                    "adapter": name,
+                })
             self.status = CoordinatorStatus.FAILED
             self._last_error = (
                 f"{name} adapter step failed at t={simulation_time}: {exc}"
