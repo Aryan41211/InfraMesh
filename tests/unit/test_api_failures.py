@@ -631,6 +631,8 @@ def test_api_successful_run_still_works_after_failed_run():
     config = ExperimentConfig(
         horizon_seconds=4 * 3600,
         macro_step_seconds=3600,
+        outage_time_seconds=1 * 3600,
+        repair_time_seconds=3 * 3600,
         seed=7,
     )
     water = build_water_network(config)
