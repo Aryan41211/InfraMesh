@@ -57,3 +57,7 @@ jobs:
       - name: Run frontend production build
         run: npm run build
         working-directory: frontend
+
+      - name: Run frontend test suite
+        run: npm test
+        working-directory: frontend
