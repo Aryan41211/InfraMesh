@@ -35,6 +35,27 @@ from .config import ExperimentConfig
 
 
 @dataclass(frozen=True)
+class PumpMapping:
+    """Mapping of one water pump to one electrical supply bus.
+
+    Attributes:
+        bus_index: pandapower bus index supplying this pump.
+        pump_label: label of the water pump asset to couple.
+        coupling_id: stable identifier for this pump's coupling.
+        pump_hydraulic_kw: rated hydraulic power of the coupled pump (kW).
+        pump_flow_m3s: design flow of the coupled pump (m^3/s).
+        pump_head_m: design head gain of the coupled pump (m).
+    """
+
+    bus_index: int
+    pump_label: str
+    coupling_id: str
+    pump_hydraulic_kw: float
+    pump_flow_m3s: float
+    pump_head_m: float
+
+
+@dataclass(frozen=True)
 class BenchmarkSetup:
     """Complete specification for one benchmark experiment configuration.
 
@@ -43,26 +64,18 @@ class BenchmarkSetup:
         water_benchmark: provenance record for the water network.
         build_power: callable(config) -> (pandapowerNet, PowerAdapter).
         build_water: callable(config) -> WaterAdapter.
-        bus_index: pandapower bus index carrying the pump load.
-        line_index: pandapower line index whose removal islands the pump bus.
-        pump_label: label of the water pump asset to couple.
-        pump_hydraulic_kw: rated hydraulic power of the coupled pump (kW).
-        pump_flow_m3s: design flow of the coupled pump (m^3/s).
-        pump_head_m: design head gain of the coupled pump (m).
-        coupling_id: stable identifier for the coupling.
+        line_index: pandapower line index whose removal creates the
+            power-to-water dependency (single outage for all pumps).
+        pump_mappings: list of pump-to-bus coupling mappings. Each mapping
+            defines one pump coupled to one electrical bus.
     """
 
     power_benchmark: BenchmarkProvenance
     water_benchmark: BenchmarkProvenance
     build_power: Callable[[ExperimentConfig], tuple[pp.pandapowerNet, PowerAdapter]]
     build_water: Callable[[ExperimentConfig], WaterAdapter]
-    bus_index: int
     line_index: int
-    pump_label: str
-    pump_hydraulic_kw: float
-    pump_flow_m3s: float
-    pump_head_m: float
-    coupling_id: str
+    pump_mappings: list[PumpMapping]
 
 
 # ---------------------------------------------------------------------------
@@ -140,81 +153,99 @@ def build_water_network_generic(
     return adapter
 
 
-def build_coupling_generic(
+def build_couplings_generic(
     power: PowerAdapter,
     water: WaterAdapter,
     config: ExperimentConfig,
-    bus_index: int,
-    pump_label: str,
-    coupling_id: str,
-) -> PumpPowerCoupling:
-    """Build a typed electricity->water pump coupling for any benchmark.
+    pump_mappings: list[PumpMapping],
+) -> list[PumpPowerCoupling]:
+    """Build typed electricity->water pump couplings for any benchmark.
 
-    Supplier: bus ``bus_index`` power_available port (power adapter).
-    Consumer: water pump labelled ``pump_label`` water_flow port
+    Each mapping defines one pump coupled to one electrical bus. All
+    couplings are validated independently; if any pump or bus cannot be
+    found, a ValueError is raised before any coupling is returned.
+
+    Supplier: bus ``mapping.bus_index`` power_available port (power adapter).
+    Consumer: water pump labelled ``mapping.pump_label`` water_flow port
     (water adapter).
 
     Args:
         power: built power adapter.
         water: built water adapter.
         config: experiment configuration.
-        bus_index: pandapower bus index carrying the pump load.
-        pump_label: label of the water pump asset to couple.
-        coupling_id: stable identifier for the coupling.
+        pump_mappings: list of pump-to-bus coupling mappings.
 
     Returns:
-        A registered-ready :class:`PumpPowerCoupling`.
+        A list of registered-ready :class:`PumpPowerCoupling`, one per
+        mapping.
 
     Raises:
-        ValueError: if the bus port or pump asset/port cannot be found.
+        ValueError: if any bus port or pump asset/port cannot be found.
+        ValueError: if duplicate coupling IDs are provided.
     """
-    bus_port: Optional[PortId] = power.bus_power_port(bus_index)
-    if bus_port is None:
-        raise ValueError(f"No power port for bus index {bus_index}")
+    coupling_ids = [m.coupling_id for m in pump_mappings]
+    if len(coupling_ids) != len(set(coupling_ids)):
+        raise ValueError("Duplicate coupling IDs in pump mappings")
 
-    bus_asset = next(
-        (p.asset_id for p in power.last_result().ports if p.port_id == bus_port),
-        None,
-    )
-    if bus_asset is None:
-        raise ValueError(f"No asset for bus port {bus_port}")
+    couplings: list[PumpPowerCoupling] = []
+    for mapping in pump_mappings:
+        bus_port: Optional[PortId] = power.bus_power_port(mapping.bus_index)
+        if bus_port is None:
+            raise ValueError(
+                f"No power port for bus index {mapping.bus_index}"
+            )
 
-    pump_assets = [
-        a
-        for a in water.last_result().assets
-        if a.asset_type.value == "pump" and a.label == pump_label
-    ]
-    if len(pump_assets) != 1:
-        raise ValueError(
-            f"Expected exactly one pump labelled '{pump_label}', "
-            f"found {len(pump_assets)}"
+        bus_asset = next(
+            (
+                p.asset_id
+                for p in power.last_result().ports
+                if p.port_id == bus_port
+            ),
+            None,
         )
-    pump_asset = pump_assets[0].asset_id
-    pump_port = PortId.generate(pump_asset, "water_flow")
+        if bus_asset is None:
+            raise ValueError(f"No asset for bus port {bus_port}")
 
-    rating = PumpRating(
-        pump_asset_id=pump_asset,
-        rated_hydraulic_kw=config.pump_hydraulic_kw,
-        design_flow_m3s=config.pump_flow_m3s,
-        design_head_m=config.pump_head_m,
-        pump_efficiency=config.pump_efficiency,
-        motor_efficiency=config.motor_efficiency,
-        power_factor=config.power_factor,
-        provenance=Provenance(config.provenance),
-    )
+        pump_assets = [
+            a
+            for a in water.last_result().assets
+            if a.asset_type.value == "pump"
+            and a.label == mapping.pump_label
+        ]
+        if len(pump_assets) != 1:
+            raise ValueError(
+                f"Expected exactly one pump labelled '{mapping.pump_label}', "
+                f"found {len(pump_assets)}"
+            )
+        pump_asset = pump_assets[0].asset_id
+        pump_port = PortId.generate(pump_asset, "water_flow")
 
-    ports = CouplingPortPair(
-        supplier_asset_id=bus_asset,
-        supplier_port_id=bus_port,
-        consumer_asset_id=pump_asset,
-        consumer_port_id=pump_port,
-    )
-    return PumpPowerCoupling(
-        coupling_id=coupling_id,
-        ports=ports,
-        rating=rating,
-        provenance=Provenance(config.provenance),
-    )
+        rating = PumpRating(
+            pump_asset_id=pump_asset,
+            rated_hydraulic_kw=mapping.pump_hydraulic_kw,
+            design_flow_m3s=mapping.pump_flow_m3s,
+            design_head_m=mapping.pump_head_m,
+            pump_efficiency=config.pump_efficiency,
+            motor_efficiency=config.motor_efficiency,
+            power_factor=config.power_factor,
+            provenance=Provenance(config.provenance),
+        )
+
+        ports = CouplingPortPair(
+            supplier_asset_id=bus_asset,
+            supplier_port_id=bus_port,
+            consumer_asset_id=pump_asset,
+            consumer_port_id=pump_port,
+        )
+        couplings.append(
+            PumpPowerCoupling(
+                coupling_id=mapping.coupling_id,
+                ports=ports,
+                rating=rating,
+                provenance=Provenance(config.provenance),
+            )
+        )
+    return couplings
 
 
 # ---------------------------------------------------------------------------
@@ -245,17 +276,21 @@ IEEE_30_NET3_SETUP = BenchmarkSetup(
         _wntr_inp_path("Net3.inp"),
         forced_pump_closed={"10": "closed"},
     ),
-    bus_index=10,
     line_index=12,
-    pump_label="335",
-    pump_hydraulic_kw=227.1,
-    pump_flow_m3s=0.8832627496,
-    pump_head_m=26.2128,
-    coupling_id="coupling:pump_335",
+    pump_mappings=[
+        PumpMapping(
+            bus_index=10,
+            pump_label="335",
+            coupling_id="coupling:pump_335",
+            pump_hydraulic_kw=227.1,
+            pump_flow_m3s=0.8832627496,
+            pump_head_m=26.2128,
+        )
+    ],
 )
 
-# IEEE 14-bus + WNTR Net3 (new benchmark: smaller power network)
-# Line 7 removal islands bus 9 (validated via contingency analysis).
+# IEEE 14-bus + WNTR Net3 (smaller power network)
+# Line 7 removal does NOT island bus 9 (meshed network, alternative path).
 IEEE_14_NET3_SETUP = BenchmarkSetup(
     power_benchmark=BENCHMARKS["ieee-14-bus"],
     water_benchmark=BENCHMARKS["wntr-net3"],
@@ -267,16 +302,20 @@ IEEE_14_NET3_SETUP = BenchmarkSetup(
         _wntr_inp_path("Net3.inp"),
         forced_pump_closed={"10": "closed"},
     ),
-    bus_index=9,
     line_index=7,
-    pump_label="335",
-    pump_hydraulic_kw=227.1,
-    pump_flow_m3s=0.8832627496,
-    pump_head_m=26.2128,
-    coupling_id="coupling:pump_335_ieee14",
+    pump_mappings=[
+        PumpMapping(
+            bus_index=9,
+            pump_label="335",
+            coupling_id="coupling:pump_335_ieee14",
+            pump_hydraulic_kw=227.1,
+            pump_flow_m3s=0.8832627496,
+            pump_head_m=26.2128,
+        )
+    ],
 )
 
-# IEEE 118-bus + WNTR Net3 (new benchmark: larger power network)
+# IEEE 118-bus + WNTR Net3 (larger power network)
 # Line 103 removal islands bus 72 (validated via contingency analysis).
 IEEE_118_NET3_SETUP = BenchmarkSetup(
     power_benchmark=BENCHMARKS["ieee-118-bus"],
@@ -289,18 +328,22 @@ IEEE_118_NET3_SETUP = BenchmarkSetup(
         _wntr_inp_path("Net3.inp"),
         forced_pump_closed={"10": "closed"},
     ),
-    bus_index=72,
     line_index=103,
-    pump_label="335",
-    pump_hydraulic_kw=227.1,
-    pump_flow_m3s=0.8832627496,
-    pump_head_m=26.2128,
-    coupling_id="coupling:pump_335_ieee118",
+    pump_mappings=[
+        PumpMapping(
+            bus_index=72,
+            pump_label="335",
+            coupling_id="coupling:pump_335_ieee118",
+            pump_hydraulic_kw=227.1,
+            pump_flow_m3s=0.8832627496,
+            pump_head_m=26.2128,
+        )
+    ],
 )
 
 # IEEE 30-bus + WNTR Net1 (structural validation only)
-# Net1 has no pumps, so coupling cannot be established. This setup is used
-# to verify that the framework correctly reports a missing pump asset.
+# Net1 has pumps but none labelled 'nonexistent', so coupling cannot be
+# established. This setup verifies the framework reports a missing pump.
 IEEE_30_NET1_SETUP = BenchmarkSetup(
     power_benchmark=BENCHMARKS["ieee-30-bus"],
     water_benchmark=BENCHMARKS["wntr-net1"],
@@ -310,13 +353,17 @@ IEEE_30_NET1_SETUP = BenchmarkSetup(
     build_water=lambda config: build_water_network_generic(
         config, _wntr_inp_path("Net1.inp")
     ),
-    bus_index=10,
     line_index=12,
-    pump_label="nonexistent",
-    pump_hydraulic_kw=227.1,
-    pump_flow_m3s=0.8832627496,
-    pump_head_m=26.2128,
-    coupling_id="coupling:pump_net1",
+    pump_mappings=[
+        PumpMapping(
+            bus_index=10,
+            pump_label="nonexistent",
+            coupling_id="coupling:pump_net1",
+            pump_hydraulic_kw=227.1,
+            pump_flow_m3s=0.8832627496,
+            pump_head_m=26.2128,
+        )
+    ],
 )
 
 # IEEE 30-bus + WNTR KY4 (single pump coupling)
@@ -335,13 +382,17 @@ IEEE_30_KY4_SETUP = BenchmarkSetup(
         _wntr_inp_path("ky4.inp"),
         forced_pump_closed={"~@Pump-1": "closed"},
     ),
-    bus_index=10,
     line_index=12,
-    pump_label="~@Pump-2",
-    pump_hydraulic_kw=227.1,
-    pump_flow_m3s=0.8832627496,
-    pump_head_m=26.2128,
-    coupling_id="coupling:pump_ky4_2",
+    pump_mappings=[
+        PumpMapping(
+            bus_index=10,
+            pump_label="~@Pump-2",
+            coupling_id="coupling:pump_ky4_2",
+            pump_hydraulic_kw=227.1,
+            pump_flow_m3s=0.8832627496,
+            pump_head_m=26.2128,
+        )
+    ],
 )
 
 # IEEE 118-bus + WNTR KY4 (single pump coupling)
@@ -357,13 +408,17 @@ IEEE_118_KY4_SETUP = BenchmarkSetup(
         _wntr_inp_path("ky4.inp"),
         forced_pump_closed={"~@Pump-1": "closed"},
     ),
-    bus_index=72,
     line_index=103,
-    pump_label="~@Pump-2",
-    pump_hydraulic_kw=227.1,
-    pump_flow_m3s=0.8832627496,
-    pump_head_m=26.2128,
-    coupling_id="coupling:pump_ky4_2_ieee118",
+    pump_mappings=[
+        PumpMapping(
+            bus_index=72,
+            pump_label="~@Pump-2",
+            coupling_id="coupling:pump_ky4_2_ieee118",
+            pump_hydraulic_kw=227.1,
+            pump_flow_m3s=0.8832627496,
+            pump_head_m=26.2128,
+        )
+    ],
 )
 
 # All predefined setups, keyed by setup id
