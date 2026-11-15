@@ -255,20 +255,20 @@ IEEE_30_NET3_SETUP = BenchmarkSetup(
 )
 
 # IEEE 14-bus + WNTR Net3 (new benchmark: smaller power network)
-# Bus index 1 and line index 1 are validated below in the runner tests.
+# Line 7 removal islands bus 9 (validated via contingency analysis).
 IEEE_14_NET3_SETUP = BenchmarkSetup(
     power_benchmark=BENCHMARKS["ieee-14-bus"],
     water_benchmark=BENCHMARKS["wntr-net3"],
     build_power=lambda config: build_power_network_generic(
-        config, pp.networks.case14, bus_index=1
+        config, pp.networks.case14, bus_index=9
     ),
     build_water=lambda config: build_water_network_generic(
         config,
         _wntr_inp_path("Net3.inp"),
         forced_pump_closed={"10": "closed"},
     ),
-    bus_index=1,
-    line_index=1,
+    bus_index=9,
+    line_index=7,
     pump_label="335",
     pump_hydraulic_kw=227.1,
     pump_flow_m3s=0.8832627496,
@@ -277,20 +277,20 @@ IEEE_14_NET3_SETUP = BenchmarkSetup(
 )
 
 # IEEE 118-bus + WNTR Net3 (new benchmark: larger power network)
-# Bus index 10 and line index 10 are validated below in the runner tests.
+# Line 103 removal islands bus 72 (validated via contingency analysis).
 IEEE_118_NET3_SETUP = BenchmarkSetup(
     power_benchmark=BENCHMARKS["ieee-118-bus"],
     water_benchmark=BENCHMARKS["wntr-net3"],
     build_power=lambda config: build_power_network_generic(
-        config, pp.networks.case118, bus_index=10
+        config, pp.networks.case118, bus_index=72
     ),
     build_water=lambda config: build_water_network_generic(
         config,
         _wntr_inp_path("Net3.inp"),
         forced_pump_closed={"10": "closed"},
     ),
-    bus_index=10,
-    line_index=10,
+    bus_index=72,
+    line_index=103,
     pump_label="335",
     pump_hydraulic_kw=227.1,
     pump_flow_m3s=0.8832627496,
