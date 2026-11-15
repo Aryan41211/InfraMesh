@@ -32,7 +32,7 @@ jobs:
       - name: Run ruff lint check
         run: |
           pip install ruff==0.14.5
-          ruff check domain/ adapters/ simulation/ dependencies/ scenarios/ recovery/ metrics/ api/ tests/
+          ruff check src/ tests/ ops/
 
   frontend:
     runs-on: ubuntu-latest
