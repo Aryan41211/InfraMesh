@@ -98,6 +98,9 @@ class ParameterDomain:
             design.
         lower: lower bound for ``uniform``/``log_uniform`` sampling.
         upper: upper bound for ``uniform``/``log_uniform`` sampling.
+        quantize: optional step to snap sampled values onto (for example
+            ``1.0`` hour so outage events land on a macro step). ``None``
+            keeps the raw draw.
     """
 
     name: str
@@ -108,6 +111,7 @@ class ParameterDomain:
     distribution: Optional[str] = None
     lower: Optional[float] = None
     upper: Optional[float] = None
+    quantize: Optional[float] = None
 
     def __post_init__(self) -> None:
         if self.name not in SUPPORTED_PARAMETERS:
@@ -116,6 +120,8 @@ class ParameterDomain:
             raise ValueError(
                 f"{self.name}: baseline {self.baseline!r} not in values"
             )
+        if self.quantize is not None and self.quantize <= 0.0:
+            raise ValueError(f"{self.name}: quantize must be > 0")
         if self.distribution in (None, "categorical"):
             return
         if self.distribution not in ("uniform", "log_uniform"):
@@ -513,8 +519,12 @@ def _draw(domain: ParameterDomain, rng: np.random.Generator) -> Any:
     assert domain.lower is not None and domain.upper is not None
     if domain.distribution == "log_uniform":
         log_value = rng.uniform(math.log(domain.lower), math.log(domain.upper))
-        return float(math.exp(log_value))
-    return float(rng.uniform(domain.lower, domain.upper))
+        value = float(math.exp(log_value))
+    else:
+        value = float(rng.uniform(domain.lower, domain.upper))
+    if domain.quantize is not None:
+        value = round(value / domain.quantize) * domain.quantize
+    return value
 
 
 # ---------------------------------------------------------------------------
