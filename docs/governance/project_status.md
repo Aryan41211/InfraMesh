@@ -54,6 +54,36 @@ configured:
   solver-backed tests for pump enabled/disabled/restored verification; API
   tests; coordinator checkpoint/restore test. Full suite: 487 passed.
 
+## QA Phase 3 — End-to-end failure and recovery testing
+
+QA Phase 3 tested how real failures propagate through the complete
+co-simulation pipeline (coordinator → domain adapters → solver → results →
+run manifest → API):
+
+- `tests/integration/test_end_to_end_failure.py` (new): mid-run adapter
+  failure (run aborts with FAILED status, completed steps preserved, no
+  subsequent steps execute, failure reason preserved), partial-result and
+  manifest integrity, multiple adapter failures, coupling failure
+  propagation (dependent conditions not applied after upstream failure),
+  checkpoint/restore under failure conditions (failed state not converted
+  to success).
+- `tests/unit/test_api_failures.py` (new): failed run retrieval via API
+  (200 with failed status and manifest), condition observability for failed
+  runs (solver_failed/result_unavailable entries), dependency endpoint error
+  responses (404 for unknown adapter/port), GET 404 for non-existent
+  runs/conditions.
+- `frontend/src/components/geoUtils.ts` (new): pure
+  `assetsToGeoJsonFeatures()` function extracted from MapView.renderAssets,
+  converting assets with valid lat/lng into GeoJSON Point features.
+- `frontend/src/components/MapView.tsx` (refactored): uses
+  `assetsToGeoJsonFeatures()` instead of inline map/filter; no behavior
+  change, improved separation of concerns and testability.
+- Frontend tests: MapView, ScenarioBuilder, Dashboard, AssetList,
+  SimulationView, MetricsView, Navbar, ConditionObservability, geoUtils.
+  Full frontend suite: 67 passed.
+- Full backend suite: 527 passed; frontend suite: 67 passed; total 594.
+- Ruff: clean; TypeScript: clean; frontend production build: passes.
+
 ## Remaining conditions and limitations — do not overclaim
 
 - No exact power/water benchmark case is selected and license-approved for MVP use; IEEE 30-bus and WNTR Net3 are uncalibrated feasibility fixtures only.
