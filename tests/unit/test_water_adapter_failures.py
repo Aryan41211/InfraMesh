@@ -102,6 +102,48 @@ def test_wntr_simulation_failure_propagates(monkeypatch):
         adapter.step(0.0, 3600)
 
 
+def test_empty_solver_result_is_rejected(monkeypatch):
+    """A zero-row WNTR result is rejected instead of crashing on iloc[-1].
+
+    WNTR can return a result object with no rows when the implied hydraulic
+    state is unsolvable (observed on KY4 after a 24 h pump outage when the
+    pump is restored). The adapter must report that as a validation error
+    naming the timestep, not as an opaque pandas IndexError.
+    """
+    inp = _net3_path()
+    if inp is None:
+        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
+
+    import pandas as pd
+
+    adapter = WaterAdapter()
+    wn = wntr.network.WaterNetworkModel(inp)
+    adapter.build(wn)
+    adapter.validate()
+
+    class _EmptyResultSim:
+        def __init__(self, network):
+            self.network = network
+
+        def run_sim(self):
+            empty = pd.DataFrame()
+            return SimpleNamespace(
+                error_code=0,
+                node={"demand": empty, "head": empty, "pressure": empty},
+                link={"flowrate": empty, "setting": empty},
+            )
+
+    monkeypatch.setattr(
+        "inframesh.adapters.water.water_adapter.wntr.sim.WNTRSimulator",
+        _EmptyResultSim,
+    )
+
+    with pytest.raises(
+        AdapterValidationError, match="no hydraulic results"
+    ):
+        adapter.step(3600.0, 3600)
+
+
 # ---------------------------------------------------------------------------
 # Invalid pump operating conditions
 # ---------------------------------------------------------------------------
