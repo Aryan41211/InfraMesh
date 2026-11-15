@@ -87,6 +87,17 @@ def test_nan_become_none_for_json_artifacts():
     assert sweep._float_or_none(3) == 3.0
 
 
+def test_control_setup_gets_a_distinct_experiment_id():
+    """A control sweep must not reuse the KY4 experiment ID."""
+    assert sweep._experiment_id_for("ieee30-ky4") == sweep.EXPERIMENT_ID
+    assert (
+        sweep._experiment_id_for("ieee30-net3") == "net3-outage-sweep-48h"
+    )
+    assert sweep._experiment_id_for("ieee30-net3") != sweep._experiment_id_for(
+        "ieee30-ky4"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Run orchestration
 # ---------------------------------------------------------------------------
