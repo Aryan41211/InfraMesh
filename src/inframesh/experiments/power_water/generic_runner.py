@@ -11,7 +11,7 @@ bus/line indices, pump label, and coupling ID.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Sequence
 
 from inframesh.metrics.deficit import DeficitMetrics
 from inframesh.metrics.resilience import ResilienceMetrics
@@ -134,8 +134,20 @@ def _run_mode(
     setup: BenchmarkSetup,
     mode: str,
     couplings: Optional[list] = None,
+    extra_events: Sequence[tuple[float, EventType, str, dict]] = (),
+    line_outage: bool = True,
 ) -> ModeResult:
-    """Run the experiment in one mode (isolated or coupled) on a benchmark setup."""
+    """Run the experiment in one mode (isolated or coupled) on a benchmark setup.
+
+    Args:
+        config: experiment configuration.
+        setup: benchmark setup defining networks and pump mappings.
+        mode: ``"isolated"`` (no coupling) or ``"coupled"``.
+        couplings: pump couplings to register in coupled mode.
+        extra_events: additional ``(time, event_type, adapter, parameters)``
+            tuples scheduled verbatim, used for direct pump outages.
+        line_outage: whether to schedule the power-line outage/repair pair.
+    """
     net, power = setup.build_power(config)
     water = setup.build_water(config)
 
@@ -154,18 +166,27 @@ def _run_mode(
         for coupling in couplings:
             coord.register_pump_coupling(coupling)
 
-    coord.schedule_event(
-        config.outage_time_seconds,
-        EventType.POWER_DISRUPTION,
-        target_adapter="power",
-        parameters={"element_type": "line", "element_index": setup.line_index},
-    )
-    coord.schedule_event(
-        config.repair_time_seconds,
-        EventType.REPAIR_COMPLETE,
-        target_adapter="power",
-        parameters={"element_type": "line", "element_index": setup.line_index},
-    )
+    if line_outage:
+        coord.schedule_event(
+            config.outage_time_seconds,
+            EventType.POWER_DISRUPTION,
+            target_adapter="power",
+            parameters={"element_type": "line", "element_index": setup.line_index},
+        )
+        coord.schedule_event(
+            config.repair_time_seconds,
+            EventType.REPAIR_COMPLETE,
+            target_adapter="power",
+            parameters={"element_type": "line", "element_index": setup.line_index},
+        )
+
+    for event_time, event_type, target_adapter, parameters in extra_events:
+        coord.schedule_event(
+            event_time,
+            event_type,
+            target_adapter=target_adapter,
+            parameters=parameters,
+        )
 
     manifest = coord.run(scenario_hash=config.provenance)
 
@@ -243,3 +264,51 @@ def run_experiment(
         water_resilience_loss=round(water_resilience_loss, 4),
         cascade_summary=cascade_summary,
     )
+
+
+def run_coupled_scenario(
+    setup: BenchmarkSetup,
+    config: Optional[ExperimentConfig] = None,
+    extra_events: Sequence[tuple[float, EventType, str, dict]] = (),
+    line_outage: bool = True,
+) -> ModeResult:
+    """Run one coupled scenario on a benchmark setup.
+
+    This is the building block for scenario matrices (pump outages,
+    sequential failures, recovery). It always runs in coupled mode, uses a
+    fresh network for every call, and schedules the power-line outage pair
+    unless ``line_outage`` is False.
+
+    Args:
+        setup: benchmark setup defining networks and pump mappings.
+        config: experiment configuration. Defaults to the 48 h default.
+        extra_events: additional ``(time, event_type, target_adapter,
+            parameters)`` tuples, e.g. direct pump outages. The water
+            adapter accepts ``WATER_DISRUPTION`` and ``REPAIR_COMPLETE``
+            events with ``{"element_type": "pump", "element_key": <label>}``.
+        line_outage: whether to schedule the configured power-line outage.
+
+    Returns:
+        The coupled-mode :class:`ModeResult` for this scenario.
+
+    Raises:
+        ValueError: if a coupling cannot be built for the setup.
+    """
+    if config is None:
+        config = ExperimentConfig()
+
+    _, power = setup.build_power(config)
+    water = setup.build_water(config)
+    couplings = build_couplings_generic(
+        power, water, config, pump_mappings=setup.pump_mappings
+    )
+
+    return _run_mode(
+        config,
+        setup,
+        "coupled",
+        couplings=couplings,
+        extra_events=extra_events,
+        line_outage=line_outage,
+    )
+
