@@ -1,96 +1,18 @@
 {
   "pack_name": "InfraMesh Audited Project Context Pack",
-  "revision_date": "2026-11-13",
+  "revision_date": "2026-11-16",
   "manifest_version": 1,
-  "file_count": 71,
-  "markdown_file_count": 71,
+  "file_count": 65,
+  "markdown_file_count": 65,
   "checksum_algorithm": "SHA-256",
   "checksums_cover": "All git-tracked Markdown files over LF-normalized content; this manifest is excluded from its own checksum list.",
   "verification": {
     "utf8_decode": "passed",
     "invalid_control_characters": "none",
-    "relative_markdown_links": "passed (9 checked)",
+    "relative_markdown_links": "missing targets in 1 file(s)",
     "regenerate_with": "python ops/regenerate_pack_manifest.py"
   },
   "files": [
-    {
-      "path": "GIT_WORKFLOW.md",
-      "bytes": 4251,
-      "sha256": "923de3811dd198f5a5770abe17a39f2011063a9d796180fb2ed8d2d684c68f84",
-      "words": 586
-    },
-    {
-      "path": "P1P2_IMPLEMENTATION_AUDIT_REPORT.md",
-      "bytes": 12801,
-      "sha256": "42d171ff96fc5ea69f21078d78cb87eef634cf15ef4d9aac0d49ce58779818a2",
-      "words": 1631
-    },
-    {
-      "path": "P1_HARDENING_REPORT.md",
-      "bytes": 18209,
-      "sha256": "cc8b8e8e0b4d201516075bd8803e51f8d573a1bc69b83bfbc60566ade737783e",
-      "words": 2353
-    },
-    {
-      "path": "P1_IMPLEMENTATION_REPORT.md",
-      "bytes": 11014,
-      "sha256": "d8c58c4923904492372134154fa9d031334e7fd300762bbb3789effcd0bec16d",
-      "words": 1368
-    },
-    {
-      "path": "README.md",
-      "bytes": 4756,
-      "sha256": "73d31efdda918094588f6b75c3b3e7bed2dc00f7e80fa9dae4bc4a4fb1e701a9",
-      "words": 591
-    },
-    {
-      "path": "adapters/power/README.md",
-      "bytes": 2422,
-      "sha256": "04ef838bee7040ebaebd9d8cc9dc174c35bfa804a1ab0455d43783ee83de7f2e",
-      "words": 299
-    },
-    {
-      "path": "adapters/transport/README.md",
-      "bytes": 2340,
-      "sha256": "7c57e14c424dbc04fd6e0812c8ee0b215bde2dfde52803c56a7c08939084f42f",
-      "words": 298
-    },
-    {
-      "path": "adapters/water/README.md",
-      "bytes": 2135,
-      "sha256": "8832fc0b1eee32a626d72074a0314bcd887f70fff0ab0d49ff724fcafad3fe66",
-      "words": 279
-    },
-    {
-      "path": "agents.md",
-      "bytes": 5613,
-      "sha256": "e316838226982d1c12d35b03851a60d0eb441e5e44fefe9a88f39d21ec42a199",
-      "words": 783
-    },
-    {
-      "path": "architecture/api_contracts.md",
-      "bytes": 2611,
-      "sha256": "c1fc39cf80fba3856b251a78a1db679a6f9bda077f6bb7c04aa8c576699b675e",
-      "words": 343
-    },
-    {
-      "path": "architecture/cosimulation_design.md",
-      "bytes": 5550,
-      "sha256": "c0d492038f22627b6768d4e3720b88506d92f0b38839fd820d73a3c89d28145d",
-      "words": 742
-    },
-    {
-      "path": "architecture/data_model.md",
-      "bytes": 4200,
-      "sha256": "f43a1e55bcd2c78947f013d4d2dec003826187cf55a58b10894416617d967a14",
-      "words": 518
-    },
-    {
-      "path": "architecture/system_architecture.md",
-      "bytes": 3434,
-      "sha256": "170cea9ce0a55f4b9af68fefdd13efc4a30fdacea7a69b0118f04e940f60fb45",
-      "words": 429
-    },
     {
       "path": "data/data_sources_and_links.md",
       "bytes": 5173,
@@ -116,190 +38,304 @@
       "words": 323
     },
     {
-      "path": "evidence/P0/P0_FEASIBILITY_REPORT.md",
-      "bytes": 27181,
-      "sha256": "dba1d3ea5ee6d442c80432a381874bf907d7f9754b9231cf3f19a425a86182f8",
-      "words": 3611
+      "path": "docs/architecture/api_contracts.md",
+      "bytes": 2611,
+      "sha256": "c1fc39cf80fba3856b251a78a1db679a6f9bda077f6bb7c04aa8c576699b675e",
+      "words": 343
     },
     {
-      "path": "evidence/P0/cosimulation_spike.md",
-      "bytes": 4383,
-      "sha256": "47f456b5e7e88467007671e4e6a05cc160c3c986eec03b341e95813b3961692d",
-      "words": 591
+      "path": "docs/architecture/cosimulation_design.md",
+      "bytes": 7018,
+      "sha256": "ee22b5d6b9af99ca224a9815973bcf2c98576680edce6b695a811a81ea992ad6",
+      "words": 947
     },
     {
-      "path": "evidence/P0/database_decision.md",
-      "bytes": 2674,
-      "sha256": "b4e7bd8e049291c0599f0f4647f057b8bc0e2d4760602d856807bd090ae9de31",
-      "words": 362
+      "path": "docs/architecture/data_model.md",
+      "bytes": 4200,
+      "sha256": "f43a1e55bcd2c78947f013d4d2dec003826187cf55a58b10894416617d967a14",
+      "words": 518
     },
     {
-      "path": "evidence/P0/dataset_governance/decisions.md",
-      "bytes": 7188,
-      "sha256": "8e9dfd7e5b2ffbf2fa74f1a0143ad666270307d43096a73daa8c7d4dcc39b136",
-      "words": 1078
+      "path": "docs/architecture/electricity_water_coupling.md",
+      "bytes": 8041,
+      "sha256": "e0f2fb649e9a8de0bae86c2f31e1ef2dfbde88376ed16c9a66c724d249f17b99",
+      "words": 1157
     },
     {
-      "path": "evidence/P0/mvp_domain_spec.md",
-      "bytes": 5404,
-      "sha256": "3a61a0fce1d4629e3e5b452f27ce3a5486836395bc93910c8617a14f516426c2",
-      "words": 847
+      "path": "docs/architecture/system_architecture.md",
+      "bytes": 3434,
+      "sha256": "170cea9ce0a55f4b9af68fefdd13efc4a30fdacea7a69b0118f04e940f60fb45",
+      "words": 429
     },
     {
-      "path": "evidence/P0/p0_gate_report.md",
-      "bytes": 6910,
-      "sha256": "d6bfa7c726c8ab6573155ee4f20e4fda6baf074c8b7bfa2ecd9c23f28b9abe67",
-      "words": 1000
+      "path": "docs/governance/GIT_WORKFLOW.md",
+      "bytes": 4251,
+      "sha256": "923de3811dd198f5a5770abe17a39f2011063a9d796180fb2ed8d2d684c68f84",
+      "words": 586
     },
     {
-      "path": "evidence/P0/reproducibility_lock.md",
-      "bytes": 3140,
-      "sha256": "e22835c3e9cffe186f57f22cfb73f3a874da7378aae691fe9e4366744641c171",
-      "words": 339
+      "path": "docs/governance/P1P2_IMPLEMENTATION_AUDIT_REPORT.md",
+      "bytes": 12801,
+      "sha256": "42d171ff96fc5ea69f21078d78cb87eef634cf15ef4d9aac0d49ce58779818a2",
+      "words": 1631
     },
     {
-      "path": "evidence/P0/security_review.md",
-      "bytes": 4399,
-      "sha256": "e5b77f309dfdceb8fd015e5f20e785b3ac7436ded68d114d0ed1c88311e6c7a5",
-      "words": 631
+      "path": "docs/governance/P1_HARDENING_REPORT.md",
+      "bytes": 18209,
+      "sha256": "cc8b8e8e0b4d201516075bd8803e51f8d573a1bc69b83bfbc60566ade737783e",
+      "words": 2353
     },
     {
-      "path": "evidence/P0/software_compatibility.md",
-      "bytes": 2505,
-      "sha256": "c418f80e0f07f96d82cf5baf9e875227ebfae31dd2e4d9bc3719d6553afe19a5",
-      "words": 386
+      "path": "docs/governance/P1_IMPLEMENTATION_REPORT.md",
+      "bytes": 11014,
+      "sha256": "d8c58c4923904492372134154fa9d031334e7fd300762bbb3789effcd0bec16d",
+      "words": 1368
     },
     {
-      "path": "governance/artifact_review.md",
+      "path": "docs/governance/agents.md",
+      "bytes": 5613,
+      "sha256": "e316838226982d1c12d35b03851a60d0eb441e5e44fefe9a88f39d21ec42a199",
+      "words": 783
+    },
+    {
+      "path": "docs/governance/artifact_review.md",
       "bytes": 2298,
       "sha256": "5ab750090e5e9ed1a0833015980323f0083568043c25ada7b1bc05506cd59dad",
       "words": 385
     },
     {
-      "path": "governance/audit/audit_evidence.md",
+      "path": "docs/governance/audit/audit_evidence.md",
       "bytes": 5420,
       "sha256": "1eeaeeb4374b5ecc183ba2a97fb53f14319b66682b358d50451cf9942ea1ff8c",
       "words": 666
     },
     {
-      "path": "governance/audit/audit_summary.md",
-      "bytes": 5721,
-      "sha256": "1beff1ee04ccaf1833ae6470a39425422df2555c91b3cbc4753308deed4a470e",
-      "words": 815
+      "path": "docs/governance/audit/audit_summary.md",
+      "bytes": 6519,
+      "sha256": "9de588d884afe0146351cfeb489b39513e694181c202f61bf83f2746f096301e",
+      "words": 914
     },
     {
-      "path": "governance/audit/p1_verification.md",
+      "path": "docs/governance/audit/p1_verification.md",
       "bytes": 13026,
       "sha256": "34afab51c6ff58f30bce6df42accea9cd9fee5dcd5e628cdaf8a9e2e0f62765a",
       "words": 1665
     },
     {
-      "path": "governance/audit/p2_readiness.md",
+      "path": "docs/governance/audit/p2_readiness.md",
       "bytes": 8888,
       "sha256": "e10b54e8df12d1cac4fc4078016dabd970e19f9b6332688f732a35251fd0864d",
       "words": 1119
     },
     {
-      "path": "governance/audit_corrections.md",
-      "bytes": 7194,
-      "sha256": "262ca71496df3745fc62394df18611244173680f99ec267ca93d87f0649e4ad8",
-      "words": 944
+      "path": "docs/governance/audit_corrections.md",
+      "bytes": 8800,
+      "sha256": "0a015d8a4f2e607d2e71665fb2a9e821dd3cb379fc22e46116850200930bae7e",
+      "words": 1160
     },
     {
-      "path": "governance/backup_restore.md",
+      "path": "docs/governance/backup_restore.md",
       "bytes": 2014,
       "sha256": "a724efb2141285fc7f2833737946d74f1afc5c47dff4d5d349a5304783dc1156",
       "words": 300
     },
     {
-      "path": "governance/decisions.md",
+      "path": "docs/governance/decisions.md",
       "bytes": 3256,
       "sha256": "71fb324a6412b58199737a36e0535e687d90a88a1b2657ae405dd3d994535194",
       "words": 421
     },
     {
-      "path": "governance/execution_status.md",
-      "bytes": 11084,
-      "sha256": "884fc024832ecc9afa6cf0d99636a7554ae2cb5e4240875bd0e8610beb8c550c",
-      "words": 1559
+      "path": "docs/governance/evidence/P0/P0_FEASIBILITY_REPORT.md",
+      "bytes": 27181,
+      "sha256": "dba1d3ea5ee6d442c80432a381874bf907d7f9754b9231cf3f19a425a86182f8",
+      "words": 3611
     },
     {
-      "path": "governance/glossary.md",
+      "path": "docs/governance/evidence/P0/cosimulation_spike.md",
+      "bytes": 4383,
+      "sha256": "47f456b5e7e88467007671e4e6a05cc160c3c986eec03b341e95813b3961692d",
+      "words": 591
+    },
+    {
+      "path": "docs/governance/evidence/P0/database_decision.md",
+      "bytes": 2674,
+      "sha256": "b4e7bd8e049291c0599f0f4647f057b8bc0e2d4760602d856807bd090ae9de31",
+      "words": 362
+    },
+    {
+      "path": "docs/governance/evidence/P0/dataset_governance/decisions.md",
+      "bytes": 7188,
+      "sha256": "8e9dfd7e5b2ffbf2fa74f1a0143ad666270307d43096a73daa8c7d4dcc39b136",
+      "words": 1078
+    },
+    {
+      "path": "docs/governance/evidence/P0/mvp_domain_spec.md",
+      "bytes": 5404,
+      "sha256": "3a61a0fce1d4629e3e5b452f27ce3a5486836395bc93910c8617a14f516426c2",
+      "words": 847
+    },
+    {
+      "path": "docs/governance/evidence/P0/p0_gate_report.md",
+      "bytes": 6910,
+      "sha256": "d6bfa7c726c8ab6573155ee4f20e4fda6baf074c8b7bfa2ecd9c23f28b9abe67",
+      "words": 1000
+    },
+    {
+      "path": "docs/governance/evidence/P0/reproducibility_lock.md",
+      "bytes": 3140,
+      "sha256": "e22835c3e9cffe186f57f22cfb73f3a874da7378aae691fe9e4366744641c171",
+      "words": 339
+    },
+    {
+      "path": "docs/governance/evidence/P0/security_review.md",
+      "bytes": 4399,
+      "sha256": "e5b77f309dfdceb8fd015e5f20e785b3ac7436ded68d114d0ed1c88311e6c7a5",
+      "words": 631
+    },
+    {
+      "path": "docs/governance/evidence/P0/software_compatibility.md",
+      "bytes": 2505,
+      "sha256": "c418f80e0f07f96d82cf5baf9e875227ebfae31dd2e4d9bc3719d6553afe19a5",
+      "words": 386
+    },
+    {
+      "path": "docs/governance/execution_status.md",
+      "bytes": 32273,
+      "sha256": "3c8405dd8255f0f07544be404ac830c4dd14198b03bf47dde69fd1fd91e4866e",
+      "words": 4365
+    },
+    {
+      "path": "docs/governance/glossary.md",
       "bytes": 1974,
       "sha256": "92455dbfedd707171637d31d34303cf4672a15d8b69e5146a96cbde766666d03",
       "words": 292
     },
     {
-      "path": "governance/issue_process.md",
+      "path": "docs/governance/issue_process.md",
       "bytes": 2634,
       "sha256": "0ca762f7814f00208b2bc2a6dde3be7e8b5b814b823f0ff047ce455dafad3fff",
       "words": 421
     },
     {
-      "path": "governance/project_charter.md",
+      "path": "docs/governance/project_charter.md",
       "bytes": 3194,
       "sha256": "84adc9d54397bd183f5a38d753a962255b4effc395ebb4670da9797b964de9e8",
       "words": 411
     },
     {
-      "path": "governance/project_status.md",
-      "bytes": 4855,
-      "sha256": "4bc9f046f8b84504e896f2856f10e72cafa2b0fb0a9a37224ea8134fd707618b",
-      "words": 607
+      "path": "docs/governance/project_status.md",
+      "bytes": 8582,
+      "sha256": "16982602e2ec38bd233f6c183fe6e285c75e7400918e917fb782a6cf54d198ef",
+      "words": 1005
     },
     {
-      "path": "governance/quota_limits.md",
+      "path": "docs/governance/quota_limits.md",
       "bytes": 2110,
       "sha256": "0cb1f17d5cbc39405f9b813840f777284164dc434972f234f15b02daf2434b98",
       "words": 337
     },
     {
-      "path": "governance/release_management.md",
+      "path": "docs/governance/release_management.md",
       "bytes": 3678,
       "sha256": "4344ca1a29fbeb1a0f8d2d1c603fd706afea83399d187ac95f5a418fa2341d87",
       "words": 537
     },
     {
-      "path": "governance/reproducible_installation.md",
+      "path": "docs/governance/reproducible_installation.md",
       "bytes": 2688,
       "sha256": "640580081ed458ab497aa9936aeac8879757d4589c4079035f8802f8e627161a",
       "words": 365
     },
     {
-      "path": "governance/risk_register.md",
+      "path": "docs/governance/risk_register.md",
       "bytes": 2537,
       "sha256": "be481cd26a1c21596c652b703c0ac5d2a847c203e4c61b828569ad4c389442f4",
       "words": 371
     },
     {
-      "path": "governance/sbom.md",
+      "path": "docs/governance/sbom.md",
       "bytes": 2145,
       "sha256": "4f7c0e31e2bc2bf58978b4f6c86dad625cbbd80b1f6ae5a7ea37c58a2812b138",
       "words": 390
     },
     {
-      "path": "governance/superplan.md",
+      "path": "docs/governance/superplan.md",
       "bytes": 4024,
       "sha256": "2e77fb8bdd62363675064775299510c61c84d170da0d6473de5e8e67eb12f954",
       "words": 543
     },
     {
-      "path": "governance/update_policy.md",
+      "path": "docs/governance/update_policy.md",
       "bytes": 2642,
       "sha256": "8501b02084e7461e9b10fd125749f24074232ad155ec5fd4648c8fb742f4a85c",
       "words": 382
     },
     {
-      "path": "maps/mapping_strategy.md",
+      "path": "docs/maps/mapping_strategy.md",
       "bytes": 2827,
       "sha256": "0a69f4a03408b5c47c6c278b29ba86ae5c18bb64bd96c964715954218884b264",
       "words": 386
     },
     {
-      "path": "ml/model_strategy.md",
+      "path": "docs/ml/model_strategy.md",
       "bytes": 2761,
       "sha256": "409d4e8c0dfea7252c013957ae1d86f11c3098e6e81037e9ab546d6f35a122f9",
       "words": 362
+    },
+    {
+      "path": "docs/prompts/opencode_workflows.md",
+      "bytes": 3357,
+      "sha256": "33ef980b5e83fdb30fa2177911273fa81e23118acdfd4c5251389d157d92de6d",
+      "words": 423
+    },
+    {
+      "path": "docs/readme.md",
+      "bytes": 4756,
+      "sha256": "8d55f2fc709f157e939f75eead5e140532d9d2fbd31c5c55357db3f5f764f2cf",
+      "words": 591
+    },
+    {
+      "path": "docs/references/reference_bibliography.md",
+      "bytes": 4310,
+      "sha256": "bf1d52dd2885ca918d4b54d058b5c05c40034732e7d6e23ce62862af179fbd35",
+      "words": 496
+    },
+    {
+      "path": "docs/references/source_audit.md",
+      "bytes": 8068,
+      "sha256": "005ee3e3d4994d4b451cb6cdbc911c6bc06e8c4f4075a460cbc6cf5adc40bf6b",
+      "words": 998
+    },
+    {
+      "path": "docs/research/benchmark_generalization.md",
+      "bytes": 14961,
+      "sha256": "27827e69684dc8c0145e0c4aa8d8d17939805e4f967b680702346d58e1239b4c",
+      "words": 2131
+    },
+    {
+      "path": "docs/research/robustness_sensitivity.md",
+      "bytes": 23635,
+      "sha256": "8ce29371227f0803a63f0ec6ad9f72ffa6df13ae7dd7437a84115eef5e890d27",
+      "words": 3605
+    },
+    {
+      "path": "docs/roadmap/master_roadmap.md",
+      "bytes": 4018,
+      "sha256": "8eb99ec2ed2f098e7c5d0a4767e8fdd1fe7f5df799e61330b193d318b0493386",
+      "words": 496
+    },
+    {
+      "path": "docs/security/security.md",
+      "bytes": 4136,
+      "sha256": "e30641fe4180b2f8b3262b62b6da0e6d96b2a58f859d795687f7356797ed3a74",
+      "words": 548
+    },
+    {
+      "path": "docs/testing/validation_plan.md",
+      "bytes": 3314,
+      "sha256": "a2a59e957193c0bec8d4174cd868672234a3da32c6d9552f3f75a73180216e7e",
+      "words": 417
     },
     {
       "path": "ops/development_workflow.md",
@@ -332,112 +368,40 @@
       "words": 113
     },
     {
-      "path": "prompts/opencode_workflows.md",
-      "bytes": 3357,
-      "sha256": "33ef980b5e83fdb30fa2177911273fa81e23118acdfd4c5251389d157d92de6d",
-      "words": 423
+      "path": "src/inframesh/adapters/power/README.md",
+      "bytes": 2422,
+      "sha256": "04ef838bee7040ebaebd9d8cc9dc174c35bfa804a1ab0455d43783ee83de7f2e",
+      "words": 299
     },
     {
-      "path": "references/reference_bibliography.md",
-      "bytes": 4310,
-      "sha256": "bf1d52dd2885ca918d4b54d058b5c05c40034732e7d6e23ce62862af179fbd35",
-      "words": 496
+      "path": "src/inframesh/adapters/transport/README.md",
+      "bytes": 2340,
+      "sha256": "7c57e14c424dbc04fd6e0812c8ee0b215bde2dfde52803c56a7c08939084f42f",
+      "words": 298
     },
     {
-      "path": "references/source_audit.md",
-      "bytes": 8068,
-      "sha256": "005ee3e3d4994d4b451cb6cdbc911c6bc06e8c4f4075a460cbc6cf5adc40bf6b",
-      "words": 998
+      "path": "src/inframesh/adapters/water/README.md",
+      "bytes": 2135,
+      "sha256": "8832fc0b1eee32a626d72074a0314bcd887f70fff0ab0d49ff724fcafad3fe66",
+      "words": 279
     },
     {
-      "path": "research/experiment_protocol.md",
-      "bytes": 2288,
-      "sha256": "c8a8c42eb90b881dc7f2793209501d5a10358c352d83ac0cf3c2b6b34632336c",
-      "words": 268
+      "path": "src/inframesh/experiments/power_water/README.md",
+      "bytes": 3169,
+      "sha256": "dbce0a4600aaca4efcf252dccb0bd07e01c01809e1b61e2f26369ba46b2933b1",
+      "words": 461
     },
     {
-      "path": "research/external_review.md",
-      "bytes": 3508,
-      "sha256": "9446871997de7439554ae666cac3e47d6a07288d1d7febbf8a9ace300c561478",
-      "words": 439
-    },
-    {
-      "path": "research/literature_review.md",
-      "bytes": 4374,
-      "sha256": "b6c83154773cb2890f4a7a50b52cc08f5245a2208535b0c41611edb23e7e9fe8",
-      "words": 557
-    },
-    {
-      "path": "research/negative_results.md",
-      "bytes": 2888,
-      "sha256": "819220ccc68aaffba51760a52718acacc6f0d94efd35c737ee09b83e82c8c880",
-      "words": 386
-    },
-    {
-      "path": "research/paper_plan.md",
-      "bytes": 1880,
-      "sha256": "e621fcf328ab519b2c35e41df3b0c78063feaf91c0cf95f2b5f223e48569b8cf",
-      "words": 222
-    },
-    {
-      "path": "research/related_work_matrix.md",
-      "bytes": 2577,
-      "sha256": "e82e5f9eb05f6911dd354e454547c1c5609af418f8d044a43263051605900f0b",
-      "words": 377
-    },
-    {
-      "path": "research/research_plan.md",
-      "bytes": 3147,
-      "sha256": "d2b50fbc26bc12454fba118498ce62aa6f1630db895af10a8e05d872345fd3b3",
-      "words": 364
-    },
-    {
-      "path": "research/search_protocol.md",
-      "bytes": 2184,
-      "sha256": "56b1520a748a7f70c8e0e531e7c33965e71cad57ca3076fbee94ed5fe875fbb7",
-      "words": 258
-    },
-    {
-      "path": "research/statistical_analysis.md",
-      "bytes": 5187,
-      "sha256": "a374f0579996e78daf1576a39d7bd92b7ee31d6e0f58066c9caaec6fd7e30fdc",
-      "words": 661
-    },
-    {
-      "path": "roadmap/master_roadmap.md",
-      "bytes": 4018,
-      "sha256": "8eb99ec2ed2f098e7c5d0a4767e8fdd1fe7f5df799e61330b193d318b0493386",
-      "words": 496
-    },
-    {
-      "path": "scenarios/fixtures/README.md",
+      "path": "src/inframesh/scenarios/fixtures/README.md",
       "bytes": 335,
       "sha256": "3e8b8129df16ac3e9333bbd5dac2ba78eadf97d44ea4098e43ca7d6ac0bc1ad3",
       "words": 52
     },
     {
-      "path": "scenarios/mvp_scenario_spec.md",
+      "path": "src/inframesh/scenarios/mvp_scenario_spec.md",
       "bytes": 3408,
       "sha256": "ba6f20d9ad2e4be1874e367bfe58c0b1daa7a68dd7d7f6eb230e03eb21c763d5",
       "words": 444
-    },
-    {
-      "path": "security/security.md",
-      "bytes": 4136,
-      "sha256": "e30641fe4180b2f8b3262b62b6da0e6d96b2a58f859d795687f7356797ed3a74",
-      "words": 548
-    },
-    {
-      "path": "testing/fixtures/README.md",
-      "bytes": 367,
-      "sha256": "dca1b5212a0a797f33a27957529fb13f7218d30f5b612ee40df0cca4e8e4b369",
-      "words": 60
-    },
-    {
-      "path": "testing/validation_plan.md",
-      "bytes": 3314,
-      "sha256": "a2a59e957193c0bec8d4174cd868672234a3da32c6d9552f3f75a73180216e7e",
-      "words": 417
     }
   ]
 }
