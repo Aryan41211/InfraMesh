@@ -57,7 +57,6 @@ from inframesh.experiments.power_water.fixtures import (
     build_water_network,
 )
 
-from inframesh.simulation.event import EventType
 
 
 def _make_bus_asset(asset_id: AssetId, label: str) -> Asset:
@@ -395,7 +394,6 @@ def test_water_solver_genuine_failure_propagates():
     # Remove all controls first, then remove all links. This leaves a
     # network with junctions but no source and no connections, which
     # causes WNTR's hydraulic solver to fail with a ValueError.
-    import wntr
 
     wn = water._template_wn
     for ctrl_name in list(wn.control_name_list):
@@ -464,7 +462,6 @@ def test_water_adapter_checkpoint_restore_state():
     assert "pump_states" in adapter_checkpoint
 
     # Build a fresh adapter and restore from checkpoint.
-    water2 = build_water_network(config)
     restored_water = build_water_network(config)
     restored_water.restore_from_checkpoint(adapter_checkpoint)
 
