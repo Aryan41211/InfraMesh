@@ -319,12 +319,61 @@ IEEE_30_NET1_SETUP = BenchmarkSetup(
     coupling_id="coupling:pump_net1",
 )
 
+# IEEE 30-bus + WNTR KY4 (single pump coupling)
+# KY4 pump '~@Pump-2' starts open and is coupled to IEEE 30-bus bus 10.
+# Line 12 removal islands bus 10 (validated via contingency analysis).
+# KY4 pump '~@Pump-1' starts closed and is forced closed to isolate the
+# coupling pathway, mirroring the Net3 pump 10 configuration.
+IEEE_30_KY4_SETUP = BenchmarkSetup(
+    power_benchmark=BENCHMARKS["ieee-30-bus"],
+    water_benchmark=BENCHMARKS["wntr-ky4"],
+    build_power=lambda config: build_power_network_generic(
+        config, pp.networks.case30, bus_index=10
+    ),
+    build_water=lambda config: build_water_network_generic(
+        config,
+        _wntr_inp_path("ky4.inp"),
+        forced_pump_closed={"~@Pump-1": "closed"},
+    ),
+    bus_index=10,
+    line_index=12,
+    pump_label="~@Pump-2",
+    pump_hydraulic_kw=227.1,
+    pump_flow_m3s=0.8832627496,
+    pump_head_m=26.2128,
+    coupling_id="coupling:pump_ky4_2",
+)
+
+# IEEE 118-bus + WNTR KY4 (single pump coupling)
+# Line 103 removal islands bus 72 (validated via contingency analysis).
+IEEE_118_KY4_SETUP = BenchmarkSetup(
+    power_benchmark=BENCHMARKS["ieee-118-bus"],
+    water_benchmark=BENCHMARKS["wntr-ky4"],
+    build_power=lambda config: build_power_network_generic(
+        config, pp.networks.case118, bus_index=72
+    ),
+    build_water=lambda config: build_water_network_generic(
+        config,
+        _wntr_inp_path("ky4.inp"),
+        forced_pump_closed={"~@Pump-1": "closed"},
+    ),
+    bus_index=72,
+    line_index=103,
+    pump_label="~@Pump-2",
+    pump_hydraulic_kw=227.1,
+    pump_flow_m3s=0.8832627496,
+    pump_head_m=26.2128,
+    coupling_id="coupling:pump_ky4_2_ieee118",
+)
+
 # All predefined setups, keyed by setup id
 BENCHMARK_SETUPS: dict[str, BenchmarkSetup] = {
     "ieee30-net3": IEEE_30_NET3_SETUP,
     "ieee14-net3": IEEE_14_NET3_SETUP,
     "ieee118-net3": IEEE_118_NET3_SETUP,
     "ieee30-net1": IEEE_30_NET1_SETUP,
+    "ieee30-ky4": IEEE_30_KY4_SETUP,
+    "ieee118-ky4": IEEE_118_KY4_SETUP,
 }
 
 
