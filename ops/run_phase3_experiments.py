@@ -12,10 +12,15 @@ Three designs are supported:
     success, infeasibility or failure separately; the summary reports
     success counts, failure categories, failure concentration and
     descriptive statistics over successful full-horizon runs only.
+``bounded``
+    The same repeated-trial protocol on a fixed 12 h horizon. It exists
+    because no 48 h KY4 trial completes; the shorter horizon is identical
+    for every setup and is not chosen per run.
 ``cross``
-    Pair two ``mc`` artifacts produced from the same master seed (common
-    random numbers) and report matched outcome differences. This does not
-    add trials; it compares configurations on identical sampled inputs.
+    Pair two ``mc`` or two ``bounded`` artifacts produced from the same
+    master seed (common random numbers) and report matched outcome
+    differences. This does not add trials; it compares configurations on
+    identical sampled inputs.
 
 Usage::
 
@@ -78,6 +83,13 @@ from inframesh.experiments.power_water.robustness import (
 
 DEFAULT_MASTER_SEED = 20261116
 DEFAULT_TRIALS = 20
+
+#: Horizon for the bounded repeated-trial design. It is short enough that
+#: the KY4 configuration reaches its horizon instead of hitting the WNTR
+#: non-convergence that ends every 48 h KY4 run. The value is fixed a
+#: priori for every setup, so the comparison is not conditioned on where a
+#: particular run happens to fail.
+BOUNDED_HORIZON_HOURS = 12.0
 
 # Metrics compared in OAT effect tables and paired cross-configuration
 # analysis. Availability and resilience are "higher is better"; deficits
@@ -239,6 +251,99 @@ def mc_domains(setup_id: str) -> list[ParameterDomain]:
             distribution="uniform",
             lower=6.0,
             upper=max_duration,
+            quantize=1.0,
+        ),
+        ParameterDomain(
+            name="required_pressure_m",
+            unit="m",
+            rationale=(
+                "Uniform 15-25 m around the 20 m default for full-demand "
+                "pressure; a configuration range, not a measured "
+                "distribution."
+            ),
+            values=(20.0,),
+            baseline=20.0,
+            distribution="uniform",
+            lower=15.0,
+            upper=25.0,
+        ),
+        ParameterDomain(
+            name="minimum_pressure_m",
+            unit="m",
+            rationale=(
+                "Uniform 0-5 m for the zero-delivery PDD pressure; always "
+                "below the sampled required pressure."
+            ),
+            values=(0.0,),
+            baseline=0.0,
+            distribution="uniform",
+            lower=0.0,
+            upper=5.0,
+        ),
+        ParameterDomain(
+            name="pressure_exponent",
+            unit="-",
+            rationale=(
+                "Uniform 0.25-1.0 for the PDD exponent, bracketing the "
+                "0.5 default without a calibrated distribution claim."
+            ),
+            values=(0.5,),
+            baseline=0.5,
+            distribution="uniform",
+            lower=0.25,
+            upper=1.0,
+        ),
+        ParameterDomain(
+            name="demand_model",
+            unit="-",
+            rationale=(
+                "Equal-weight categorical choice between PDD and DDA. The "
+                "two available model structures are both plausible; the "
+                "choice is not a probability estimated from data."
+            ),
+            values=("PDD", "DDA"),
+            baseline="PDD",
+            distribution="categorical",
+        ),
+    ]
+
+
+def bounded_domains() -> list[ParameterDomain]:
+    """Return the sampling domains for the fixed 12 h bounded design.
+
+    The range is restricted so that ``repair = outage start + duration`` is
+    always strictly inside the 12 h horizon (start <= 4 h, duration <= 7 h).
+    This is an explicit scenario range, not a calibrated distribution, and
+    it is identical for every benchmark setup so that the matched
+    comparison does not give one configuration a wider scenario space.
+    """
+    return [
+        ParameterDomain(
+            name="outage_start_hours",
+            unit="h",
+            rationale=(
+                "Uniform 1-4 h so the outage begins early enough for its "
+                "effects to appear inside the 12 h bounded horizon."
+            ),
+            values=(2.0,),
+            baseline=2.0,
+            distribution="uniform",
+            lower=1.0,
+            upper=4.0,
+            quantize=1.0,
+        ),
+        ParameterDomain(
+            name="outage_duration_hours",
+            unit="h",
+            rationale=(
+                "Uniform 2-7 h. With a start of at most 4 h this keeps "
+                "repair at or before 11 h, strictly inside the horizon."
+            ),
+            values=(6.0,),
+            baseline=6.0,
+            distribution="uniform",
+            lower=2.0,
+            upper=7.0,
             quantize=1.0,
         ),
         ParameterDomain(
@@ -466,7 +571,9 @@ def _header(
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "phase": "research-validation-phase-3",
-        "experiment_id": f"phase3-{design}-{setup_id}-48h",
+        "experiment_id": (
+            f"phase3-{design}-{setup_id}-{base.horizon_hours:g}h"
+        ),
         "design": design,
         "setup_id": setup_id,
         "master_seed": master_seed,
@@ -559,16 +666,74 @@ def run_mc(
     return payload
 
 
+def run_bounded(
+    setup_id: str, out: str, n_trials: int, master_seed: int
+) -> dict[str, Any]:
+    """Run the fixed 12 h bounded repeated-trial design.
+
+    This design exists because no 48 h KY4 trial completes: every guarded
+    full-horizon KY4 run ends in solver non-convergence. A shorter horizon
+    is fixed a priori for every setup so that the matched comparison is
+    not conditioned on where a particular run failed.
+    """
+    setup = get_benchmark_setup(setup_id)
+    base = ExperimentConfig(
+        horizon_seconds=int(BOUNDED_HORIZON_HOURS * 3600),
+        macro_step_seconds=3600,
+        outage_time_seconds=2 * 3600,
+        repair_time_seconds=8 * 3600,
+    )
+    domains = bounded_domains()
+    reference, reference_record = _run_reference(setup, base)
+
+    specs = sample_specs(
+        setup_id,
+        base,
+        domains,
+        n_trials=n_trials,
+        master_seed=master_seed,
+        design="bounded",
+    )
+    outcomes = _execute(setup, specs, reference)
+    ensure_unique_experiment_ids(outcomes)
+
+    payload = _header("bounded", setup_id, base, master_seed)
+    payload.update(
+        {
+            "n_requested": n_trials,
+            "bounded_horizon_hours": BOUNDED_HORIZON_HOURS,
+            "parameter_domains": [
+                {
+                    **asdict(domain),
+                    "values": list(domain.values),
+                }
+                for domain in domains
+            ],
+            "reference": reference_record,
+            "outcomes": [outcome.to_dict() for outcome in outcomes],
+            "summary": summarise(outcomes).to_dict(),
+            "failure_times": _failure_times(outcomes),
+        }
+    )
+    _write(out, payload)
+    return payload
+
+
 def run_cross(left_path: str, right_path: str, out: str) -> dict[str, Any]:
-    """Compare two ``mc`` artifacts that share a master seed."""
+    """Compare two repeated-trial artifacts that share a master seed."""
     with open(left_path, encoding="utf-8") as handle:
         left = json.load(handle)
     with open(right_path, encoding="utf-8") as handle:
         right = json.load(handle)
 
+    repeated_designs = ("mc", "bounded")
     for artifact in (left, right):
-        if artifact.get("design") != "mc":
-            raise ValueError("cross comparison requires two mc artifacts")
+        if artifact.get("design") not in repeated_designs:
+            raise ValueError(
+                "cross comparison requires two mc or bounded artifacts"
+            )
+    if left.get("design") != right.get("design"):
+        raise ValueError("cross comparison requires matching designs")
     if left.get("master_seed") != right.get("master_seed"):
         raise ValueError("artifacts do not share a master seed")
 
@@ -715,19 +880,23 @@ def run_cross(left_path: str, right_path: str, out: str) -> dict[str, Any]:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--design", required=True, choices=("oat", "mc", "cross"))
+    parser.add_argument(
+        "--design", required=True, choices=("oat", "mc", "bounded", "cross")
+    )
     parser.add_argument("--setup-id", default="ieee30-net3")
     parser.add_argument("--out", required=True)
     parser.add_argument("--trials", type=int, default=DEFAULT_TRIALS)
     parser.add_argument("--master-seed", type=int, default=DEFAULT_MASTER_SEED)
-    parser.add_argument("--left", help="Left mc artifact for cross comparison")
-    parser.add_argument("--right", help="Right mc artifact for cross comparison")
+    parser.add_argument("--left", help="Left artifact for cross comparison")
+    parser.add_argument("--right", help="Right artifact for cross comparison")
     args = parser.parse_args(argv)
 
     if args.design == "oat":
         run_oat(args.setup_id, args.out, args.master_seed)
     elif args.design == "mc":
         run_mc(args.setup_id, args.out, args.trials, args.master_seed)
+    elif args.design == "bounded":
+        run_bounded(args.setup_id, args.out, args.trials, args.master_seed)
     else:
         if not args.left or not args.right:
             parser.error("--design cross requires --left and --right")
