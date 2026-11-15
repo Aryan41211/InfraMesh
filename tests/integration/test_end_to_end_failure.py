@@ -40,13 +40,11 @@ from inframesh.adapters.base import AdapterResult, AdapterStatus
 from inframesh.domain.asset import Asset, AssetDomain, AssetType, AssetStatus
 from inframesh.domain.ids import AssetId, PortId
 from inframesh.domain.provenance import Provenance
-from inframesh.domain.units import KILOWATT
 from inframesh.simulation.coordinator import (
     CoordinatorConfig,
     CoordinatorStatus,
     SimulationCoordinator,
 )
-from inframesh.simulation.event import EventType
 
 from inframesh.coupling import CouplingPortPair, PumpPowerCoupling, PumpRating
 
