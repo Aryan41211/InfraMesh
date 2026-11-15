@@ -8,7 +8,6 @@ lookup behavior.
 from __future__ import annotations
 
 from inframesh.experiments.benchmark_registry import (
-    BenchmarkProvenance,
     BENCHMARKS,
     get_benchmark,
     list_benchmarks,
