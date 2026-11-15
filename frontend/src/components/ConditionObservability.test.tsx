@@ -309,7 +309,7 @@ describe('ConditionObservability', () => {
       mockResponse([
         { run_id: 'run:failed-1', status: 'completed' },
         { run_id: 'run:failed-2', status: 'failed' },
-      ])
+      ]) as any
     );
 
     renderComponent();
@@ -318,7 +318,7 @@ describe('ConditionObservability', () => {
       expect(screen.getByText('run:failed-2')).toBeInTheDocument();
     });
 
-    const failedRunItem = screen.getByText('run:failed-2').closest('li');
+    const failedRunItem = screen.getByText('run:failed-2').closest('li')!;
     expect(failedRunItem).toBeInTheDocument();
     expect(failedRunItem.textContent).toContain('failed');
   });
@@ -367,7 +367,7 @@ describe('ConditionObservability', () => {
 
     const summaryCardLabel = screen.getAllByText('Solver-verified').find(
       (el: HTMLElement) => el.tagName === 'P'
-    );
+    )!;
     expect(summaryCardLabel).toBeDefined();
     expect(summaryCardLabel.closest('.bg-white')).toHaveTextContent('0');
 
@@ -418,7 +418,7 @@ describe('ConditionObservability', () => {
       expect(screen.getByText('cond:pipe:42')).toBeInTheDocument();
     });
 
-    const pipeRow = screen.getByText('cond:pipe:42').closest('tr');
+    const pipeRow = screen.getByText('cond:pipe:42').closest('tr')!;
     expect(pipeRow).toBeInTheDocument();
     expect(pipeRow.textContent).toContain('Result unavailable');
   });
