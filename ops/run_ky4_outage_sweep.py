@@ -14,9 +14,16 @@ The sweep is water-side: the electrical network is represented by an
 explicit pump-state schedule (pump closed at the configured outage time,
 reopened at ``outage + duration``). That is the same schedule the
 coordinator imposes on the water adapter for a direct pump outage, and
-the artifact records a separate equivalence check against the
-coordinator path together with coupled power-line-outage cases for the
-12 h and 24 h configurations.
+the artifact records separate equivalence checks against the coordinator
+path together with coupled power-line-outage cases for the 12 h and 24 h
+configurations.
+
+The equivalence checks cover the longest completed outage duration (so a
+successful trajectory can be compared) and the 12 h duration used by the
+Phase 2 matrix. Each check records the structured failure of either path
+and, when both paths fail, whether they stopped at the same macro step
+with the same failure category. A coordinator failure is never reported
+as agreement unless that parity is explicitly established.
 
 Every run starts from a fresh adapter built by the benchmark setup, and
 every macro step records solver evidence: row count, WNTR error code and
@@ -79,7 +86,11 @@ MACRO_STEP_SECONDS = 3600
 # matrix's 12 h and 24 h cases can be re-verified with complete-step
 # validation active.
 COUPLED_CASE_HOURS = (12, 24)
-EQUIVALENCE_CASE_HOURS = 12
+
+# The 12 h outage used by the Phase 2 matrix. It is always part of the
+# equivalence comparison; the longest completed duration is added ahead
+# of it so parity is also checked on a successful trajectory.
+MATRIX_CASE_HOURS = 12
 
 
 def _pump_event(event_type: str, pump_label: str) -> SimpleNamespace:
@@ -466,6 +477,10 @@ def _equivalence_check(
     disabled, so the pump state is the only intended difference. The
     comparison is on water metrics, not on a full trajectory. The direct
     run is reused from the sweep when the same duration is available.
+
+    Either path may stop before the horizon. A coordinator failure is
+    reported as failure evidence, and agreement is only claimed when both
+    paths stop at the same macro step with the same failure category.
     """
     config = replace(
         base_config,
@@ -491,18 +506,46 @@ def _equivalence_check(
     direct = reference_run or _run_one(
         setup, config, duration_hours, pump_label
     )
+    direct_failure = direct["failure"]
     try:
         coordinated = run_coupled_scenario(
             setup, config, extra_events=events, line_outage=False
         )
     except Exception as error:  # noqa: BLE001 - recorded as evidence
-        return {
+        failure = getattr(error, "failure", None)
+        record: dict[str, Any] = {
             "outage_duration_hours": duration_hours,
             "status": "coordinator_failed",
             "direct_status": direct["status"],
             "error_type": type(error).__name__,
             "error": str(error),
+            "coordinator_failure_category": (
+                failure.category.value
+                if failure is not None
+                else classify_run_failure(error).value
+            ),
+            "coordinator_failure": (
+                failure.to_dict() if failure is not None else None
+            ),
+            "direct_failure": direct_failure,
         }
+        if direct_failure is not None and failure is not None:
+            same_step = (
+                direct_failure.get("failed_at_seconds") is not None
+                and failure.failed_at_seconds is not None
+                and abs(
+                    float(direct_failure["failed_at_seconds"])
+                    - float(failure.failed_at_seconds)
+                )
+                < 1e-6
+            )
+            record["same_failure_step"] = same_step
+            record["same_failure_category"] = (
+                direct_failure.get("category") == failure.category.value
+            )
+            if same_step:
+                record["status"] = "both_failed"
+        return record
 
     direct_services = [
         step["service_availability"] for step in direct["steps"]
@@ -516,7 +559,9 @@ def _equivalence_check(
     ]
     return {
         "outage_duration_hours": duration_hours,
-        "status": "compared",
+        "status": (
+            "compared" if direct["status"] == "completed" else "divergent"
+        ),
         "direct_status": direct["status"],
         "coordinated_status": "completed",
         "direct_steps": direct["steps_solved"],
@@ -524,6 +569,8 @@ def _equivalence_check(
         "max_abs_service_delta": max(deltas) if deltas else None,
         "direct_final_service": direct["final_service"],
         "coordinated_min_service": coordinated.water.min_availability,
+        "direct_failure": direct_failure,
+        "coordinator_failure": None,
         "note": (
             "Both paths use the same pump schedule with the power-line "
             "outage disabled. The direct path labels each sample by the "
@@ -607,28 +654,36 @@ def build_artifact(
                 _coupled_case(setup, base_config, hours, pump_label)
             )
 
-    equivalence = None
+    equivalence_checks: list[dict[str, Any]] = []
     if include_equivalence:
-        print(
-            f"[equivalence] direct vs coordinator, "
-            f"{EQUIVALENCE_CASE_HOURS} h",
-            flush=True,
-        )
-        reference = next(
-            (
-                run
-                for run in runs
-                if run["outage_duration_hours"] == EQUIVALENCE_CASE_HOURS
-            ),
-            None,
-        )
-        equivalence = _equivalence_check(
-            setup,
-            base_config,
-            EQUIVALENCE_CASE_HOURS,
-            pump_label,
-            reference_run=reference,
-        )
+        equivalence_durations: list[int] = []
+        longest = summary["longest_feasible_outage_hours"]
+        if longest is not None:
+            equivalence_durations.append(int(longest))
+        if MATRIX_CASE_HOURS not in equivalence_durations:
+            equivalence_durations.append(MATRIX_CASE_HOURS)
+        for hours in equivalence_durations:
+            print(
+                f"[equivalence] direct vs coordinator, {hours} h",
+                flush=True,
+            )
+            reference = next(
+                (
+                    run
+                    for run in runs
+                    if run["outage_duration_hours"] == hours
+                ),
+                None,
+            )
+            equivalence_checks.append(
+                _equivalence_check(
+                    setup,
+                    base_config,
+                    hours,
+                    pump_label,
+                    reference_run=reference,
+                )
+            )
 
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -653,7 +708,7 @@ def build_artifact(
         "summary": summary,
         "repetitions": repetitions,
         "coupled_cases": coupled_cases,
-        "equivalence_check": equivalence,
+        "equivalence_checks": equivalence_checks,
     }
 
 
