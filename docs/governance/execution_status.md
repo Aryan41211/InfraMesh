@@ -1,6 +1,6 @@
 # InfraMesh Execution Status
 
-**Last updated:** 2026-11-15  
+**Last updated:** 2026-11-16  
 **Current branch:** main  
 **HEAD / origin/main:** synchronized (verify with `git rev-parse HEAD origin/main`)  
 **Working tree:** clean
@@ -28,6 +28,13 @@ workstream *within* P1, not a separate phase.
 ## Test Suite
 
 - **Total tests:** 633 (566 backend + 67 frontend, all passing locally); full backend suite runs in ~6 minutes; frontend suite runs in ~5 seconds.
+- **Research validation Phase 3 (new):** 56 new unit tests
+  (`test_experiment_config.py` 8, `test_robustness.py` 31,
+  `test_phase3_experiments.py` 17, plus `test_generic_fixtures.py`
+  extended). All Phase 3 unit tests pass; `ruff`, `tsc --noEmit`,
+  `vitest` and `vite build` pass. `test_serialization.py` is not
+  collected because the `hypothesis` module is not installed in the
+  environment (pre-existing, unrelated to Phase 3 changes).
 - Backend:
   - test_adapter_base.py: 9
   - test_api.py: 35
@@ -568,6 +575,43 @@ approximation is reasonable but not exact.
 Implementation: `experiments/power_water/interaction.py`.
 Tests: `tests/test_power_water_interaction.py` (unit) and
 `tests/test_power_water_interaction_integration.py` (solver-backed).
+
+## Research Validation Phase 3 — Robustness, Sensitivity and Uncertainty
+
+**Report:** `docs/research/robustness_sensitivity.md`  
+**Artifacts (gitignored `outputs/phase3/`):** `net3_outage_sweep.json`,
+`ky4_outage_sweep.json`, `oat_net3.json`, `oat_ky4.json`,
+`mc_net3.json`, `mc_ky4.json`, `bounded_net3.json`,
+`bounded_ky4.json`, `cross_bounded.json`, `cross_mc.json`  
+**Phase 2 matrix preserved:** `outputs/phase2/phase2_results.json`
+
+### Findings
+
+- **Net3:** robust across the full 48 h tested range — every OAT, MC and
+  sweep trial completes (0 failures). Outage duration dominates
+  sensitivity (Δ mean availability up to ±0.334); threshold/exponent/
+  model/macro-step effects are tiny (|Δ| ≤ 0.007). MC mean availability
+  0.7736 (95% CI [0.6995, 0.8476]); mean restoration delay 3420 s.
+- **KY4:** configuration-dependent — no 48 h trial completes; every
+  KY4 sweep/OAT/MC trial ends in `solver_non_convergence` before repair,
+  and the outage-free KY4 reference also fails (at 19 h). Failures are
+  non-monotonic in outage duration and spread across all sampled values.
+  No KY4 sensitivity effects, restoration delays, or 48 h
+  cross-configuration service differences are observable.
+- **Bounded 12 h design** (added because KY4 48 h is infeasible): 20/20
+  trials complete on both Net3 and KY4; cross comparison shows paired
+  mean availability +0.0002 (CI spanning 0) — essentially identical
+  service when both complete.
+- **Cross-configuration (48 h mc):** 0 paired successes (Net3 succeeds,
+  KY4 fails on all 20 matched trials); no paired deltas computable.
+
+### Limitations
+
+KY4 48 h infeasibility is a solver/configuration boundary of this
+configuration, not a physical cascade or service-absence claim. Solver
+failure is never treated as zero service, successful recovery, or
+physical cascade. No statistical-significance or benchmark-generalization
+claims are made. CIs are descriptive and unconstrained.
 
 ## API Endpoints
 
