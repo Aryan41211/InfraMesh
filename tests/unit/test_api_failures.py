@@ -519,7 +519,6 @@ def test_api_power_failure_through_api():
     from inframesh.experiments.power_water.fixtures import (
         build_power_network,
         build_water_network,
-        build_coupling,
     )
 
     config = ExperimentConfig(
@@ -584,7 +583,6 @@ def test_api_water_failure_through_api():
     water = build_water_network(config)
 
     # Remove all controls and links to cause a genuine WNTR failure.
-    import wntr
 
     wn = water._template_wn
     for ctrl_name in list(wn.control_name_list):
