@@ -12,6 +12,7 @@ import json
 
 import pytest
 
+from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_runner import FailureCategory
 from inframesh.experiments.power_water.robustness import (
     ParameterDomain,
@@ -19,6 +20,7 @@ from inframesh.experiments.power_water.robustness import (
     STATUS_FAILED,
     STATUS_INFEASIBLE,
     STATUS_SUCCESS,
+    apply_variation,
 )
 from ops import run_phase3_experiments as phase3
 
@@ -110,6 +112,35 @@ def test_mc_timing_domains_quantize_to_hours():
             "outage_duration_hours",
         ):
             assert domain.quantize == 1.0
+
+
+def test_bounded_domains_always_fit_inside_the_horizon():
+    base = ExperimentConfig(
+        horizon_seconds=int(phase3.BOUNDED_HORIZON_HOURS * 3600),
+        outage_time_seconds=2 * 3600,
+        repair_time_seconds=8 * 3600,
+    )
+    domains = phase3.bounded_domains()
+    starts = next(d for d in domains if d.name == "outage_start_hours")
+    durations = next(
+        d for d in domains if d.name == "outage_duration_hours"
+    )
+
+    for start in starts.values:
+        for duration in durations.values:
+            config = apply_variation(
+                base,
+                {
+                    "outage_start_hours": start,
+                    "outage_duration_hours": duration,
+                },
+            )
+            assert config.repair_time_seconds < config.horizon_seconds
+
+
+def test_bounded_design_is_identical_for_every_setup():
+    """A matched comparison must not give one setup a wider scenario space."""
+    assert phase3.bounded_domains() == phase3.bounded_domains()
 
 
 # ---------------------------------------------------------------------------
@@ -240,9 +271,14 @@ def test_failure_times_are_reported_in_hours():
 # ---------------------------------------------------------------------------
 
 
-def _artifact(setup_id: str, outcomes: list[dict], seed: int = 7) -> dict:
+def _artifact(
+    setup_id: str,
+    outcomes: list[dict],
+    seed: int = 7,
+    design: str = "mc",
+) -> dict:
     return {
-        "design": "mc",
+        "design": design,
         "setup_id": setup_id,
         "master_seed": seed,
         "reference": {"status": "success"},
@@ -341,7 +377,7 @@ def test_cross_rejects_mismatched_master_seeds(tmp_path):
         phase3.run_cross(str(left_path), str(right_path), str(tmp_path / "o.json"))
 
 
-def test_cross_rejects_non_mc_artifacts(tmp_path):
+def test_cross_rejects_non_repeated_trial_artifacts(tmp_path):
     left_path = tmp_path / "left.json"
     right_path = tmp_path / "right.json"
     left = _artifact("ieee30-net3", [])
@@ -349,5 +385,59 @@ def test_cross_rejects_non_mc_artifacts(tmp_path):
     _write(left_path, left)
     _write(right_path, _artifact("ieee30-ky4", []))
 
-    with pytest.raises(ValueError, match="mc artifacts"):
+    with pytest.raises(ValueError, match="mc or bounded artifacts"):
         phase3.run_cross(str(left_path), str(right_path), str(tmp_path / "o.json"))
+
+
+def test_cross_rejects_mixed_designs(tmp_path):
+    left_path = tmp_path / "left.json"
+    right_path = tmp_path / "right.json"
+    _write(
+        left_path,
+        _artifact(
+            "ieee30-net3",
+            [_mc_record("mc-t001", "success", 0.9)],
+            design="mc",
+        ),
+    )
+    _write(
+        right_path,
+        _artifact(
+            "ieee30-ky4",
+            [_mc_record("mc-t001", "success", 0.9)],
+            design="bounded",
+        ),
+    )
+
+    with pytest.raises(ValueError, match="matching designs"):
+        phase3.run_cross(str(left_path), str(right_path), str(tmp_path / "o.json"))
+
+
+def test_cross_accepts_matching_bounded_artifacts(tmp_path):
+    left_path = tmp_path / "left.json"
+    right_path = tmp_path / "right.json"
+    _write(
+        left_path,
+        _artifact(
+            "ieee30-net3",
+            [_mc_record("bounded-t001", "success", 0.9)],
+            design="bounded",
+        ),
+    )
+    _write(
+        right_path,
+        _artifact(
+            "ieee30-ky4",
+            [_mc_record("bounded-t001", "success", 0.999)],
+            design="bounded",
+        ),
+    )
+
+    payload = phase3.run_cross(
+        str(left_path), str(right_path), str(tmp_path / "o.json")
+    )
+
+    assert payload["counts"]["both_successful"] == 1
+    assert payload["paired_deltas_right_minus_left"][
+        "water_mean_availability"
+    ]["mean"] == pytest.approx(0.099)
