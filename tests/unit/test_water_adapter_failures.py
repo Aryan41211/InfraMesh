@@ -144,6 +144,61 @@ def test_empty_solver_result_is_rejected(monkeypatch):
         adapter.step(3600.0, 3600)
 
 
+def test_empty_solver_result_reports_status_and_warnings(monkeypatch):
+    """Zero-row diagnostics name the WNTR status and keep solver warnings.
+
+    ``ResultsStatus.error`` is 0, so a message that only prints
+    ``error_code=0`` reads as success. The diagnostic must name the
+    status, and the solver's own non-convergence warning must be kept as
+    evidence instead of being dropped.
+    """
+    inp = _net3_path()
+    if inp is None:
+        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
+
+    import warnings
+
+    import pandas as pd
+
+    adapter = WaterAdapter()
+    wn = wntr.network.WaterNetworkModel(inp)
+    adapter.build(wn)
+    adapter.validate()
+
+    class _EmptyResultWithWarningSim:
+        def __init__(self, network):
+            self.network = network
+
+        def run_sim(self):
+            warnings.warn(
+                "Simulation did not converge at time 0.0. "
+                "Maximum iterations reached",
+                UserWarning,
+            )
+            empty = pd.DataFrame()
+            return SimpleNamespace(
+                error_code=0,
+                node={"demand": empty, "head": empty, "pressure": empty},
+                link={"flowrate": empty, "setting": empty},
+            )
+
+    monkeypatch.setattr(
+        "inframesh.adapters.water.water_adapter.wntr.sim.WNTRSimulator",
+        _EmptyResultWithWarningSim,
+    )
+
+    with pytest.raises(AdapterValidationError) as excinfo:
+        adapter.step(3600.0, 3600)
+
+    message = str(excinfo.value)
+    assert "status=error" in message
+    assert "Maximum iterations reached" in message
+    assert any(
+        "Maximum iterations reached" in warning
+        for warning in adapter.last_solver_warnings
+    )
+
+
 # ---------------------------------------------------------------------------
 # Invalid pump operating conditions
 # ---------------------------------------------------------------------------
