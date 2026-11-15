@@ -931,6 +931,10 @@ class SimulationCoordinator:
             "condition_application_results": list(
                 self.condition_application_results
             ),
+            "adapter_checkpoints": {
+                name: adapter.checkpoint()
+                for name, adapter in self.adapters.items()
+            },
         }
 
     def restore_from_checkpoint(self, checkpoint: dict[str, Any]) -> None:
@@ -1010,4 +1014,10 @@ class SimulationCoordinator:
         self.condition_application_results = list(
             checkpoint.get("condition_application_results", [])
         )
+        # Restore adapter checkpoint state.
+        adapter_checkpoints = checkpoint.get("adapter_checkpoints", {})
+        for name, adapter in self.adapters.items():
+            if name in adapter_checkpoints:
+                adapter.checkpoint_state = adapter_checkpoints[name]
+                adapter.restore_from_checkpoint(adapter_checkpoints[name])
         self._last_error = checkpoint.get("last_error")

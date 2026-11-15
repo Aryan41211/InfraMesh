@@ -95,6 +95,8 @@ class BaseAdapter:
         # Used by adapters when recording condition application results.
         self._simulation_time: float = 0.0
         self._timestep: int = 0
+        # Checkpoint state for adapter state restoration.
+        self.checkpoint_state: Optional[dict[str, Any]] = None
 
     @property
     def solver_name(self) -> str:
