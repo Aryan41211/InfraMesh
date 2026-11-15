@@ -20,7 +20,6 @@ except ImportError:  # pragma: no cover - exercised only without solvers
 
 from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_fixtures import (
-    BENCHMARK_SETUPS,
     get_benchmark_setup,
     list_benchmark_setups,
 )
