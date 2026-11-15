@@ -37,6 +37,12 @@ class ExperimentConfig:
             only powered pathway is pump 335.
         remove_water_controls: remove all Net3 pump time controls so the
             coordinator owns pump operating conditions.
+        demand_model: WNTR demand model (``"PDD"`` or ``"DDA"``). ``"PDD"``
+            lets delivered demand fall with pressure; ``"DDA"`` delivers
+            full demand or fails.
+        minimum_pressure_m: PDD pressure at which delivered demand is zero.
+        required_pressure_m: PDD pressure at which demand is fully met.
+        pressure_exponent: PDD exponent applied to the pressure ratio.
         output_dir: directory for generated run artefacts (gitignored).
         seed: random seed for deterministic runs.
         provenance: provenance class recorded on scenario and run inputs.
@@ -58,6 +64,10 @@ class ExperimentConfig:
     power_factor: float = 0.95
     forced_pump10_closed: bool = True
     remove_water_controls: bool = True
+    demand_model: str = "PDD"
+    minimum_pressure_m: float = 0.0
+    required_pressure_m: float = 20.0
+    pressure_exponent: float = 0.5
     output_dir: str = "outputs/power_water"
     seed: int = 42
     provenance: str = "benchmark"
@@ -81,6 +91,16 @@ class ExperimentConfig:
             raise ValueError("motor_efficiency must be in (0, 1]")
         if self.power_factor <= 0.0 or self.power_factor > 1.0:
             raise ValueError("power_factor must be in (0, 1]")
+        if self.demand_model not in ("PDD", "DDA"):
+            raise ValueError("demand_model must be 'PDD' or 'DDA'")
+        if self.minimum_pressure_m < 0.0:
+            raise ValueError("minimum_pressure_m must be >= 0")
+        if self.required_pressure_m <= self.minimum_pressure_m:
+            raise ValueError(
+                "required_pressure_m must be greater than minimum_pressure_m"
+            )
+        if self.pressure_exponent <= 0.0:
+            raise ValueError("pressure_exponent must be > 0")
 
     @property
     def outage_hour(self) -> float:
