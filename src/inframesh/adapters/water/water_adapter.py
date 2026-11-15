@@ -15,6 +15,7 @@ See adapters/water/README.md for installation and licensing requirements.
 from __future__ import annotations
 
 import copy
+import warnings
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
@@ -59,6 +60,37 @@ except ImportError:  # pragma: no cover - depends on environment
     wntr = None  # type: ignore[assignment]
     WNTR_AVAILABLE = False
     WNTR_VERSION = None
+
+
+def _solver_status_name(error_code: Any) -> str:
+    """Return a readable WNTR result status for ``results.error_code``.
+
+    WNTR encodes failure as ``ResultsStatus.error == 0`` and success as
+    ``ResultsStatus.converged == 1``. Printing the raw code alone is
+    ambiguous ("error_code=0" reads like "no error"), so diagnostics
+    must name the status as well as the code.
+    """
+    if error_code is None:
+        return "unknown"
+    if WNTR_AVAILABLE:
+        try:
+            return wntr.sim.results.ResultsStatus(int(error_code)).name
+        except (TypeError, ValueError):  # pragma: no cover - defensive
+            pass
+    return f"unrecognised code {error_code!r}"
+
+
+def _warning_messages(captured: Any) -> list[str]:
+    """Return readable messages from ``warnings.catch_warnings`` records."""
+    return [str(item.message) for item in captured]
+
+
+def _format_solver_warnings(messages: list[str]) -> str:
+    """Return a diagnostic suffix listing captured solver warnings."""
+    if not messages:
+        return ""
+    joined = " | ".join(messages)
+    return f"; solver warnings: {joined}"
 
 
 @dataclass
@@ -123,10 +155,19 @@ class WaterAdapter(BaseAdapter):
         self._junction_name_by_port: dict[PortId, str] = {}
         self._pump_port_by_name: dict[str, PortId] = {}
         self._service_availability: Optional[float] = None
+        # Warnings emitted by the last WNTR solve (for example
+        # non-convergence messages). Kept as solver evidence; warnings
+        # are never converted into successful results.
+        self._last_solver_warnings: list[str] = []
 
     @property
     def solver_name(self) -> str:
         return "WNTR"
+
+    @property
+    def last_solver_warnings(self) -> tuple[str, ...]:
+        """Return warnings emitted by the most recent WNTR solve."""
+        return tuple(self._last_solver_warnings)
 
     @property
     def domain(self) -> AssetDomain:
@@ -1044,12 +1085,21 @@ class WaterAdapter(BaseAdapter):
             wn.get_node(tank_name).init_level = level
         self._apply_link_states(wn)
 
-        try:
-            results = wntr.sim.WNTRSimulator(wn).run_sim()
-        except Exception as exc:
-            raise AdapterValidationError(
-                f"WNTR simulation failed at t={simulation_time}: {exc}"
-            ) from exc
+        with warnings.catch_warnings(record=True) as captured:
+            # Capture WNTR non-convergence warnings instead of dropping
+            # them: they carry the solver's own explanation for the
+            # failure and are the primary evidence for classifying it.
+            warnings.simplefilter("always")
+            try:
+                results = wntr.sim.WNTRSimulator(wn).run_sim()
+            except Exception as exc:
+                self._last_solver_warnings = _warning_messages(captured)
+                detail = _format_solver_warnings(self._last_solver_warnings)
+                raise AdapterValidationError(
+                    f"WNTR simulation failed at t={simulation_time}: {exc}"
+                    f"{detail}"
+                ) from exc
+        self._last_solver_warnings = _warning_messages(captured)
 
         # A WNTR run that cannot converge can still return a result object
         # with zero rows. Verification, tank carry-over and service scoring
@@ -1061,11 +1111,13 @@ class WaterAdapter(BaseAdapter):
         except (AttributeError, KeyError, TypeError):
             demand_rows = 0
         if demand_rows == 0:
+            error_code = getattr(results, "error_code", None)
+            detail = _format_solver_warnings(self._last_solver_warnings)
             raise AdapterValidationError(
                 "WNTR returned no hydraulic results at t="
-                f"{simulation_time} (error_code="
-                f"{getattr(results, 'error_code', None)}); no service state "
-                "can be derived for this macro step."
+                f"{simulation_time} (error_code={error_code}, "
+                f"status={_solver_status_name(error_code)}); no service state "
+                f"can be derived for this macro step.{detail}"
             )
 
         # Genuine solver-result verification: compare the time-indexed
