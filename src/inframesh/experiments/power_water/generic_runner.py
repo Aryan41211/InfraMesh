@@ -28,8 +28,6 @@ from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_fixtures import (
     BenchmarkSetup,
     build_coupling_generic,
-    build_power_network_generic,
-    build_water_network_generic,
 )
 
 
