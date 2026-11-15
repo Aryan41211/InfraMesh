@@ -7,6 +7,8 @@ Writes a single JSON artifact recording, for every experiment:
 * coupling configuration (pump -> electrical bus mappings)
 * experiment configuration (horizon, timestep, outage/repair times, seed)
 * isolated and coupled service/resilience metrics
+* explicit status records for each case, including solver-limit failures
+  that produce no metrics (they are recorded, never silently dropped)
 * run manifest hashes
 * solver and package versions
 
@@ -27,7 +29,7 @@ import platform
 import sys
 from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
 import networkx as nx
 import numpy as np
@@ -47,7 +49,7 @@ from inframesh.experiments.power_water.generic_runner import (
 )
 from inframesh.experiments.power_water.multi_pump import (
     ScenarioResult,
-    run_scenario_matrix,
+    run_scenario,
     standard_pump_scenarios,
 )
 
@@ -61,9 +63,20 @@ CONFIGS: dict[str, ExperimentConfig] = {
         repair_time_seconds=30 * 3600,
         seed=42,
     ),
+    # Same outage start, 12 h outage instead of 24 h. KY4 cannot be solved
+    # through a 24 h pump outage (the restored pump drives the network into
+    # an unsolvable state), so the shorter outage is the longest one that
+    # stays hydraulically feasible on that benchmark.
+    "short-outage-48h": ExperimentConfig(
+        horizon_seconds=48 * 3600,
+        macro_step_seconds=3600,
+        outage_time_seconds=6 * 3600,
+        repair_time_seconds=18 * 3600,
+        seed=42,
+    ),
 }
 
-# Setups run in isolated-vs-coupled mode.
+# Setups run in isolated-vs-coupled mode with the baseline configuration.
 COMPARATIVE_SETUPS = [
     "ieee30-net3",
     "ieee14-net3",
@@ -72,10 +85,23 @@ COMPARATIVE_SETUPS = [
     "ieee118-ky4",
 ]
 
-# Setups run through the multi-pump scenario matrix.
+# Setups additionally run with the shorter outage, where the KY4 solver
+# limit does not apply.
+SHORT_OUTAGE_SETUPS = [
+    "ieee30-ky4",
+    "ieee118-ky4",
+]
+
+# Setups run through the multi-pump scenario matrix (baseline config).
 SCENARIO_SETUPS = [
     "ieee30-net3",
     "ieee30-ky4",
+    "ieee30-ky4-multi",
+]
+
+# Setups additionally run through the scenario matrix with the shorter
+# outage, which stays feasible on KY4.
+SHORT_OUTAGE_SCENARIO_SETUPS = [
     "ieee30-ky4-multi",
 ]
 
@@ -144,12 +170,14 @@ def _domain_metrics(metrics) -> dict[str, Any]:
 
 
 def _experiment_record(
-    setup_id: str, result: ExperimentResult
+    setup_id: str, config_label: str, result: ExperimentResult
 ) -> dict[str, Any]:
     setup = result.setup
     return {
         "setup_id": setup_id,
         "kind": "isolated_vs_coupled",
+        "status": "ok",
+        "config_label": config_label,
         "power_benchmark": asdict(setup.power_benchmark),
         "water_benchmark": asdict(setup.water_benchmark),
         "power_topology": _power_topology(setup.power_benchmark.id),
@@ -178,6 +206,7 @@ def _scenario_record(
     return {
         "setup_id": setup_id,
         "kind": "pump_scenario",
+        "status": "ok",
         "scenario_id": result.scenario.scenario_id,
         "description": result.scenario.description,
         "use_power_line_outage": result.scenario.use_power_line_outage,
@@ -190,6 +219,89 @@ def _scenario_record(
         "events_processed": result.events_processed,
         "manifest_hash": result.manifest_hash,
     }
+
+
+def _failure_record(
+    setup_id: str,
+    config_label: str,
+    config: ExperimentConfig,
+    error: Exception,
+    scenario_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Record a run that could not produce metrics, without hiding it.
+
+    A failed run is data: it marks a benchmark/config combination whose
+    hydraulic state is not solvable under the current adapter. It is
+    recorded explicitly so no comparison silently drops a case.
+    """
+    setup = get_benchmark_setup(setup_id)
+    return {
+        "setup_id": setup_id,
+        "kind": "pump_scenario" if scenario_id else "isolated_vs_coupled",
+        "status": "failed",
+        "config_label": config_label,
+        "scenario_id": scenario_id,
+        "power_benchmark": asdict(setup.power_benchmark),
+        "water_benchmark": asdict(setup.water_benchmark),
+        "pump_mappings": [asdict(mapping) for mapping in setup.pump_mappings],
+        "config": asdict(config),
+        "error_type": type(error).__name__,
+        "error": str(error),
+    }
+
+
+def _run_comparative(
+    artifact: dict[str, Any], config_label: str, setup_ids: list[str]
+) -> None:
+    config = CONFIGS[config_label]
+    for setup_id in setup_ids:
+        print(f"[experiment:{config_label}] {setup_id}", flush=True)
+        try:
+            result = run_experiment(get_benchmark_setup(setup_id), config)
+        except Exception as error:  # noqa: BLE001 - recorded, not swallowed
+            artifact["experiments"].append(
+                _failure_record(setup_id, config_label, config, error)
+            )
+        else:
+            artifact["experiments"].append(
+                _experiment_record(setup_id, config_label, result)
+            )
+
+
+def _run_scenarios(
+    artifact: dict[str, Any], config_label: str, setup_ids: list[str]
+) -> None:
+    config = CONFIGS[config_label]
+    for setup_id in setup_ids:
+        print(f"[scenario matrix:{config_label}] {setup_id}", flush=True)
+        setup = get_benchmark_setup(setup_id)
+        records: list[dict[str, Any]] = []
+        for scenario in standard_pump_scenarios(setup, config):
+            try:
+                result = run_scenario(setup, config, scenario)
+            except Exception as error:  # noqa: BLE001 - recorded, not swallowed
+                records.append(
+                    _failure_record(
+                        setup_id,
+                        config_label,
+                        config,
+                        error,
+                        scenario_id=scenario.scenario_id,
+                    )
+                )
+            else:
+                records.append(_scenario_record(setup_id, config, result))
+        artifact["scenario_matrices"].append(
+            {
+                "setup_id": setup_id,
+                "config_label": config_label,
+                "config": asdict(config),
+                "pump_mappings": [
+                    asdict(mapping) for mapping in setup.pump_mappings
+                ],
+                "scenarios": records,
+            }
+        )
 
 
 def build_artifact() -> dict[str, Any]:
@@ -218,30 +330,12 @@ def build_artifact() -> dict[str, Any]:
         "scenario_matrices": [],
     }
 
-    config = CONFIGS["baseline-48h"]
-    for setup_id in COMPARATIVE_SETUPS:
-        print(f"[experiment] {setup_id}", flush=True)
-        result = run_experiment(get_benchmark_setup(setup_id), config)
-        artifact["experiments"].append(_experiment_record(setup_id, result))
-
-    for setup_id in SCENARIO_SETUPS:
-        print(f"[scenario matrix] {setup_id}", flush=True)
-        setup = get_benchmark_setup(setup_id)
-        scenarios = standard_pump_scenarios(setup, config)
-        results = run_scenario_matrix(setup, config, scenarios)
-        artifact["scenario_matrices"].append(
-            {
-                "setup_id": setup_id,
-                "config": asdict(config),
-                "pump_mappings": [
-                    asdict(mapping) for mapping in setup.pump_mappings
-                ],
-                "scenarios": [
-                    _scenario_record(setup_id, config, result)
-                    for result in results
-                ],
-            }
-        )
+    _run_comparative(artifact, "baseline-48h", COMPARATIVE_SETUPS)
+    _run_comparative(artifact, "short-outage-48h", SHORT_OUTAGE_SETUPS)
+    _run_scenarios(artifact, "baseline-48h", SCENARIO_SETUPS)
+    _run_scenarios(
+        artifact, "short-outage-48h", SHORT_OUTAGE_SCENARIO_SETUPS
+    )
 
     return artifact
 
