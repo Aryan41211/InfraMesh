@@ -23,7 +23,11 @@ from inframesh.experiments.power_water.generic_fixtures import (
     get_benchmark_setup,
     list_benchmark_setups,
 )
-from inframesh.experiments.power_water.generic_runner import run_experiment
+from inframesh.experiments.power_water.generic_runner import (
+    ExperimentRunFailure,
+    FailureCategory,
+    run_experiment,
+)
 
 
 @pytest.mark.skipif(not SOLVERS_AVAILABLE, reason="pandapower and WNTR required")
@@ -89,8 +93,8 @@ def test_ieee118_net3_cascade_similar_to_ieee30():
 
 
 @pytest.mark.skipif(not SOLVERS_AVAILABLE, reason="pandapower and WNTR required")
-def test_isolated_mode_water_unaffected_all_benchmarks():
-    """In isolated mode, water service is 1.0 for all benchmarks."""
+def test_isolated_mode_water_unaffected_net3_benchmarks():
+    """In isolated mode, Net3 water service is 1.0 for every power network."""
     config = ExperimentConfig(
         horizon_seconds=12 * 3600,
         macro_step_seconds=3600,
@@ -98,14 +102,44 @@ def test_isolated_mode_water_unaffected_all_benchmarks():
         repair_time_seconds=9 * 3600,
         seed=7,
     )
-    for setup_id in list_benchmark_setups():
-        if setup_id == "ieee30-net1":
-            continue  # structural validation only, no pump
+    for setup_id in ("ieee14-net3", "ieee30-net3", "ieee118-net3"):
         setup = get_benchmark_setup(setup_id)
         result = run_experiment(setup, config)
         assert result.isolated.water.resilience_score == pytest.approx(
             1.0
         ), f"{setup_id}: isolated water should be 1.0"
+
+
+@pytest.mark.skipif(not SOLVERS_AVAILABLE, reason="pandapower and WNTR required")
+def test_ky4_multi_isolated_run_reports_solver_non_convergence():
+    """The KY4 multi-pump fixture cannot complete 12 h even uncoupled.
+
+    With both KY4 pumps open, WNTR 1.5.0 stops converging at the macro
+    step starting at t = 10 h in this environment (no power outage, no
+    coupling involved). That is a solver limit of this configuration, not
+    a cascade effect, and it must surface as a structured failure with
+    the observed interval recorded rather than as a silent full-horizon
+    success built from a partial step. The exact bound is a
+    solver/configuration property, so the assertion checks the failure
+    shape instead of hard-coding the observed hour.
+    """
+    setup = get_benchmark_setup("ieee30-ky4-multi")
+    config = ExperimentConfig(
+        horizon_seconds=12 * 3600,
+        macro_step_seconds=3600,
+        outage_time_seconds=3 * 3600,
+        repair_time_seconds=9 * 3600,
+        seed=7,
+    )
+    with pytest.raises(ExperimentRunFailure) as excinfo:
+        run_experiment(setup, config)
+
+    failure = excinfo.value.failure
+    assert failure.mode == "isolated"
+    assert failure.category is FailureCategory.SOLVER_NON_CONVERGENCE
+    assert failure.last_valid_seconds is not None
+    assert failure.last_valid_seconds < config.horizon_seconds
+    assert failure.unobserved_seconds > 0.0
 
 
 @pytest.mark.skipif(not SOLVERS_AVAILABLE, reason="pandapower and WNTR required")
