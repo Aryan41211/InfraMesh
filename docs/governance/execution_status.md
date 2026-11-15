@@ -27,21 +27,25 @@ workstream *within* P1, not a separate phase.
 
 ## Test Suite
 
-- **Total tests:** 527 (487 backend + 40 frontend, all passing locally); full backend suite runs in ~3.5 minutes; frontend suite runs in ~1 second.
+- **Total tests:** 594 (527 backend + 67 frontend, all passing locally); full backend suite runs in ~6 minutes; frontend suite runs in ~5 seconds.
 - Backend:
   - test_adapter_base.py: 9
   - test_api.py: 35
+  - test_api_failures.py: 9
   - test_coordinator.py: 29
+  - test_coordinator_failures.py: 5
   - test_condition_verification.py: 13
   - test_dependency_evaluator.py: 14
   - test_dependency_propagation.py: 17
   - test_domain.py: 22
+  - test_end_to_end_failure.py: 7
   - test_geospatial.py: 11
   - test_hydraulic_assessment.py: 15
   - test_metrics.py: 21
   - test_monte_carlo.py: 12
   - test_p1_audit.py: 10
   - test_power_adapter.py: 17
+  - test_power_adapter_failures.py: 7
   - test_power_flow_assessment.py: 28
   - test_pump_coupling.py: 12
   - test_recovery.py: 19
@@ -52,7 +56,9 @@ workstream *within* P1, not a separate phase.
   - test_solver/test_water_solver_verification.py: 6
   - test_transport_accessibility.py: 13
   - test_transport_adapter.py: 14
+  - test_transport_adapter_failures.py: 6
   - test_water_adapter.py: 15
+  - test_water_adapter_failures.py: 6
 - Frontend (vitest):
   - src/components/ConditionObservability.test.tsx: 9
   - src/components/Dashboard.test.tsx: 6
@@ -60,6 +66,9 @@ workstream *within* P1, not a separate phase.
   - src/components/SimulationView.test.tsx: 8
   - src/components/MetricsView.test.tsx: 8
   - src/components/Navbar.test.tsx: 3
+  - src/components/ScenarioBuilder.test.tsx: 12
+  - src/components/MapView.test.tsx: 6
+  - src/components/geoUtils.test.ts: 9
 
 ### Cross-domain integration test
 
