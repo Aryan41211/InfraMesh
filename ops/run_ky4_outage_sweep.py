@@ -526,8 +526,11 @@ def _equivalence_check(
         "coordinated_min_service": coordinated.water.min_availability,
         "note": (
             "Both paths use the same pump schedule with the power-line "
-            "outage disabled; the direct path starts from a fresh adapter, "
-            "the coordinator path steps the same adapter class."
+            "outage disabled. The direct path labels each sample by the "
+            "macro-step start time, while the coordinator records service "
+            "at the end of each macro step, so the comparison is "
+            "element-wise over the step sequence rather than timestamp-"
+            "aligned."
         ),
     }
 
