@@ -126,7 +126,7 @@ export function ScenarioBuilder() {
         </div>
         <div className="flex items-center justify-center h-[400px]">
           <div className="flex items-center gap-2 text-slate-500">
-            <RefreshCw className="w-5 h-5 animate-spin" />
+            <RefreshCw aria-hidden="true" className="w-5 h-5 animate-spin" />
             Loading scenarios…
           </div>
         </div>
@@ -151,7 +151,7 @@ export function ScenarioBuilder() {
             className="btn btn-ghost btn-sm"
             aria-label="Refresh scenarios"
           >
-            <RefreshCw className="w-4 h-4" /> Refresh
+            <RefreshCw aria-hidden="true" className="w-4 h-4" /> Refresh
           </button>
         </div>
       </div>
@@ -446,7 +446,7 @@ export function ScenarioBuilder() {
                 onClick={() => refetchScenarios()}
                 className="text-xs text-primary-600 hover:text-primary-700 flex items-center gap-1"
               >
-                <RefreshCw className="w-3 h-3" /> Refresh
+                <RefreshCw aria-hidden="true" className="w-3 h-3" /> Refresh
               </button>
             </div>
             <div className="card-body">
@@ -478,7 +478,7 @@ export function ScenarioBuilder() {
                 ))}
                 {scenarios.length === 0 && (
                   <div className="empty-state py-6">
-                    <List className="empty-state-icon" />
+                    <List aria-hidden="true" className="empty-state-icon" />
                     <p className="empty-state-title">No scenarios yet</p>
                     <p className="empty-state-desc">
                       Create a scenario above to get started.
@@ -528,11 +528,11 @@ export function ScenarioBuilder() {
                   {loading ||
                   runScenarioMutation.isPending ? (
                     <>
-                      <Play className="w-4 h-4" /> Running…
+                      <Play aria-hidden="true" className="w-4 h-4" /> Running…
                     </>
                   ) : (
                     <>
-                      <Play className="w-4 h-4" /> Run Scenario
+                      <Play aria-hidden="true" className="w-4 h-4" /> Run Scenario
                     </>
                   )}
                 </button>
@@ -544,3 +544,5 @@ export function ScenarioBuilder() {
     </div>
   );
 }
+
+

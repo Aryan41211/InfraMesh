@@ -98,7 +98,7 @@ export function AssetList() {
         </div>
         <div className="flex items-center justify-center h-[400px]">
           <div className="flex items-center gap-2 text-slate-500">
-            <RefreshCw className="w-5 h-5 animate-spin" />
+            <RefreshCw aria-hidden="true" className="w-5 h-5 animate-spin" />
             Loading assets…
           </div>
         </div>
@@ -143,7 +143,7 @@ export function AssetList() {
               }}
               className="btn btn-primary btn-sm mt-3"
             >
-              <RefreshCw className="w-4 h-4" /> Retry
+              <RefreshCw aria-hidden="true" className="w-4 h-4" /> Retry
             </button>
           </div>
         </div>
@@ -167,7 +167,7 @@ export function AssetList() {
             className="btn btn-primary"
             aria-label="Create new asset"
           >
-            <Plus className="w-4 h-4" /> Add Asset
+            <Plus aria-hidden="true" className="w-4 h-4" /> Add Asset
           </button>
         </div>
       </div>
@@ -201,7 +201,7 @@ export function AssetList() {
       <div className="bg-white border border-slate-200 rounded-xl shadow-card p-6 mb-6">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
               type="text"
               placeholder="Search assets by label or ID…"
@@ -233,7 +233,7 @@ export function AssetList() {
               }}
               className="btn btn-ghost btn-sm"
             >
-              <Filter className="w-4 h-4 mr-1" /> Clear filters
+              <Filter aria-hidden="true" className="w-4 h-4 mr-1" /> Clear filters
             </button>
           </div>
         </div>
@@ -262,7 +262,7 @@ export function AssetList() {
               {filteredAssets.length === 0 && assets.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    <List className="w-6 h-6 mx-auto mb-2 text-slate-400" />
+                    <List aria-hidden="true" className="w-6 h-6 mx-auto mb-2 text-slate-400" />
                     <p className="text-sm">No assets have been registered yet.</p>
                   </td>
                 </tr>
@@ -301,7 +301,7 @@ export function AssetList() {
               {filteredAssets.length === 0 && assets.length > 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    <List className="w-6 h-6 mx-auto mb-2 text-slate-400" />
+                    <List aria-hidden="true" className="w-6 h-6 mx-auto mb-2 text-slate-400" />
                     <p className="text-sm">No assets match the current filters.</p>
                   </td>
                 </tr>
@@ -466,3 +466,5 @@ function getDomainBadgeClass(domain: string): string {
       return 'badge-unavailable';
   }
 }
+
+

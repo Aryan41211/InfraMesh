@@ -176,7 +176,7 @@ export function MetricsView() {
         <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-orange-100 text-orange-600 rounded-lg">
-              <Activity className="w-5 h-5" />
+              <Activity aria-hidden="true" className="w-5 h-5" />
             </div>
             <div>
               <p className="text-sm text-slate-500">Cumulative Deficit</p>
@@ -188,3 +188,5 @@ export function MetricsView() {
     </div>
   );
 }
+
+

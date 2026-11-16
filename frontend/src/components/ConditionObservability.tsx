@@ -68,15 +68,15 @@ function verificationLabel(result: ConditionResult): string {
 function verificationIcon(variant: VerificationBadgeVariant) {
   switch (variant) {
     case 'verified':
-      return <CheckCircle className="w-4 h-4" />;
+      return <CheckCircle aria-hidden="true" className="w-4 h-4" />;
     case 'partial':
-      return <AlertTriangle className="w-4 h-4" />;
+      return <AlertTriangle aria-hidden="true" className="w-4 h-4" />;
     case 'applied':
-      return <List className="w-4 h-4" />;
+      return <List aria-hidden="true" className="w-4 h-4" />;
     case 'failed':
-      return <CircleOff className="w-4 h-4" />;
+      return <CircleOff aria-hidden="true" className="w-4 h-4" />;
     default:
-      return <Info className="w-4 h-4" />;
+      return <Info aria-hidden="true" className="w-4 h-4" />;
   }
 }
 
@@ -180,7 +180,7 @@ export function ConditionObservability() {
     <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
       <div className="flex items-center gap-3">
         <div className={`p-2 rounded-lg ${accent}`}>
-          <List className="w-5 h-5" />
+          <List aria-hidden="true" className="w-5 h-5" />
         </div>
         <div>
           <p className="text-xs text-slate-500">{label}</p>
@@ -220,7 +220,7 @@ export function ConditionObservability() {
                           Status: {s.status}
                         </p>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400" />
+                      <ChevronRight aria-hidden="true" className="w-4 h-4 text-slate-400" />
                     </div>
                   </li>
                 ))}
@@ -244,20 +244,20 @@ export function ConditionObservability() {
                 disabled={conditionsLoadingOrSimulationsLoading}
                 className="px-3 py-2 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 disabled:opacity-60 flex items-center gap-2"
               >
-                <RefreshCw className="w-4 h-4" /> <span>Refresh</span>
+                <RefreshCw aria-hidden="true" className="w-4 h-4" /> <span>Refresh</span>
               </button>
               <button
                 onClick={() => setSelectedRunId('')}
                 className="px-3 py-2 bg-white text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 flex items-center gap-2"
               >
-                <X className="w-4 h-4" /> <span>Pick another run</span>
+                <X aria-hidden="true" className="w-4 h-4" /> <span>Pick another run</span>
               </button>
             </div>
           </div>
 
           {conditionsLoadingOrSimulationsLoading && (
             <div className="flex items-center gap-2 text-slate-500 mb-4">
-              <RefreshCw className="w-4 h-4 animate-spin" />
+              <RefreshCw aria-hidden="true" className="w-4 h-4 animate-spin" />
               Loading condition results…
             </div>
           )}
@@ -307,7 +307,7 @@ export function ConditionObservability() {
                   Search
                 </label>
                 <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <Search aria-hidden="true" className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
@@ -360,7 +360,7 @@ export function ConditionObservability() {
                 }}
                 className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200"
               >
-                <Filter className="w-4 h-4 mr-1" /> Clear filters
+                <Filter aria-hidden="true" className="w-4 h-4 mr-1" /> Clear filters
               </button>
             </div>
           </div>
@@ -383,7 +383,7 @@ export function ConditionObservability() {
                   <p className="text-sm text-red-600">{error}</p>
                 ) : (
                   <>
-                    <AlertTriangle className="w-6 h-6 text-slate-400 mx-auto mb-2" />
+                    <AlertTriangle aria-hidden="true" className="w-6 h-6 text-slate-400 mx-auto mb-2" />
                     <p className="text-sm text-slate-500">
                       No conditions match the current filters.
                     </p>
@@ -630,3 +630,5 @@ export function ConditionObservability() {
     </div>
   );
 }
+
+

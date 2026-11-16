@@ -56,7 +56,7 @@ export function SimulationView() {
         </div>
         <div className="flex items-center justify-center h-[400px]">
           <div className="flex items-center gap-2 text-slate-500">
-            <RefreshCw className="w-5 h-5 animate-spin" />
+            <RefreshCw aria-hidden="true" className="w-5 h-5 animate-spin" />
             Loading simulations…
           </div>
         </div>
@@ -81,7 +81,7 @@ export function SimulationView() {
             className="btn btn-ghost btn-sm"
             aria-label="Refresh simulations"
           >
-            <RefreshCw className="w-4 h-4" /> Refresh
+            <RefreshCw aria-hidden="true" className="w-4 h-4" /> Refresh
           </button>
         </div>
       </div>
@@ -105,12 +105,12 @@ export function SimulationView() {
               >
                 {loading || runSimulationMutation.isPending ? (
                   <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <RefreshCw aria-hidden="true" className="w-4 h-4 animate-spin" />
                     Running…
                   </>
                 ) : (
                   <>
-                    <Play className="w-4 h-4" />
+                    <Play aria-hidden="true" className="w-4 h-4" />
                     Run Simulation
                   </>
                 )}
@@ -151,7 +151,7 @@ export function SimulationView() {
                 onClick={() => refetchSimulations()}
                 className="text-xs text-primary-600 hover:text-primary-700 flex items-center gap-1"
               >
-                <RefreshCw className="w-3 h-3" /> Refresh
+                <RefreshCw aria-hidden="true" className="w-3 h-3" /> Refresh
               </button>
             </div>
             <div className="card-body">
@@ -351,3 +351,5 @@ function runMetricsOption(runDetail: any): any {
     },
   };
 }
+
+

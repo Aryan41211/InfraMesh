@@ -72,7 +72,7 @@ export function Dashboard() {
               }}
               aria-label="Refresh dashboard"
             >
-              <RefreshCw className="w-4 h-4" /> Refresh
+              <RefreshCw aria-hidden="true" className="w-4 h-4" /> Refresh
             </button>
           </div>
         </div>
@@ -103,12 +103,12 @@ export function Dashboard() {
               onClick={() => window.location.reload()}
               aria-label="Refresh dashboard"
             >
-              <RefreshCw className="w-4 h-4" /> Refresh
+              <RefreshCw aria-hidden="true" className="w-4 h-4" /> Refresh
             </button>
           </div>
         </div>
         <div className="alert alert-error">
-          <AlertTriangle className="alert-icon text-red-600" />
+          <AlertTriangle aria-hidden="true" className="alert-icon text-red-600" />
           <div className="alert-content">
             <p className="alert-title">Unable to load dashboard</p>
             <p className="alert-desc">{error}</p>
@@ -137,7 +137,7 @@ export function Dashboard() {
             }}
             aria-label="Refresh dashboard"
           >
-            <RefreshCw className="w-4 h-4" /> Refresh
+            <RefreshCw aria-hidden="true" className="w-4 h-4" /> Refresh
           </button>
         </div>
       </div>
@@ -146,7 +146,7 @@ export function Dashboard() {
       <div className="grid-1-2-4">
         <div className="metric-card">
           <div className="metric-icon bg-blue-50 text-blue-600">
-            <List className="w-5 h-5" />
+            <List aria-hidden="true" className="w-5 h-5" />
           </div>
           <div>
             <p className="metric-label">Total Assets</p>
@@ -155,7 +155,7 @@ export function Dashboard() {
         </div>
         <div className="metric-card">
           <div className="metric-icon bg-indigo-50 text-indigo-600">
-            <Activity className="w-5 h-5" />
+            <Activity aria-hidden="true" className="w-5 h-5" />
           </div>
           <div>
             <p className="metric-label">Scenarios</p>
@@ -176,7 +176,7 @@ export function Dashboard() {
       <div className="grid-1-2-4">
         <div className="metric-card">
           <div className="metric-icon bg-amber-50 text-amber-600">
-            <PanelLeft className="w-5 h-5" />
+            <PanelLeft aria-hidden="true" className="w-5 h-5" />
           </div>
           <div>
             <p className="metric-label">Power Assets</p>
@@ -185,7 +185,7 @@ export function Dashboard() {
         </div>
         <div className="metric-card">
           <div className="metric-icon bg-sky-50 text-sky-600">
-            <Map className="w-5 h-5" />
+            <Map aria-hidden="true" className="w-5 h-5" />
           </div>
           <div>
             <p className="metric-label">Water Assets</p>
@@ -194,7 +194,7 @@ export function Dashboard() {
         </div>
         <div className="metric-card">
           <div className="metric-icon bg-cyan-50 text-cyan-600">
-            <Settings className="w-5 h-5" />
+            <Settings aria-hidden="true" className="w-5 h-5" />
           </div>
           <div>
             <p className="metric-label">Transport Assets</p>
@@ -204,7 +204,7 @@ export function Dashboard() {
         {failedSimulations > 0 && (
           <div className="metric-card">
             <div className="metric-icon bg-red-50 text-red-600">
-              <AlertTriangle className="w-5 h-5" />
+              <AlertTriangle aria-hidden="true" className="w-5 h-5" />
             </div>
             <div>
               <p className="metric-label">Failed Simulations</p>
@@ -397,3 +397,5 @@ function QuickAction({
     </Link>
   );
 }
+
+
