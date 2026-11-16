@@ -1,6 +1,5 @@
 """Script to update all import statements after moving to src/ layout."""
 
-import re
 from pathlib import Path
 
 SRC_DIR = Path("src/inframesh")
