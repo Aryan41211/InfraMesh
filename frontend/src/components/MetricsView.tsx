@@ -1,125 +1,37 @@
-import { useState } from 'react';
 import { Activity, TrendingUp, Target } from 'lucide-react';
-import {
-  computeResilience,
-  computeDeficit,
-  computeT90,
-} from '../services/api';
 
 export function MetricsView() {
-  const [results, setResults] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [metricType, setMetricType] = useState<'resilience' | 'deficit' | 't90'>('resilience');
-
-  const sampleCurve = [
-    { time: 0.0, availability: 1.0 },
-    { time: 100.0, availability: 0.3 },
-    { time: 500.0, availability: 0.8 },
-    { time: 1000.0, availability: 1.0 },
-  ];
-
-  const handleCompute = async () => {
-    setError(null);
-    setLoading(true);
-    try {
-      let result;
-      switch (metricType) {
-        case 'resilience':
-          result = await computeResilience({
-            service_id: 'service:demo',
-            baseline_availability: 1.0,
-            points: sampleCurve,
-            horizon_seconds: 1000.0,
-          });
-          break;
-        case 'deficit':
-          result = await computeDeficit({
-            service_id: 'service:demo',
-            baseline_availability: 1.0,
-            points: sampleCurve,
-            horizon_seconds: 1000.0,
-          });
-          break;
-        case 't90':
-          result = await computeT90({
-            service_id: 'service:demo',
-            baseline_availability: 1.0,
-            points: sampleCurve,
-            threshold_fraction: 0.9,
-            dwell_seconds: 0.0,
-          });
-          break;
-      }
-      setResults((prev) => [...prev, { ...result.data, metric_type: metricType, computed_at: Date.now() }]);
-    } catch (err: any) {
-      setError(
-        err.response?.data?.detail || 'Failed to compute metric. Please try again.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
+  const results: any[] = [];
 
   return (
     <div className="p-8">
       <h1 className="text-2xl font-bold mb-6">Metrics & Resilience</h1>
 
-      {error && (
-        <div className="mb-4">
-          <div className="alert alert-error">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="alert-icon text-red-600"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
-              />
-            </svg>
-            <div className="alert-content">
-              <p className="alert-title">Metric computation error</p>
-              <p className="alert-desc">{error}</p>
-            </div>
-          </div>
-        </div>
-      )}
-
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Metric Computation */}
         <div className="lg:col-span-1">
-          <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
-            <h2 className="text-lg font-bold mb-4">Compute Metric</h2>
-            <div className="space-y-3">
-              <label className="text-sm font-medium">Metric Type</label>
-              <select
-                value={metricType}
-                onChange={(e) => setMetricType(e.target.value as any)}
-                className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="resilience">Resilience Score</option>
-                <option value="deficit">Service Deficit</option>
-                <option value="t90">T90 Recovery Time</option>
-              </select>
+          <div className="card">
+            <div className="card-header">
+              <h2 className="card-title">Compute Metric</h2>
             </div>
-            <div className="mt-4 p-3 bg-slate-50 rounded-lg border border-slate-200">
-              <p className="text-xs text-slate-600 mb-2">Sample Curve</p>
-              <div className="space-y-1 text-xs font-mono">
-                <div>{sampleCurve.map((p) => `t=${p.time}s: ${p.availability}`).join(', ')}</div>
+            <div className="card-body">
+              <p className="text-sm text-slate-600 mb-4">
+                Service curve data is not available from the backend API.
+                Metric computation requires service curve time-series data
+                (time, availability pairs), which is not currently exposed
+                by the InfraMesh API.
+              </p>
+              <div className="bg-slate-50 p-4 rounded-lg border border-slate-200">
+                <p className="text-xs font-semibold text-slate-600 uppercase mb-2">
+                  Available metrics (when service curve data is available):
+                </p>
+                <ul className="text-sm text-slate-600 space-y-1 list-disc list-inside">
+                  <li>Resilience score</li>
+                  <li>Service deficit</li>
+                  <li>T90 recovery time</li>
+                </ul>
               </div>
             </div>
-            <button
-              onClick={handleCompute}
-              disabled={loading}
-              className="w-full px-4 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {loading ? 'Computing...' : 'Compute Metric'}
-            </button>
           </div>
         </div>
 
@@ -172,44 +84,44 @@ export function MetricsView() {
             )}
           </div>
         </div>
-      </div>
 
-      {/* Metric Cards */}
-      <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
-              <TrendingUp className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-sm text-slate-500">Resilience Score</p>
-              <p className="text-2xl font-bold">{results.find((r) => r.metric_type === 'resilience')?.resilience_score?.toFixed(3) || '—'}</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-green-100 text-green-600 rounded-lg">
-              <Target className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-sm text-slate-500">T90 Recovery Time</p>
-              <p className="text-2xl font-bold">
-                {results.find((r) => r.metric_type === 't90')?.t90_seconds !== undefined
-                  ? results.find((r) => r.metric_type === 't90')?.t90_seconds.toFixed(1) + 's'
-                  : '—'}
-              </p>
+        {/* Metric Cards */}
+        <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
+                <TrendingUp className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-sm text-slate-500">Resilience Score</p>
+                <p className="text-2xl font-bold">{results.find((r) => r.metric_type === 'resilience')?.resilience_score?.toFixed(3) || '—'}</p>
+              </div>
             </div>
           </div>
-        </div>
-        <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-orange-100 text-orange-600 rounded-lg">
-              <Activity aria-hidden="true" className="w-5 h-5" />
+          <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-green-100 text-green-600 rounded-lg">
+                <Target className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-sm text-slate-500">T90 Recovery Time</p>
+                <p className="text-2xl font-bold">
+                  {results.find((r) => r.metric_type === 't90')?.t90_seconds !== undefined
+                    ? results.find((r) => r.metric_type === 't90')?.t90_seconds.toFixed(1) + 's'
+                    : '—'}
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-sm text-slate-500">Cumulative Deficit</p>
-              <p className="text-2xl font-bold">{results.find((r) => r.metric_type === 'deficit')?.cumulative_deficit?.toFixed(2) || '—'} service-seconds</p>
+          </div>
+          <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-orange-100 text-orange-600 rounded-lg">
+                <Activity aria-hidden="true" className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-sm text-slate-500">Cumulative Deficit</p>
+                <p className="text-2xl font-bold">{results.find((r) => r.metric_type === 'deficit')?.cumulative_deficit?.toFixed(2) || '—'} service-seconds</p>
+              </div>
             </div>
           </div>
         </div>
@@ -217,5 +129,3 @@ export function MetricsView() {
     </div>
   );
 }
-
-
