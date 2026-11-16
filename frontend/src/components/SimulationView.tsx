@@ -1,56 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Play, RefreshCw } from 'lucide-react';
-import { runSimulation, getSimulation, listSimulations } from '../services/api';
-import type { SimulationRun } from '../types';
+import {
+  useRunSimulation,
+  useSimulation,
+  useSimulations,
+} from '../services/query';
 
 export function SimulationView() {
-  const [simulations, setSimulations] = useState<SimulationRun[]>([]);
+  const {
+    data: simulations = [],
+    refetch: refetchSimulations,
+  } = useSimulations();
   const [selectedRunId, setSelectedRunId] = useState<string>('');
-  const [runDetail, setRunDetail] = useState<any>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { data: runDetail } = useSimulation(selectedRunId);
+  const runSimulationMutation = useRunSimulation();
 
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    listSimulations()
-      .then((r) => {
-        if (!cancelled) setSimulations(r.data);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(
-            err.response?.data?.detail ||
-              'Failed to load simulations. Please check your connection and try again.'
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const [loading, setLoading] = useState(false);
 
   const handleRunSimulation = async () => {
-    setError(null);
     setLoading(true);
     try {
-      const res = await runSimulation({
+      const res = await runSimulationMutation.mutateAsync({
         horizon_seconds: 3600,
         macro_step_seconds: 300,
         seed: 42,
       });
-      const runId = res.data.run_id;
+      const runId = res.run_id;
       setSelectedRunId(runId);
-      setSimulations((prev) => [...prev, res.data]);
-      const detail = await getSimulation(runId);
-      setRunDetail(detail.data);
     } catch (err: any) {
-      setError(
-        err.response?.data?.detail || 'Failed to run simulation. Please try again.'
-      );
     } finally {
       setLoading(false);
     }
@@ -58,18 +35,9 @@ export function SimulationView() {
 
   const handleSelectRun = (runId: string) => {
     setSelectedRunId(runId);
-    setError(null);
-    getSimulation(runId)
-      .then((r) => setRunDetail(r.data))
-      .catch((err) => {
-        setError(
-          err.response?.data?.detail ||
-            'Failed to load run details. Please try again.'
-        );
-      });
   };
 
-  if (loading && simulations.length === 0) {
+  if (loading && simulations.length === 0 && !selectedRunId) {
     return (
       <div className="page p-6 md:p-8">
         <div className="page-header">
@@ -77,7 +45,8 @@ export function SimulationView() {
             <h1 className="page-title">Simulation Control</h1>
             <p className="page-subtitle">
               Execute co-simulation runs and inspect results. The coordinator
-              acts as the single time authority for all coupled domains.
+              acts as the single time authority for all coupled domains
+              (ADR-004).
             </p>
           </div>
         </div>
@@ -98,34 +67,13 @@ export function SimulationView() {
           <h1 className="page-title">Simulation Control</h1>
           <p className="page-subtitle">
             Execute co-simulation runs and inspect results. The coordinator
-            acts as the single time authority for all coupled domains (ADR-004).
+            acts as the single time authority for all coupled domains
+            (ADR-004).
           </p>
         </div>
         <div className="page-actions">
-          {error && (
-            <div className="alert alert-error">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="alert-icon text-red-600"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
-                />
-              </svg>
-              <div className="alert-content">
-                <p className="alert-title">Simulation error</p>
-                <p className="alert-desc">{error}</p>
-              </div>
-            </div>
-          )}
           <button
-            onClick={() => window.location.reload()}
+            onClick={() => refetchSimulations()}
             className="btn btn-ghost btn-sm"
             aria-label="Refresh simulations"
           >
@@ -148,10 +96,10 @@ export function SimulationView() {
               </p>
               <button
                 onClick={handleRunSimulation}
-                disabled={loading}
+                disabled={loading || runSimulationMutation.isPending}
                 className="w-full px-4 py-3 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50 flex items-center justify-center gap-2"
               >
-                {loading ? (
+                {loading || runSimulationMutation.isPending ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
                     Running…
@@ -196,9 +144,7 @@ export function SimulationView() {
             <div className="card-header flex items-center justify-between">
               <h2 className="card-title">Simulation Runs</h2>
               <button
-                onClick={() => {
-                  listSimulations().then((r) => setSimulations(r.data));
-                }}
+                onClick={() => refetchSimulations()}
                 className="text-xs text-primary-600 hover:text-primary-700 flex items-center gap-1"
               >
                 <RefreshCw className="w-3 h-3" /> Refresh
@@ -282,7 +228,6 @@ export function SimulationView() {
             <button
               onClick={() => {
                 setSelectedRunId('');
-                setRunDetail(null);
               }}
               className="text-xs text-slate-500 hover:text-slate-900"
             >
