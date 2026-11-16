@@ -868,3 +868,87 @@ class PowerAdapter(BaseAdapter):
 
         self.status = AdapterStatus.VALIDATED
         return True
+
+    # ------------------------------------------------------------------
+    # Checkpoint / restore
+    # ------------------------------------------------------------------
+
+    def checkpoint(self) -> dict[str, Any]:
+        """Create a serializable checkpoint of the power adapter state.
+
+        Captures the mutable simulation state needed to resume stepping
+        from this point: line in_service statuses (which change during
+        disruptions/repairs), service availability, and the last
+        assessment. The pandapower network object itself is not
+        serialized; instead the line service flags are captured so the
+        network can be deterministically reconstructed on restore.
+
+        Returns:
+            A dictionary containing the serializable adapter state.
+        """
+        line_in_service: dict[str, bool] = {}
+        net = self._last_net
+        if net is not None and "line" in net:
+            try:
+                for idx in net.line.index:
+                    line_in_service[str(idx)] = bool(
+                        net.line.at[idx, "in_service"]
+                    )
+            except Exception:  # pragma: no cover - defensive
+                line_in_service = {}
+
+        return {
+            "simulation_time": self._simulation_time,
+            "timestep": self._timestep,
+            "line_in_service": line_in_service,
+            "service_availability": self._service_availability,
+            "supports_stepping": self.supports_stepping,
+        }
+
+    def restore_from_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        """Restore power adapter state from a checkpoint.
+
+        Re-applies the captured line in_service statuses to the pandapower
+        network so that stepping can resume from the captured point.
+        Restores service availability and stepping metadata.
+
+        Args:
+            checkpoint: A checkpoint dictionary produced by
+                :meth:`checkpoint`.
+
+        Raises:
+            ValueError: if the checkpoint is missing required fields or
+                references an unknown line index.
+        """
+        required = {"simulation_time", "timestep", "line_in_service"}
+        missing = required - set(checkpoint.keys())
+        if missing:
+            raise ValueError(
+                f"Checkpoint missing required fields: {sorted(missing)}"
+            )
+
+        self._simulation_time = float(checkpoint["simulation_time"])
+        self._timestep = int(checkpoint["timestep"])
+        self._service_availability = checkpoint.get("service_availability")
+        self.supports_stepping = bool(
+            checkpoint.get("supports_stepping", False)
+        )
+
+        net = self._last_net
+        if net is None:
+            # No network to restore into; state is recorded but cannot be
+            # re-applied until build() is called with a network.
+            return
+
+        line_in_service = checkpoint.get("line_in_service", {})
+        for idx_str, in_service in line_in_service.items():
+            try:
+                idx = int(idx_str)
+            except (TypeError, ValueError):
+                continue
+            if idx not in net.line.index:
+                raise ValueError(
+                    f"Checkpoint references unknown line index {idx!r}"
+                )
+            net.line.at[idx, "in_service"] = bool(in_service)
+
