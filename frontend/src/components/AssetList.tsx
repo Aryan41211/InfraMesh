@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Search, Plus } from 'lucide-react';
+import { Search, Plus, Filter, List, RefreshCw } from 'lucide-react';
 import { listAssets, createAsset, listDomains } from '../services/api';
 import type { Asset } from '../types';
 
@@ -9,6 +9,7 @@ export function AssetList() {
   const [filterDomain, setFilterDomain] = useState<string>('');
   const [search, setSearch] = useState<string>('');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [newAsset, setNewAsset] = useState({
     asset_id: '',
@@ -19,28 +20,45 @@ export function AssetList() {
     provenance: 'synthetic' as const,
     properties: '' as string,
   });
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
-    loadAssets();
-    listDomains().then((r) => setDomains(r.data));
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    Promise.all([
+      listAssets().then((r) => setAssets(r.data)),
+      listDomains().then((r) => setDomains(r.data)),
+    ])
+      .catch((err) => {
+        if (!cancelled) {
+          setError(
+            err.response?.data?.detail ||
+              'Failed to load assets. Please check your connection and try again.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const loadAssets = () => {
-    listAssets(filterDomain || undefined).then((r) => {
-      const filtered = search
-        ? r.data.filter(
-            (a) =>
-              a.label.toLowerCase().includes(search.toLowerCase()) ||
-              a.asset_id.toLowerCase().includes(search.toLowerCase())
-          )
-        : r.data;
-      setAssets(filtered);
-      setLoading(false);
-    });
-  };
+  const filteredAssets = assets.filter(
+    (a) =>
+      (!filterDomain || a.domain === filterDomain) &&
+      (!search ||
+        a.label.toLowerCase().includes(search.toLowerCase()) ||
+        a.asset_id.toLowerCase().includes(search.toLowerCase()))
+  );
 
   const handleCreateAsset = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCreating(true);
     try {
       const properties = newAsset.properties
         ? JSON.parse(newAsset.properties)
@@ -56,111 +74,208 @@ export function AssetList() {
         provenance: 'synthetic',
         properties: '',
       });
-      loadAssets();
-    } catch (err) {
-      alert('Failed to create asset');
+      const refreshed = await listAssets();
+      setAssets(refreshed.data);
+    } catch (err: any) {
+      setError(
+        err.response?.data?.detail || 'Failed to create asset. Please try again.'
+      );
+    } finally {
+      setCreating(false);
     }
   };
 
-  const filteredAssets = assets.filter(
-    (a) =>
-      (!filterDomain || a.domain === filterDomain) &&
-      (!search ||
-        a.label.toLowerCase().includes(search.toLowerCase()) ||
-        a.asset_id.toLowerCase().includes(search.toLowerCase()))
-  );
+  if (loading) {
+    return (
+      <div className="page p-6 md:p-8">
+        <div className="page-header">
+          <div className="page-header-content">
+            <h1 className="page-title">Infrastructure Assets</h1>
+            <p className="page-subtitle">
+              Browse and manage power, water, and transport infrastructure
+              assets across all domains.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center justify-center h-[400px]">
+          <div className="flex items-center gap-2 text-slate-500">
+            <RefreshCw className="w-5 h-5 animate-spin" />
+            Loading assets...
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="page p-6 md:p-8">
+        <div className="page-header">
+          <div className="page-header-content">
+            <h1 className="page-title">Infrastructure Assets</h1>
+            <p className="page-subtitle">
+              Browse and manage power, water, and transport infrastructure
+              assets across all domains.
+            </p>
+          </div>
+        </div>
+        <div className="alert alert-error">
+          <AlertTriangleIcon className="alert-icon text-red-600" />
+          <div className="alert-content">
+            <p className="alert-title">Unable to load assets</p>
+            <p className="alert-desc">{error}</p>
+            <button
+              onClick={() => window.location.reload()}
+              className="btn btn-primary btn-sm mt-3"
+            >
+              <RefreshCw className="w-4 h-4" /> Retry
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="p-8">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl font-bold">Assets</h1>
-          <p className="text-slate-600">
-            Infrastructure assets across power, water, and transport domains.
+    <div className="page p-6 md:p-8">
+      <div className="page-header">
+        <div className="page-header-content">
+          <h1 className="page-title">Infrastructure Assets</h1>
+          <p className="page-subtitle">
+            Browse and manage power, water, and transport infrastructure
+            assets across all domains.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="page-actions">
           <button
             onClick={() => setOpen(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+            className="btn btn-primary"
+            aria-label="Create new asset"
           >
             <Plus className="w-4 h-4" /> Add Asset
           </button>
         </div>
       </div>
 
-      <div className="flex gap-4 mb-6">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search assets..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-          />
+      {error && (
+        <div className="mb-4">
+          <div className="alert alert-error">
+            <AlertTriangleIcon className="alert-icon text-red-600" />
+            <div className="alert-content">
+              <p className="alert-title">Asset load error</p>
+              <p className="alert-desc">{error}</p>
+            </div>
+          </div>
         </div>
-        <select
-          value={filterDomain}
-          onChange={(e) => setFilterDomain(e.target.value)}
-          className="px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-        >
-          <option value="">All Domains</option>
-          {domains.map((d) => (
-            <option key={d} value={d}>
-              {d.charAt(0).toUpperCase() + d.slice(1)}
-            </option>
-          ))}
-        </select>
+      )}
+
+      {/* Search and filters */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-card p-6 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search assets by label or ID…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+            />
+          </div>
+          <div>
+            <label className="form-label">Domain</label>
+            <select
+              value={filterDomain}
+              onChange={(e) => setFilterDomain(e.target.value)}
+              className="form-select"
+            >
+              <option value="">All Domains</option>
+              {domains.map((d) => (
+                <option key={d} value={d}>
+                  {d.charAt(0).toUpperCase() + d.slice(1)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-end">
+            <button
+              onClick={() => {
+                setSearch('');
+                setFilterDomain('');
+              }}
+              className="btn btn-ghost btn-sm"
+            >
+              <Filter className="w-4 h-4 mr-1" /> Clear filters
+            </button>
+          </div>
+        </div>
+        <div className="mt-4">
+          <p className="text-sm text-slate-500">
+            {filteredAssets.length} of {assets.length} assets
+          </p>
+        </div>
       </div>
 
-      <div className="bg-white rounded-lg shadow border border-slate-200 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
+      {/* Asset table */}
+      <div className="card">
+        <div className="table-wrapper">
+          <table className="data-table">
             <thead>
-              <tr className="border-b border-slate-200">
-                <th className="px-4 py-3 text-sm font-semibold text-slate-600">ID</th>
-                <th className="px-4 py-3 text-sm font-semibold text-slate-600">Label</th>
-                <th className="px-4 py-3 text-sm font-semibold text-slate-600">Domain</th>
-                <th className="px-4 py-3 text-sm font-semibold text-slate-600">Type</th>
-                <th className="px-4 py-3 text-sm font-semibold text-slate-600">Status</th>
-                <th className="px-4 py-3 text-sm font-semibold text-slate-600">Provenance</th>
+              <tr>
+                <th>ID</th>
+                <th>Label</th>
+                <th>Domain</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Provenance</th>
               </tr>
             </thead>
             <tbody>
-              {loading ? (
+              {loading || assets.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    Loading assets...
-                  </td>
-                </tr>
-              ) : filteredAssets.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    No assets found
+                    {filteredAssets.length === 0 && assets.length > 0 ? (
+                      <>
+                        <List className="w-6 h-6 mx-auto mb-2 text-slate-400" />
+                        <p className="text-sm">No assets match the current filters.</p>
+                      </>
+                    ) : (
+                      <>
+                        <List className="w-6 h-6 mx-auto mb-2 text-slate-400" />
+                        <p className="text-sm">No assets have been registered yet.</p>
+                      </>
+                    )}
                   </td>
                 </tr>
               ) : (
                 filteredAssets.map((a) => (
-                  <tr key={a.asset_id} className="border-b border-slate-100 hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono text-sm">{a.asset_id}</td>
+                  <tr key={a.asset_id} className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer">
+                    <td className="px-4 py-3 font-mono text-sm text-slate-600">
+                      {a.asset_id}
+                    </td>
                     <td className="px-4 py-3">{a.label}</td>
-                    <td className="px-4 py-3">{a.domain}</td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`badge ${getDomainBadgeClass(a.domain)}`}
+                      >
+                        {a.domain.charAt(0).toUpperCase() + a.domain.slice(1)}
+                      </span>
+                    </td>
                     <td className="px-4 py-3">{a.asset_type}</td>
                     <td className="px-4 py-3">
                       <span
-                        className={`px-2 py-1 rounded-full text-xs ${
+                        className={`status-badge ${
                           a.status === 'active'
-                            ? 'bg-green-100 text-green-700'
+                            ? 'bg-green-50 text-green-700 border-green-200'
                             : a.status === 'inactive'
-                            ? 'bg-slate-100 text-slate-700'
-                            : 'bg-orange-100 text-orange-700'
+                              ? 'bg-slate-50 text-slate-700 border-slate-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
                         }`}
                       >
                         {a.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3">{a.provenance}</td>
+                    <td className="px-4 py-3 text-slate-500">{a.provenance}</td>
                   </tr>
                 ))
               )}
@@ -171,42 +286,51 @@ export function AssetList() {
 
       {/* Create Asset Modal */}
       {open && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
-            <h2 className="text-lg font-bold mb-4">Create Asset</h2>
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="text-lg font-semibold text-slate-900">Create Asset</h2>
+              <button
+                onClick={() => setOpen(false)}
+                className="text-slate-400 hover:text-slate-600 transition-colors"
+                aria-label="Close dialog"
+              >
+                <XIcon className="w-5 h-5" />
+              </button>
+            </div>
             <form onSubmit={handleCreateAsset} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">Asset ID</label>
+              <div className="form-field">
+                <label className="form-label">Asset ID</label>
                 <input
                   type="text"
                   value={newAsset.asset_id}
                   onChange={(e) =>
                     setNewAsset({ ...newAsset, asset_id: e.target.value })
                   }
-                  className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  className="form-input"
                   placeholder="e.g. asset:bus_1"
                 />
               </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Label</label>
+              <div className="form-field">
+                <label className="form-label">Label</label>
                 <input
                   type="text"
                   value={newAsset.label}
                   onChange={(e) =>
                     setNewAsset({ ...newAsset, label: e.target.value })
                   }
-                  className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  className="form-input"
                 />
               </div>
               <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium mb-1">Domain</label>
+                <div className="form-field">
+                  <label className="form-label">Domain</label>
                   <select
                     value={newAsset.domain}
                     onChange={(e) =>
                       setNewAsset({ ...newAsset, domain: e.target.value as any })
                     }
-                    className="w-full border border-slate-300 p-2 rounded-lg"
+                    className="form-select"
                   >
                     {domains.map((d) => (
                       <option key={d} value={d}>
@@ -215,14 +339,14 @@ export function AssetList() {
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">Status</label>
+                <div className="form-field">
+                  <label className="form-label">Status</label>
                   <select
                     value={newAsset.status}
                     onChange={(e) =>
                       setNewAsset({ ...newAsset, status: e.target.value as any })
                     }
-                    className="w-full border border-slate-300 p-2 rounded-lg"
+                    className="form-select"
                   >
                     <option value="active">Active</option>
                     <option value="inactive">Inactive</option>
@@ -230,8 +354,8 @@ export function AssetList() {
                   </select>
                 </div>
               </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Provenance</label>
+              <div className="form-field">
+                <label className="form-label">Provenance</label>
                 <select
                   value={newAsset.provenance}
                   onChange={(e) =>
@@ -240,7 +364,7 @@ export function AssetList() {
                       provenance: e.target.value as any,
                     })
                   }
-                  className="w-full border border-slate-300 p-2 rounded-lg"
+                  className="form-select"
                 >
                   <option value="synthetic">Synthetic</option>
                   <option value="assumed">Assumed</option>
@@ -249,31 +373,35 @@ export function AssetList() {
                   <option value="observed">Observed</option>
                 </select>
               </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Properties (JSON)</label>
+              <div className="form-field">
+                <label className="form-label">Properties (JSON)</label>
                 <textarea
                   value={newAsset.properties}
                   onChange={(e) =>
                     setNewAsset({ ...newAsset, properties: e.target.value })
                   }
-                  className="w-full border border-slate-300 p-2 rounded-lg font-mono text-sm focus:ring-2 focus:ring-blue-500"
+                  className="form-textarea font-mono text-sm"
                   rows={3}
                   placeholder='{"key": "value"}'
                 />
+              </div>
+              <div className="form-hint text-slate-500">
+                Asset properties are stored as free-form JSON metadata.
               </div>
               <div className="flex justify-end gap-3 pt-4">
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
-                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="btn btn-secondary"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                  disabled={creating}
+                  className="btn btn-primary"
                 >
-                  Create
+                  {creating ? 'Creating…' : 'Create Asset'}
                 </button>
               </div>
             </form>
@@ -281,5 +409,59 @@ export function AssetList() {
         </div>
       )}
     </div>
+  );
+}
+
+function getDomainBadgeClass(domain: string): string {
+  switch (domain) {
+    case 'power':
+      return 'badge-power';
+    case 'water':
+      return 'badge-water';
+    case 'transport':
+      return 'badge-transport';
+    case 'facility':
+      return 'badge-facility';
+    default:
+      return 'badge-unavailable';
+  }
+}
+
+// Inline icon components to avoid extra imports where lucide tree-shaking varies
+function AlertTriangleIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
+      />
+    </svg>
+  );
+}
+
+function XIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M6 18L18 6M6 6l12 12"
+      />
+    </svg>
   );
 }
