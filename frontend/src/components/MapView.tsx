@@ -182,8 +182,10 @@ export function MapView() {
     (a) =>
       a.properties &&
       typeof a.properties === 'object' &&
-      'lat' in a.properties &&
-      'lng' in a.properties
+      'latitude' in a.properties &&
+      'longitude' in a.properties &&
+      typeof (a.properties as Record<string, unknown>).latitude === 'number' &&
+      typeof (a.properties as Record<string, unknown>).longitude === 'number'
     ).length;
 
   const nonMappableCount = assets.length - mappableCount;

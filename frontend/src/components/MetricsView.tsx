@@ -9,6 +9,7 @@ import {
 export function MetricsView() {
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [metricType, setMetricType] = useState<'resilience' | 'deficit' | 't90'>('resilience');
 
   const sampleCurve = [
@@ -19,6 +20,7 @@ export function MetricsView() {
   ];
 
   const handleCompute = async () => {
+    setError(null);
     setLoading(true);
     try {
       let result;
@@ -50,8 +52,10 @@ export function MetricsView() {
           break;
       }
       setResults((prev) => [...prev, { ...result.data, metric_type: metricType, computed_at: Date.now() }]);
-    } catch (err) {
-      alert('Failed to compute metric');
+    } catch (err: any) {
+      setError(
+        err.response?.data?.detail || 'Failed to compute metric. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
@@ -60,6 +64,31 @@ export function MetricsView() {
   return (
     <div className="p-8">
       <h1 className="text-2xl font-bold mb-6">Metrics & Resilience</h1>
+
+      {error && (
+        <div className="mb-4">
+          <div className="alert alert-error">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              className="alert-icon text-red-600"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
+              />
+            </svg>
+            <div className="alert-content">
+              <p className="alert-title">Metric computation error</p>
+              <p className="alert-desc">{error}</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Metric Computation */}

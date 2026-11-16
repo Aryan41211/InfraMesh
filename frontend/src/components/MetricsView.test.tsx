@@ -134,8 +134,7 @@ describe('MetricsView', () => {
     });
   });
 
-  it('shows alert on compute failure', async () => {
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+  it('shows error banner on compute failure', async () => {
     mockedComputeResilience.mockRejectedValue(new Error('Server error'));
 
     render(<MetricsView />);
@@ -144,9 +143,10 @@ describe('MetricsView', () => {
     fireEvent.click(computeButton);
 
     await waitFor(() => {
-      expect(alertSpy).toHaveBeenCalledWith('Failed to compute metric');
+      expect(screen.getByText(/Metric computation error/)).toBeInTheDocument();
     });
-
-    alertSpy.mockRestore();
+    await waitFor(() => {
+      expect(screen.getByText(/Failed to compute metric/)).toBeInTheDocument();
+    });
   });
 });
