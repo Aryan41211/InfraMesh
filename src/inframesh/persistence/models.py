@@ -40,6 +40,8 @@ class SimulationRun(Base):
     scenario_id: Mapped[str] = mapped_column(String, nullable=False)
     scenario_version: Mapped[str] = mapped_column(String, nullable=False)
     scenario_hash: Mapped[str] = mapped_column(String, nullable=False)
+    dataset_ids: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    dataset_hashes: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
     model_schema_version: Mapped[str] = mapped_column(String, nullable=False)
     adapter_versions: Mapped[Optional[dict[str, Any]]] = mapped_column(
         JSON, nullable=True
