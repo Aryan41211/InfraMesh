@@ -21,6 +21,7 @@ from inframesh.persistence.database import SessionLocal
 from inframesh.persistence.repository import (
     create_adapter,
     create_run,
+    get_adapter,
     get_run,
     list_runs as repo_list_runs,
 )
@@ -60,6 +61,17 @@ async def register_adapter(name: str) -> dict[str, Any]:
             f"{', '.join(sorted(_ADAPTER_FACTORIES))}",
         )
     if name in _adapters:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Adapter '{name}' is already registered.",
+        )
+
+    db = SessionLocal()
+    try:
+        existing = get_adapter(db, name)
+    finally:
+        db.close()
+    if existing is not None:
         raise HTTPException(
             status_code=409,
             detail=f"Adapter '{name}' is already registered.",
