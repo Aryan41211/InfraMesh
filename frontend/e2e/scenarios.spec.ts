@@ -1,8 +1,22 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Scenarios', () => {
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page, request }) => {
+    await request.post('http://127.0.0.1:8000/api/v1/assets/', {
+      data: {
+        asset_id: 'asset:power:bus:1',
+        domain: 'power',
+        asset_type: 'bus',
+        label: 'Bus 1',
+        status: 'active',
+        provenance: 'benchmark',
+        properties: {},
+      },
+    });
     await page.goto('/scenarios');
+    await page.waitForLoadState('networkidle');
+    // Wait for scenario form to render
+    await page.waitForSelector('text=Scenario Builder', { state: 'visible', timeout: 10000 });
   });
 
   test('should display scenario builder heading', async ({ page }) => {
