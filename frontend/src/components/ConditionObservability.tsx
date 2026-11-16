@@ -210,6 +210,7 @@ export function ConditionObservability() {
                 {simulations.map((s) => (
                   <li
                     key={s.run_id}
+                    role="button"
                     tabIndex={0}
                     onClick={() => handleSelectRun(s.run_id)}
                     onKeyDown={(e) => {
@@ -218,7 +219,7 @@ export function ConditionObservability() {
                         handleSelectRun(s.run_id);
                       }
                     }}
-                    className="px-4 py-3 cursor-pointer hover:bg-slate-50 border-b border-slate-100"
+                    className={`px-4 py-3 cursor-pointer hover:bg-slate-50 border-b border-slate-100`}
                   >
                     <div className="flex justify-between items-center">
                       <div>
