@@ -1,6 +1,5 @@
 """Script to update import paths in test files after moving to src/ layout."""
 
-import re
 from pathlib import Path
 
 TESTS_DIR = Path("tests")
