@@ -287,6 +287,7 @@ export function MapView() {
           id="maplibre-map"
           ref={mapRef}
           className="absolute inset-0"
+          aria-label="Infrastructure map"
         />
         {!loaded && !mapError && (
           <div className="absolute inset-0 flex items-center justify-center bg-white/90 backdrop-blur-sm z-10">
