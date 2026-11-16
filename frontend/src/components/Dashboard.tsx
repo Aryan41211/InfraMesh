@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   List,
@@ -11,42 +10,38 @@ import {
   Activity,
   Settings,
 } from 'lucide-react';
-import { listAssets, listScenarios, listSimulations } from '../services/api';
-import type { Asset, Scenario, SimulationRun } from '../types';
+import {
+  useAssets,
+  useScenarios,
+  useSimulations,
+} from '../services/query';
 
 export function Dashboard() {
-  const [assets, setAssets] = useState<Asset[]>([]);
-  const [scenarios, setScenarios] = useState<Scenario[]>([]);
-  const [simulations, setSimulations] = useState<SimulationRun[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: assets = [],
+    isLoading: assetsLoading,
+    error: assetsError,
+    refetch: refetchAssets,
+  } = useAssets();
+  const {
+    data: scenarios = [],
+    isLoading: scenariosLoading,
+  } = useScenarios();
+  const {
+    data: simulations = [],
+    isLoading: simulationsLoading,
+    error: simulationsError,
+  } = useSimulations();
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-
-    Promise.all([
-      listAssets().then((r) => setAssets(r.data)),
-      listScenarios().then((r) => setScenarios(r.data)),
-      listSimulations().then((r) => setSimulations(r.data)),
-    ])
-      .catch((err) => {
-        if (!cancelled) {
-          setError(
-            err.response?.data?.detail ||
-              'Failed to load dashboard data. Please check your connection and try again.'
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
+  const loading = assetsLoading || scenariosLoading || simulationsLoading;
+  const getErrorMessage = (err: Error | null): string | null => {
+    if (!err) return null;
+    const axiosErr = err as Error & {
+      response?: { data?: { detail?: string } };
     };
-  }, []);
+    return axiosErr.response?.data?.detail || axiosErr.message || null;
+  };
+  const error = getErrorMessage(assetsError) || getErrorMessage(simulationsError);
 
   const powerAssets = assets.filter((a) => a.domain === 'power').length;
   const waterAssets = assets.filter((a) => a.domain === 'water').length;
@@ -57,7 +52,7 @@ export function Dashboard() {
     (s) => s.status === 'completed'
   ).length;
 
-  if (loading) {
+  if (loading && assets.length === 0 && scenarios.length === 0 && simulations.length === 0) {
     return (
       <div className="page p-6 md:p-8">
         <div className="page-header">
@@ -71,7 +66,10 @@ export function Dashboard() {
           <div className="page-actions">
             <button
               className="btn btn-ghost btn-sm"
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                refetchAssets();
+                window.dispatchEvent(new Event('tanstack-query-refetch'));
+              }}
               aria-label="Refresh dashboard"
             >
               <RefreshCw className="w-4 h-4" /> Refresh
@@ -88,7 +86,7 @@ export function Dashboard() {
     );
   }
 
-  if (error) {
+  if (error && assets.length === 0 && scenarios.length === 0 && simulations.length === 0) {
     return (
       <div className="page p-6 md:p-8">
         <div className="page-header">
@@ -133,7 +131,10 @@ export function Dashboard() {
         <div className="page-actions">
           <button
             className="btn btn-ghost btn-sm"
-            onClick={() => window.location.reload()}
+            onClick={() => {
+              refetchAssets();
+              window.dispatchEvent(new Event('tanstack-query-refetch'));
+            }}
             aria-label="Refresh dashboard"
           >
             <RefreshCw className="w-4 h-4" /> Refresh
