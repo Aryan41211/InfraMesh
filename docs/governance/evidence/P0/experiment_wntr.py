@@ -3,7 +3,6 @@
 Uses WNTR's built-in example network (Net3). No external dataset download required.
 """
 import wntr
-import wntr.network.controls as controls
 
 # Use WNTR's built-in Net3 example INP file (shipped in wntr/library/networks)
 import os
