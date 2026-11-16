@@ -317,10 +317,11 @@ export function ConditionObservability() {
                 </div>
               </div>
               <div className="min-w-[160px]">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="verification-level-select">
                   Verification level
                 </label>
                 <select
+                  id="verification-level-select"
                   value={filterLevel}
                   onChange={(e) => setFilterLevel(e.target.value)}
                   className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
@@ -334,10 +335,11 @@ export function ConditionObservability() {
                 </select>
               </div>
               <div className="min-w-[160px]">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="lifecycle-state-select">
                   Lifecycle state
                 </label>
                 <select
+                  id="lifecycle-state-select"
                   value={filterLifecycle}
                   onChange={(e) => setFilterLifecycle(e.target.value)}
                   className="w-full border border-slate-300 p-2 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"

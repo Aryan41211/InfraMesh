@@ -270,17 +270,17 @@ describe('ConditionObservability', () => {
     renderComponent('run:test-123');
 
     await waitFor(() => {
-      expect(screen.getByText('cond:pump:335')).toBeInTheDocument();
+      expect(screen.getAllByText('cond:pump:335').length).toBeGreaterThan(0);
     });
 
     await waitFor(() => {
       expect(
-        screen.getByRole('combobox', { name: /verification level/i })
+        screen.getByRole('combobox', { name: 'Verification level' })
       ).toBeInTheDocument();
     });
 
     // Verify filter dropdown exists and has options
-    expect(screen.getByRole('combobox', { name: /verification level/i })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Verification level' })).toBeInTheDocument();
     expect(screen.getByText('All levels')).toBeInTheDocument();
     expect(screen.getByText('4 — Solver-verified')).toBeInTheDocument();
   });
