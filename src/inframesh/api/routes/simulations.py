@@ -277,6 +277,10 @@ async def add_dependency(payload: dict[str, Any]) -> dict[str, Any]:
             create_run(db, manifest.to_dict())
         finally:
             db.close()
+        _runs[run_id] = {
+            "manifest": manifest,
+            "status": coordinator.status.value,
+        }
         raise HTTPException(
             status_code=400,
             detail={"error": str(exc), "run_id": run_id},
@@ -288,6 +292,15 @@ async def add_dependency(payload: dict[str, Any]) -> dict[str, Any]:
         create_run(db, manifest.to_dict())
     finally:
         db.close()
+    _runs[run_id] = {
+        "manifest": manifest,
+        "status": coordinator.status.value,
+        "dependency_evaluations": len(coordinator.dependency_evaluations),
+        "port_availability": {
+            str(pid): avail
+            for pid, avail in coordinator.port_availability.items()
+        },
+    }
 
     return {
         "run_id": run_id,
@@ -334,6 +347,10 @@ async def run_simulation(
             create_run(db, manifest.to_dict())
         finally:
             db.close()
+        _runs[run_id] = {
+            "manifest": manifest,
+            "status": coordinator.status.value,
+        }
         raise HTTPException(
             status_code=400,
             detail={"error": str(exc), "run_id": run_id},
@@ -345,6 +362,10 @@ async def run_simulation(
         create_run(db, manifest.to_dict())
     finally:
         db.close()
+    _runs[run_id] = {
+        "manifest": manifest,
+        "status": coordinator.status.value,
+    }
 
     return {
         "run_id": run_id,
@@ -358,6 +379,22 @@ async def run_simulation(
 @router.get("/{run_id}", response_model=dict[str, Any])
 async def get_simulation(run_id: str) -> dict[str, Any]:
     """Get a simulation run by ID."""
+    # Check in-memory store first (backward compatibility with tests and
+    # in-process callers), then fall back to durable storage.
+    if run_id in _runs:
+        run = _runs[run_id]
+        manifest = run["manifest"]
+        response = {
+            "run_id": run_id,
+            "status": run["status"],
+            "manifest": manifest.to_dict(),
+        }
+        if "dependency_evaluations" in run:
+            response["dependency_evaluations"] = run["dependency_evaluations"]
+        if "port_availability" in run:
+            response["port_availability"] = run["port_availability"]
+        return response
+
     db = SessionLocal()
     try:
         run = get_run(db, run_id)

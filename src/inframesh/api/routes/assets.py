@@ -102,7 +102,7 @@ async def create_asset(asset_data: dict[str, Any]) -> dict[str, Any]:
                 "label": asset.label,
                 "status": asset.status.value,
                 "provenance": asset.provenance.value,
-                "properties": asset.properties,
+                "properties": dict(asset.properties),
             },
         )
     finally:

@@ -17,6 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
+from inframesh.api.routes.simulations import _runs
 from inframesh.persistence.database import SessionLocal
 from inframesh.persistence.repository import get_run
 
@@ -120,14 +121,25 @@ async def list_conditions(
     is computed over all matching results; only the conditions list is
     paginated.
     """
-    db = SessionLocal()
-    try:
-        run = get_run(db, run_id)
-    finally:
-        db.close()
-    if run is None:
-        raise HTTPException(status_code=404, detail="Run not found")
-    results = list(run.condition_application_results or [])
+    if run_id in _runs:
+        run = _runs[run_id]
+        manifest = run.get("manifest")
+        results = list(
+            getattr(manifest, "condition_application_results", [])
+            if manifest is not None
+            else []
+        )
+        unconsumed_count = len(run.get("unconsumed_coupling_conditions", []) or [])
+    else:
+        db = SessionLocal()
+        try:
+            run = get_run(db, run_id)
+        finally:
+            db.close()
+        if run is None:
+            raise HTTPException(status_code=404, detail="Run not found")
+        results = list(run.condition_application_results or [])
+        unconsumed_count = len(run.unconsumed_coupling_conditions or [])
 
     if condition_key is not None:
         results = [
@@ -169,8 +181,6 @@ async def list_conditions(
     total = len(results)
     page = results[offset : offset + limit]
 
-    unconsumed_count = len(run.get("unconsumed_coupling_conditions", []) or [])
-
     return {
         "run_id": run_id,
         "summary": _build_summary(results, unconsumed_count),
@@ -189,14 +199,23 @@ async def get_condition(run_id: str, condition_key: str) -> dict[str, Any]:
     every entry for the key, ordered by simulation time, showing how the
     verification outcome evolved (for example across outage and repair).
     """
-    db = SessionLocal()
-    try:
-        run = get_run(db, run_id)
-    finally:
-        db.close()
-    if run is None:
-        raise HTTPException(status_code=404, detail="Run not found")
-    results = list(run.condition_application_results or [])
+    if run_id in _runs:
+        run = _runs[run_id]
+        manifest = run.get("manifest")
+        results = list(
+            getattr(manifest, "condition_application_results", [])
+            if manifest is not None
+            else []
+        )
+    else:
+        db = SessionLocal()
+        try:
+            run = get_run(db, run_id)
+        finally:
+            db.close()
+        if run is None:
+            raise HTTPException(status_code=404, detail="Run not found")
+        results = list(run.condition_application_results or [])
     entries = [
         r for r in results if r.get("condition_key") == condition_key
     ]
