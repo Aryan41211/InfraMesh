@@ -26,10 +26,10 @@ from __future__ import annotations
 import argparse
 import json
 import platform
+import subprocess
 import sys
-from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any
 
 import networkx as nx
 import numpy as np
@@ -40,18 +40,7 @@ import wntr
 from inframesh.experiments.benchmark_registry import BENCHMARKS
 from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_fixtures import (
-    get_benchmark_setup,
     list_benchmark_setups,
-)
-from inframesh.experiments.power_water.generic_runner import (
-    ExperimentResult,
-    classify_run_failure,
-    run_experiment,
-)
-from inframesh.experiments.power_water.multi_pump import (
-    ScenarioResult,
-    run_scenario,
-    standard_pump_scenarios,
 )
 
 # Experiment configurations used by Phase 2. All are explicit so the
@@ -105,6 +94,13 @@ SCENARIO_SETUPS = [
 SHORT_OUTAGE_SCENARIO_SETUPS = [
     "ieee30-ky4-multi",
 ]
+
+# Hard per-experiment timeout in seconds. A solver-backed experiment that
+# blocks indefinitely (for example, a non-convergent WNTR hydraulic solve on
+# KY4) must not block the whole matrix. When the timeout elapses the
+# experiment subprocess is terminated and the case is recorded as a failure
+# rather than silently dropped or allowed to hang.
+EXPERIMENT_TIMEOUT_SECONDS = 600
 
 
 def _power_topology(benchmark_id: str) -> dict[str, Any]:
@@ -166,159 +162,141 @@ def _water_topology(setup) -> dict[str, Any]:
     }
 
 
-def _domain_metrics(metrics) -> dict[str, Any]:
-    return asdict(metrics)
 
-
-def _experiment_record(
-    setup_id: str, config_label: str, result: ExperimentResult
-) -> dict[str, Any]:
-    setup = result.setup
-    return {
-        "setup_id": setup_id,
-        "kind": "isolated_vs_coupled",
-        "status": "ok",
-        "config_label": config_label,
-        "power_benchmark": asdict(setup.power_benchmark),
-        "water_benchmark": asdict(setup.water_benchmark),
-        "power_topology": _power_topology(setup.power_benchmark.id),
-        "water_topology": _water_topology(setup),
-        "line_index": setup.line_index,
-        "pump_mappings": [asdict(mapping) for mapping in setup.pump_mappings],
-        "config": asdict(result.config),
-        "isolated": {
-            "power": _domain_metrics(result.isolated.power),
-            "water": _domain_metrics(result.isolated.water),
-            "manifest_hash": result.isolated.manifest_hash,
-        },
-        "coupled": {
-            "power": _domain_metrics(result.coupled.power),
-            "water": _domain_metrics(result.coupled.water),
-            "manifest_hash": result.coupled.manifest_hash,
-        },
-        "water_resilience_loss": result.water_resilience_loss,
-        "water_additional_deficit": result.water_additional_deficit,
-    }
-
-
-def _scenario_record(
-    setup_id: str, config: ExperimentConfig, result: ScenarioResult
-) -> dict[str, Any]:
-    return {
-        "setup_id": setup_id,
-        "kind": "pump_scenario",
-        "status": "ok",
-        "scenario_id": result.scenario.scenario_id,
-        "description": result.scenario.description,
-        "use_power_line_outage": result.scenario.use_power_line_outage,
-        "pump_outages": [
-            asdict(outage) for outage in result.scenario.pump_outages
-        ],
-        "config": asdict(config),
-        "water": _domain_metrics(result.water),
-        "power": _domain_metrics(result.power),
-        "events_processed": result.events_processed,
-        "manifest_hash": result.manifest_hash,
-    }
-
-
-def _failure_record(
+def _run_in_subprocess(
+    kind: str,
     setup_id: str,
     config_label: str,
     config: ExperimentConfig,
-    error: Exception,
-    scenario_id: Optional[str] = None,
+    timeout_seconds: int = EXPERIMENT_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
-    """Record a run that could not produce metrics, without hiding it.
+    """Run one experiment in an isolated subprocess with a hard timeout.
 
-    A failed run is data: it marks a benchmark/config combination whose
-    hydraulic state could not be solved through the requested window. It
-    is recorded explicitly so no comparison silently drops a case, and
-    the structured failure (when the runner produced one) keeps the
-    failing timestep, the last valid timestep, the observed interval and
-    any partial-interval metrics separate from full-horizon metrics.
+    Each experiment runs ``ops/_run_one_experiment.py`` as a separate
+    process so that a solver that blocks indefinitely (for example, WNTR
+    non-convergence on KY4) can be terminated without aborting the whole
+    matrix.
+
+    Returns the experiment result/failure dictionary. On timeout the
+    subprocess is terminated and a structured ``experiment_timeout``
+    failure record is returned instead of hanging.
     """
-    setup = get_benchmark_setup(setup_id)
-    failure = getattr(error, "failure", None)
-    category = (
-        failure.category.value
-        if failure is not None
-        else classify_run_failure(error).value
-    )
-    record: dict[str, Any] = {
-        "setup_id": setup_id,
-        "kind": "pump_scenario" if scenario_id else "isolated_vs_coupled",
-        "status": "failed",
-        "failure_category": category,
-        "config_label": config_label,
-        "scenario_id": scenario_id,
-        "power_benchmark": asdict(setup.power_benchmark),
-        "water_benchmark": asdict(setup.water_benchmark),
-        "pump_mappings": [asdict(mapping) for mapping in setup.pump_mappings],
-        "config": asdict(config),
-        "error_type": type(error).__name__,
-        "error": str(error),
-    }
-    if failure is not None:
-        record["failure"] = failure.to_dict()
-    return record
+    cmd = [
+        sys.executable,
+        "ops/_run_one_experiment.py",
+        "--kind",
+        kind,
+        "--setup-id",
+        setup_id,
+        "--config-label",
+        config_label,
+        "--horizon-seconds",
+        str(config.horizon_seconds),
+        "--macro-step-seconds",
+        str(config.macro_step_seconds),
+        "--outage-time-seconds",
+        str(config.outage_time_seconds),
+        "--repair-time-seconds",
+        str(config.repair_time_seconds),
+        "--seed",
+        str(config.seed),
+    ]
+
+    try:
+        completed = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            cwd=None,
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "setup_id": setup_id,
+            "kind": kind,
+            "status": "failed",
+            "failure_category": "experiment_timeout",
+            "config_label": config_label,
+            "config": {
+                "horizon_seconds": config.horizon_seconds,
+                "macro_step_seconds": config.macro_step_seconds,
+                "outage_time_seconds": config.outage_time_seconds,
+                "repair_time_seconds": config.repair_time_seconds,
+                "seed": config.seed,
+            },
+            "error_type": "TimeoutExpired",
+            "error": (
+                f"Experiment did not complete within {timeout_seconds} seconds "
+                f"and was terminated."
+            ),
+            "note": (
+                "The unobserved remainder of the horizon was not measured "
+                "and is not zero service."
+            ),
+        }
+
+    if completed.returncode != 0:
+        return {
+            "setup_id": setup_id,
+            "kind": kind,
+            "status": "failed",
+            "failure_category": "unexpected_software_error",
+            "config_label": config_label,
+            "config": {
+                "horizon_seconds": config.horizon_seconds,
+                "macro_step_seconds": config.macro_step_seconds,
+                "outage_time_seconds": config.outage_time_seconds,
+                "repair_time_seconds": config.repair_time_seconds,
+                "seed": config.seed,
+            },
+            "error_type": "subprocess",
+            "error": completed.stderr or f"subprocess exited {completed.returncode}",
+        }
+
+    return json.loads(completed.stdout)
 
 
 def _run_comparative(
-    artifact: dict[str, Any], config_label: str, setup_ids: list[str]
+    artifact: dict[str, Any],
+    config_label: str,
+    setup_ids: list[str],
+    timeout_seconds: int = EXPERIMENT_TIMEOUT_SECONDS,
 ) -> None:
     config = CONFIGS[config_label]
     for setup_id in setup_ids:
         print(f"[experiment:{config_label}] {setup_id}", flush=True)
-        try:
-            result = run_experiment(get_benchmark_setup(setup_id), config)
-        except Exception as error:  # noqa: BLE001 - recorded, not swallowed
-            artifact["experiments"].append(
-                _failure_record(setup_id, config_label, config, error)
-            )
-        else:
-            artifact["experiments"].append(
-                _experiment_record(setup_id, config_label, result)
-            )
+        result = _run_in_subprocess(
+            "comparative",
+            setup_id,
+            config_label,
+            config,
+            timeout_seconds=timeout_seconds,
+        )
+        artifact["experiments"].append(result)
 
 
 def _run_scenarios(
-    artifact: dict[str, Any], config_label: str, setup_ids: list[str]
+    artifact: dict[str, Any],
+    config_label: str,
+    setup_ids: list[str],
+    timeout_seconds: int = EXPERIMENT_TIMEOUT_SECONDS,
 ) -> None:
     config = CONFIGS[config_label]
     for setup_id in setup_ids:
         print(f"[scenario matrix:{config_label}] {setup_id}", flush=True)
-        setup = get_benchmark_setup(setup_id)
-        records: list[dict[str, Any]] = []
-        for scenario in standard_pump_scenarios(setup, config):
-            try:
-                result = run_scenario(setup, config, scenario)
-            except Exception as error:  # noqa: BLE001 - recorded, not swallowed
-                records.append(
-                    _failure_record(
-                        setup_id,
-                        config_label,
-                        config,
-                        error,
-                        scenario_id=scenario.scenario_id,
-                    )
-                )
-            else:
-                records.append(_scenario_record(setup_id, config, result))
-        artifact["scenario_matrices"].append(
-            {
-                "setup_id": setup_id,
-                "config_label": config_label,
-                "config": asdict(config),
-                "pump_mappings": [
-                    asdict(mapping) for mapping in setup.pump_mappings
-                ],
-                "scenarios": records,
-            }
+        result = _run_in_subprocess(
+            "scenario_matrix",
+            setup_id,
+            config_label,
+            config,
+            timeout_seconds=timeout_seconds,
         )
+        artifact["scenario_matrices"].append(result)
 
 
-def build_artifact() -> dict[str, Any]:
+def build_artifact(
+    timeout_seconds: int = EXPERIMENT_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
     """Run every configured experiment and return the JSON-serialisable artifact."""
     artifact: dict[str, Any] = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -344,11 +322,26 @@ def build_artifact() -> dict[str, Any]:
         "scenario_matrices": [],
     }
 
-    _run_comparative(artifact, "baseline-48h", COMPARATIVE_SETUPS)
-    _run_comparative(artifact, "short-outage-48h", SHORT_OUTAGE_SETUPS)
-    _run_scenarios(artifact, "baseline-48h", SCENARIO_SETUPS)
+    _run_comparative(
+        artifact, "baseline-48h", COMPARATIVE_SETUPS, timeout_seconds=timeout_seconds
+    )
+    _run_comparative(
+        artifact,
+        "short-outage-48h",
+        SHORT_OUTAGE_SETUPS,
+        timeout_seconds=timeout_seconds,
+    )
     _run_scenarios(
-        artifact, "short-outage-48h", SHORT_OUTAGE_SCENARIO_SETUPS
+        artifact,
+        "baseline-48h",
+        SCENARIO_SETUPS,
+        timeout_seconds=timeout_seconds,
+    )
+    _run_scenarios(
+        artifact,
+        "short-outage-48h",
+        SHORT_OUTAGE_SCENARIO_SETUPS,
+        timeout_seconds=timeout_seconds,
     )
 
     return artifact
@@ -361,12 +354,22 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="Path of the JSON artifact to write.",
     )
+    parser.add_argument(
+        "--experiment-timeout-seconds",
+        type=int,
+        default=EXPERIMENT_TIMEOUT_SECONDS,
+        help=(
+            "Hard per-experiment timeout in seconds. A solver-backed "
+            "experiment that blocks longer than this is terminated and "
+            "recorded as a failure rather than blocking the whole matrix."
+        ),
+    )
     args = parser.parse_args(argv)
 
     # Print registered setup ids for a quick reproducibility check.
     print("registered setups:", ", ".join(list_benchmark_setups()), flush=True)
 
-    artifact = build_artifact()
+    artifact = build_artifact(timeout_seconds=args.experiment_timeout_seconds)
     with open(args.out, "w", encoding="utf-8") as handle:
         json.dump(artifact, handle, indent=2)
         handle.write("\n")
