@@ -91,7 +91,7 @@ describe('AssetList', () => {
     render(<AssetList />);
 
     await waitFor(() => {
-      expect(screen.getByText('Assets')).toBeInTheDocument();
+      expect(screen.getByText('Infrastructure Assets')).toBeInTheDocument();
     });
   });
 
@@ -106,26 +106,25 @@ describe('AssetList', () => {
       expect(screen.getByText('Pump 1')).toBeInTheDocument();
     });
 
-    const searchInput = screen.getByPlaceholderText('Search assets...');
+    const searchInput = screen.getByPlaceholderText(/Search assets/);
     fireEvent.change(searchInput, { target: { value: 'Pump' } });
 
     await waitFor(() => {
       expect(screen.getByText('Pump 1')).toBeInTheDocument();
     });
-    // Bus 1 should no longer be visible
     await waitFor(() => {
       expect(screen.queryByText('Bus 1')).not.toBeInTheDocument();
     });
   });
 
-  it('shows no assets found when empty', async () => {
+  it('shows no assets when empty', async () => {
     mockedListAssets.mockResolvedValue(mockResponse([]));
     mockedListDomains.mockResolvedValue(mockResponse([]));
 
     render(<AssetList />);
 
     await waitFor(() => {
-      expect(screen.getByText('No assets found')).toBeInTheDocument();
+      expect(screen.getByText('No assets have been registered yet.')).toBeInTheDocument();
     });
   });
 
@@ -140,7 +139,7 @@ describe('AssetList', () => {
       expect(screen.getByText('Pump 1')).toBeInTheDocument();
     });
 
-    const domainSelect = screen.getByRole('combobox');
+    const domainSelect = screen.getAllByRole('combobox')[0];
     fireEvent.change(domainSelect, { target: { value: 'power' } });
 
     await waitFor(() => {
