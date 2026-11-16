@@ -93,6 +93,14 @@ async def create_asset(asset_data: dict[str, Any]) -> dict[str, Any]:
 
     db = SessionLocal()
     try:
+        existing = repo_get_asset(db, asset.asset_id.value)
+        if existing is not None:
+            return {
+                "asset_id": existing.asset_id,
+                "domain": existing.domain,
+                "asset_type": existing.asset_type,
+                "label": existing.label,
+            }
         repo_create_asset(
             db,
             {
