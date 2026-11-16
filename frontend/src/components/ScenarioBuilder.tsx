@@ -1,15 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Play, List, RefreshCw } from 'lucide-react';
 import {
-  createScenario,
-  addScenarioEvent,
-  runScenario,
-  listScenarios,
-} from '../services/api';
-import type { Scenario, ScenarioEvent } from '../types';
+  useScenarios,
+  useCreateScenario,
+  useAddScenarioEvent,
+  useRunScenario,
+} from '../services/query';
+import type { ScenarioEvent } from '../types';
 
 export function ScenarioBuilder() {
-  const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  const {
+    data: scenarios = [],
+    isLoading: scenariosLoading,
+    error: scenariosError,
+    refetch: refetchScenarios,
+  } = useScenarios();
+  const createScenarioMutation = useCreateScenario();
+  const addScenarioEventMutation = useAddScenarioEvent();
+  const runScenarioMutation = useRunScenario();
+
   const [newScenario, setNewScenario] = useState({
     scenario_id: '',
     title: '',
@@ -25,32 +34,16 @@ export function ScenarioBuilder() {
   });
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>('');
   const [events, setEvents] = useState<ScenarioEvent[]>([]);
-  const [runResult, setRunResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setLoading(true);
-    setError(null);
-    listScenarios()
-      .then((r) => setScenarios(r.data))
-      .catch((err) => {
-        setError(
-          err.response?.data?.detail ||
-            'Failed to load scenarios. Please check your connection and try again.'
-        );
-      })
-      .finally(() => setLoading(false));
-  }, []);
 
   const handleCreateScenario = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
-      const res = await createScenario(newScenario);
-      setScenarios((prev) => [...prev, res.data]);
-      setSelectedScenarioId(res.data.scenario_id);
+      const res = await createScenarioMutation.mutateAsync(newScenario);
+      setSelectedScenarioId(res.scenario_id);
       setNewScenario({
         scenario_id: '',
         title: '',
@@ -60,7 +53,8 @@ export function ScenarioBuilder() {
       });
     } catch (err: any) {
       setError(
-        err.response?.data?.detail || 'Failed to create scenario. Please try again.'
+        err.response?.data?.detail ||
+          'Failed to create scenario. Please try again.'
       );
     } finally {
       setLoading(false);
@@ -73,8 +67,11 @@ export function ScenarioBuilder() {
     if (!selectedScenarioId) return;
     setLoading(true);
     try {
-      const res = await addScenarioEvent(selectedScenarioId, newEvent);
-      setEvents((prev) => [...prev, res.data]);
+      const res = await addScenarioEventMutation.mutateAsync({
+        scenarioId: selectedScenarioId,
+        event: newEvent,
+      });
+      setEvents((prev) => [...prev, res]);
       setNewEvent({
         event_id: '',
         simulation_time: 0,
@@ -95,8 +92,7 @@ export function ScenarioBuilder() {
     setError(null);
     setLoading(true);
     try {
-      const res = await runScenario(selectedScenarioId);
-      setRunResult(res.data);
+      await runScenarioMutation.mutateAsync(selectedScenarioId);
     } catch (err: any) {
       setError(
         err.response?.data?.detail || 'Failed to run scenario. Please try again.'
@@ -106,7 +102,7 @@ export function ScenarioBuilder() {
     }
   };
 
-  if (loading) {
+  if (scenariosLoading && scenarios.length === 0) {
     return (
       <div className="page p-6 md:p-8">
         <div className="page-header">
@@ -139,8 +135,45 @@ export function ScenarioBuilder() {
             events before execution.
           </p>
         </div>
-        {error && (
-          <div className="alert alert-error mt-4">
+        <div className="page-actions">
+          <button
+            onClick={() => refetchScenarios()}
+            className="btn btn-ghost btn-sm"
+            aria-label="Refresh scenarios"
+          >
+            <RefreshCw className="w-4 h-4" /> Refresh
+          </button>
+        </div>
+      </div>
+
+      {scenariosError && (
+        <div className="mb-4">
+          <div className="alert alert-error">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              className="alert-icon text-red-600"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
+              />
+            </svg>
+            <div className="alert-content">
+              <p className="alert-title">Scenario error</p>
+              <p className="alert-desc">{scenariosError?.message || String(scenariosError)}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="mb-4">
+          <div className="alert alert-error">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               className="alert-icon text-red-600"
@@ -160,8 +193,8 @@ export function ScenarioBuilder() {
               <p className="alert-desc">{error}</p>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Create Scenario */}
@@ -253,10 +286,18 @@ export function ScenarioBuilder() {
                 </div>
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={
+                    loading ||
+                    createScenarioMutation.isPending
+                  }
                   className="btn btn-primary"
                 >
-                  {loading ? 'Creating…' : 'Create Scenario'}
+                  {loading ||
+                  createScenarioMutation.isPending ? (
+                    'Creating…'
+                  ) : (
+                    'Create Scenario'
+                  )}
                 </button>
               </form>
             </div>
@@ -345,10 +386,19 @@ export function ScenarioBuilder() {
                 </div>
                 <button
                   type="submit"
-                  disabled={loading || !selectedScenarioId}
+                  disabled={
+                    loading ||
+                    addScenarioEventMutation.isPending ||
+                    !selectedScenarioId
+                  }
                   className="btn btn-primary"
                 >
-                  {loading ? 'Adding…' : 'Add Event to Scenario'}
+                  {loading ||
+                  addScenarioEventMutation.isPending ? (
+                    'Adding…'
+                  ) : (
+                    'Add Event to Scenario'
+                  )}
                 </button>
               </form>
             </div>
@@ -361,9 +411,7 @@ export function ScenarioBuilder() {
             <div className="card-header flex items-center justify-between">
               <h2 className="card-title">Scenarios</h2>
               <button
-                onClick={() => {
-                  listScenarios().then((r) => setScenarios(r.data));
-                }}
+                onClick={() => refetchScenarios()}
                 className="text-xs text-primary-600 hover:text-primary-700 flex items-center gap-1"
               >
                 <RefreshCw className="w-3 h-3" /> Refresh
@@ -439,10 +487,14 @@ export function ScenarioBuilder() {
                 </div>
                 <button
                   onClick={handleRunScenario}
-                  disabled={loading}
+                  disabled={
+                    loading ||
+                    runScenarioMutation.isPending
+                  }
                   className="btn btn-primary w-full"
                 >
-                  {loading ? (
+                  {loading ||
+                  runScenarioMutation.isPending ? (
                     <>
                       <Play className="w-4 h-4" /> Running…
                     </>
@@ -452,64 +504,6 @@ export function ScenarioBuilder() {
                     </>
                   )}
                 </button>
-              </div>
-            </div>
-          )}
-
-          {runResult && (
-            <div className="mt-6 card">
-              <div className="card-header">
-                <h2 className="card-title">Run Complete</h2>
-              </div>
-              <div className="card-body">
-                <div className="space-y-1 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Mode</span>
-                    <span className="font-mono">{runResult.run_mode}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">End Time</span>
-                    <span className="font-mono">
-                      {runResult.simulation_end_time}s
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Events Processed</span>
-                    <span className="font-mono">
-                      {runResult.events_processed}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Run Hash</span>
-                    <span className="font-mono text-xs">
-                      {runResult.run_hash?.slice(0, 16)}…
-                    </span>
-                  </div>
-                </div>
-                {runResult.service_deficits && Object.entries(
-                  runResult.service_deficits
-                ).length > 0 && (
-                  <div className="mt-4">
-                    <h3 className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">
-                      Service Deficits
-                    </h3>
-                    <div className="space-y-1">
-                      {Object.entries(
-                        runResult.service_deficits
-                      ).map(([port, deficit]) => (
-                        <div
-                          key={port}
-                          className="text-xs bg-white p-2 rounded border border-slate-200 flex justify-between"
-                        >
-                          <span>{port}</span>
-                          <span className="font-mono">
-                            {Number(deficit).toFixed(3)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
           )}
