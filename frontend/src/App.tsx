@@ -23,6 +23,7 @@ function App() {
           <Route path="scenarios" element={<ScenarioBuilder />} />
           <Route path="simulations" element={<SimulationView />} />
           <Route path="metrics" element={<MetricsView />} />
+          <Route path="conditions" element={<ConditionObservability />} />
           <Route path="conditions/:runId" element={<ConditionObservability />} />
         </Route>
       </Routes>
