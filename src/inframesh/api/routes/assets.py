@@ -10,14 +10,16 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from inframesh.domain.asset import Asset, AssetDomain, AssetType
+from inframesh.domain.asset import Asset, AssetDomain, AssetStatus, AssetType
 from inframesh.domain.ids import AssetId
+from inframesh.persistence.database import SessionLocal
+from inframesh.persistence.repository import (
+    create_asset as repo_create_asset,
+    get_asset as repo_get_asset,
+    list_assets as repo_list_assets,
+)
 
 router = APIRouter()
-
-# In-memory asset store for demonstration. In production, this would be
-# backed by persistence/ (P6+).
-_assets: dict[str, Asset] = {}
 
 
 @router.get("/", response_model=list[dict[str, Any]])
@@ -25,17 +27,19 @@ async def list_assets(
     domain: AssetDomain | None = None,
 ) -> list[dict[str, Any]]:
     """List all assets, optionally filtered by domain."""
-    assets = list(_assets.values())
-    if domain is not None:
-        assets = [a for a in assets if a.domain == domain]
+    db = SessionLocal()
+    try:
+        assets = repo_list_assets(db, domain=domain)
+    finally:
+        db.close()
     return [
         {
-            "asset_id": a.asset_id.value,
-            "domain": a.domain.value,
-            "asset_type": a.asset_type.value,
+            "asset_id": a.asset_id,
+            "domain": a.domain,
+            "asset_type": a.asset_type,
             "label": a.label,
-            "status": a.status.value,
-            "provenance": a.provenance.value,
+            "status": a.status,
+            "provenance": a.provenance,
         }
         for a in assets
     ]
@@ -44,16 +48,20 @@ async def list_assets(
 @router.get("/{asset_id}", response_model=dict[str, Any])
 async def get_asset(asset_id: str) -> dict[str, Any]:
     """Get a specific asset by ID."""
-    if asset_id not in _assets:
+    db = SessionLocal()
+    try:
+        a = repo_get_asset(db, asset_id)
+    finally:
+        db.close()
+    if a is None:
         raise HTTPException(status_code=404, detail="Asset not found")
-    a = _assets[asset_id]
     return {
-        "asset_id": a.asset_id.value,
-        "domain": a.domain.value,
-        "asset_type": a.asset_type.value,
+        "asset_id": a.asset_id,
+        "domain": a.domain,
+        "asset_type": a.asset_type,
         "label": a.label,
-        "status": a.status.value,
-        "provenance": a.provenance.value,
+        "status": a.status,
+        "provenance": a.provenance,
         "properties": dict(a.properties),
     }
 
@@ -83,7 +91,23 @@ async def create_asset(asset_data: dict[str, Any]) -> dict[str, Any]:
     except (ValueError, KeyError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    _assets[asset.asset_id.value] = asset
+    db = SessionLocal()
+    try:
+        repo_create_asset(
+            db,
+            {
+                "asset_id": asset.asset_id.value,
+                "domain": asset.domain.value,
+                "asset_type": asset.asset_type.value,
+                "label": asset.label,
+                "status": asset.status.value,
+                "provenance": asset.provenance.value,
+                "properties": asset.properties,
+            },
+        )
+    finally:
+        db.close()
+
     return {
         "asset_id": asset.asset_id.value,
         "domain": asset.domain.value,
@@ -96,6 +120,3 @@ async def create_asset(asset_data: dict[str, Any]) -> dict[str, Any]:
 async def list_domains() -> list[str]:
     """List all asset domains."""
     return [d.value for d in AssetDomain]
-
-
-from inframesh.domain.asset import AssetStatus  # noqa: E402
