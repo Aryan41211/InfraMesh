@@ -1,15 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Search, Plus, Filter, List, RefreshCw } from 'lucide-react';
-import { listAssets, createAsset, listDomains } from '../services/api';
-import type { Asset } from '../types';
+import {
+  useAssets,
+  useCreateAsset,
+  useDomains,
+} from '../services/query';
 
 export function AssetList() {
-  const [assets, setAssets] = useState<Asset[]>([]);
-  const [domains, setDomains] = useState<string[]>([]);
+  const {
+    data: assets = [],
+    isLoading: assetsLoading,
+    error: assetsError,
+    refetch: refetchAssets,
+  } = useAssets();
+  const {
+    data: domains = [],
+    isLoading: domainsLoading,
+    error: domainsError,
+  } = useDomains();
+  const createAssetMutation = useCreateAsset();
+
   const [filterDomain, setFilterDomain] = useState<string>('');
   const [search, setSearch] = useState<string>('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [newAsset, setNewAsset] = useState({
     asset_id: '',
@@ -21,32 +33,18 @@ export function AssetList() {
     properties: '' as string,
   });
   const [creating, setCreating] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-
-    Promise.all([
-      listAssets().then((r) => setAssets(r.data)),
-      listDomains().then((r) => setDomains(r.data)),
-    ])
-      .catch((err) => {
-        if (!cancelled) {
-          setError(
-            err.response?.data?.detail ||
-              'Failed to load assets. Please check your connection and try again.'
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
+  const loading = assetsLoading || domainsLoading;
+  const getErrorMessage = (err: Error | null): string | null => {
+    if (!err) return null;
+    const axiosErr = err as Error & {
+      response?: { data?: { detail?: string } };
     };
-  }, []);
+    return axiosErr.response?.data?.detail || axiosErr.message || null;
+  };
+  const queryError = getErrorMessage(assetsError) || getErrorMessage(domainsError);
+  const error = manualError || queryError;
 
   const filteredAssets = assets.filter(
     (a) =>
@@ -63,7 +61,10 @@ export function AssetList() {
       const properties = newAsset.properties
         ? JSON.parse(newAsset.properties)
         : {};
-      await createAsset({ ...newAsset, properties });
+      await createAssetMutation.mutateAsync({
+        ...newAsset,
+        properties,
+      });
       setOpen(false);
       setNewAsset({
         asset_id: '',
@@ -74,10 +75,8 @@ export function AssetList() {
         provenance: 'synthetic',
         properties: '',
       });
-      const refreshed = await listAssets();
-      setAssets(refreshed.data);
     } catch (err: any) {
-      setError(
+      setManualError(
         err.response?.data?.detail || 'Failed to create asset. Please try again.'
       );
     } finally {
@@ -85,7 +84,7 @@ export function AssetList() {
     }
   };
 
-  if (loading) {
+  if (loading && assets.length === 0 && domains.length === 0) {
     return (
       <div className="page p-6 md:p-8">
         <div className="page-header">
@@ -100,14 +99,14 @@ export function AssetList() {
         <div className="flex items-center justify-center h-[400px]">
           <div className="flex items-center gap-2 text-slate-500">
             <RefreshCw className="w-5 h-5 animate-spin" />
-            Loading assets...
+            Loading assets…
           </div>
         </div>
       </div>
     );
   }
 
-  if (error) {
+  if (error && assets.length === 0 && domains.length === 0) {
     return (
       <div className="page p-6 md:p-8">
         <div className="page-header">
@@ -120,12 +119,28 @@ export function AssetList() {
           </div>
         </div>
         <div className="alert alert-error">
-          <AlertTriangleIcon className="alert-icon text-red-600" />
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            className="alert-icon text-red-600"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={2}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
+            />
+          </svg>
           <div className="alert-content">
             <p className="alert-title">Unable to load assets</p>
             <p className="alert-desc">{error}</p>
             <button
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                refetchAssets();
+                window.location.reload();
+              }}
               className="btn btn-primary btn-sm mt-3"
             >
               <RefreshCw className="w-4 h-4" /> Retry
@@ -160,7 +175,20 @@ export function AssetList() {
       {error && (
         <div className="mb-4">
           <div className="alert alert-error">
-            <AlertTriangleIcon className="alert-icon text-red-600" />
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              className="alert-icon text-red-600"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
+              />
+            </svg>
             <div className="alert-content">
               <p className="alert-title">Asset load error</p>
               <p className="alert-desc">{error}</p>
@@ -231,20 +259,11 @@ export function AssetList() {
               </tr>
             </thead>
             <tbody>
-              {loading || assets.length === 0 ? (
+              {filteredAssets.length === 0 && assets.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    {filteredAssets.length === 0 && assets.length > 0 ? (
-                      <>
-                        <List className="w-6 h-6 mx-auto mb-2 text-slate-400" />
-                        <p className="text-sm">No assets match the current filters.</p>
-                      </>
-                    ) : (
-                      <>
-                        <List className="w-6 h-6 mx-auto mb-2 text-slate-400" />
-                        <p className="text-sm">No assets have been registered yet.</p>
-                      </>
-                    )}
+                    <List className="w-6 h-6 mx-auto mb-2 text-slate-400" />
+                    <p className="text-sm">No assets have been registered yet.</p>
                   </td>
                 </tr>
               ) : (
@@ -279,6 +298,14 @@ export function AssetList() {
                   </tr>
                 ))
               )}
+              {filteredAssets.length === 0 && assets.length > 0 && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                    <List className="w-6 h-6 mx-auto mb-2 text-slate-400" />
+                    <p className="text-sm">No assets match the current filters.</p>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -286,16 +313,29 @@ export function AssetList() {
 
       {/* Create Asset Modal */}
       {open && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="create-asset-title">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-semibold text-slate-900">Create Asset</h2>
+              <h2 id="create-asset-title" className="text-lg font-semibold text-slate-900">Create Asset</h2>
               <button
                 onClick={() => setOpen(false)}
                 className="text-slate-400 hover:text-slate-600 transition-colors"
                 aria-label="Close dialog"
               >
-                <XIcon className="w-5 h-5" />
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  className="w-5 h-5"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M6 18L18 6M6 6l12 12"
+                  />
+                </svg>
               </button>
             </div>
             <form onSubmit={handleCreateAsset} className="space-y-4">
@@ -398,10 +438,10 @@ export function AssetList() {
                 </button>
                 <button
                   type="submit"
-                  disabled={creating}
+                  disabled={creating || createAssetMutation.isPending}
                   className="btn btn-primary"
                 >
-                  {creating ? 'Creating…' : 'Create Asset'}
+                  {creating || createAssetMutation.isPending ? 'Creating…' : 'Create Asset'}
                 </button>
               </div>
             </form>
@@ -425,43 +465,4 @@ function getDomainBadgeClass(domain: string): string {
     default:
       return 'badge-unavailable';
   }
-}
-
-// Inline icon components to avoid extra imports where lucide tree-shaking varies
-function AlertTriangleIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
-      />
-    </svg>
-  );
-}
-
-function XIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M6 18L18 6M6 6l12 12"
-      />
-    </svg>
-  );
 }
