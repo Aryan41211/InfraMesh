@@ -32,7 +32,10 @@ export function Navbar({ items, isActive }: NavbarProps = {}) {
     { path: '/conditions', label: 'Conditions', icon: List },
   ];
 
-  const checkIsActive = isActive || (() => window.location.pathname === '/');
+  const checkIsActive = (path: string) => {
+    if (isActive) return isActive(path)
+    return path === window.location.pathname
+  };
 
   return (
     <div className="flex flex-col h-full">
