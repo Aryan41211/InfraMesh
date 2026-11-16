@@ -1,8 +1,50 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Dashboard', () => {
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page, request }) => {
+    // Create test assets via the API before each test
+    await request.post('http://127.0.0.1:8000/api/v1/assets/', {
+      data: {
+        asset_id: 'asset:power:bus:1',
+        domain: 'power',
+        asset_type: 'bus',
+        label: 'Bus 1',
+        status: 'active',
+        provenance: 'benchmark',
+        properties: {},
+      },
+    });
+    await request.post('http://127.0.0.1:8000/api/v1/assets/', {
+      data: {
+        asset_id: 'asset:water:pump:1',
+        domain: 'water',
+        asset_type: 'pump',
+        label: 'Pump 1',
+        status: 'active',
+        provenance: 'benchmark',
+        properties: {},
+      },
+    });
+    await request.post('http://127.0.0.1:8000/api/v1/scenarios/', {
+      data: {
+        scenario_id: 'scenario:test:1',
+        title: 'Test Scenario',
+        description: 'A test scenario',
+        horizon_seconds: 3600,
+        macro_step_seconds: 300,
+      },
+    });
+    await request.post('http://127.0.0.1:8000/api/v1/simulations/', {
+      data: {
+        horizon_seconds: 3600,
+        macro_step_seconds: 300,
+        seed: 42,
+      },
+    });
     await page.goto('/');
+    await page.waitForLoadState('networkidle');
+    // Wait for dashboard content to render
+    await page.waitForSelector('text=Infrastructure Overview', { state: 'visible', timeout: 10000 });
   });
 
   test('should display dashboard heading', async ({ page }) => {
