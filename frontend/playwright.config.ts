@@ -17,4 +17,23 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
   ],
+  webServer: [
+    {
+      name: 'backend',
+      command: 'C:\\Users\\aryan\\AppData\\Local\\Programs\\Python\\Python312\\python.exe -m uvicorn inframesh.api.main:app --host 127.0.0.1 --port 8000',
+      cwd: 'C:\\projects\\InfraMesh',
+      env: { PYTHONPATH: 'src' },
+      port: 8000,
+      timeout: 120 * 1000,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      name: 'frontend',
+      command: 'npm run dev',
+      cwd: 'C:\\projects\\InfraMesh\\frontend',
+      port: 5173,
+      timeout: 120 * 1000,
+      reuseExistingServer: !process.env.CI,
+    },
+  ],
 });

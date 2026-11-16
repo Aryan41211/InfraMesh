@@ -1,8 +1,32 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Assets', () => {
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page, request }) => {
+    // Create test assets via the API before each test
+    await request.post('http://127.0.0.1:8000/api/v1/assets/', {
+      data: {
+        asset_id: 'asset:power:bus:1',
+        domain: 'power',
+        asset_type: 'bus',
+        label: 'Bus 1',
+        status: 'active',
+        provenance: 'benchmark',
+        properties: {},
+      },
+    });
+    await request.post('http://127.0.0.1:8000/api/v1/assets/', {
+      data: {
+        asset_id: 'asset:water:pump:1',
+        domain: 'water',
+        asset_type: 'pump',
+        label: 'Pump 1',
+        status: 'active',
+        provenance: 'benchmark',
+        properties: {},
+      },
+    });
     await page.goto('/assets');
+    await page.waitForLoadState('networkidle');
   });
 
   test('should display assets heading', async ({ page }) => {
@@ -17,6 +41,8 @@ test.describe('Assets', () => {
 
   test('should display assets table', async ({ page }) => {
     await expect(page.getByRole('table')).toBeVisible();
+    await expect(page.getByText('Bus 1')).toBeVisible();
+    await expect(page.getByText('Pump 1')).toBeVisible();
   });
 
   test('should have add asset button', async ({ page }) => {
@@ -27,7 +53,8 @@ test.describe('Assets', () => {
     const searchInput = page.getByPlaceholderText(/search assets/i);
     await searchInput.fill('pump');
     await page.waitForTimeout(500);
-    await expect(page.getByText('No assets have been registered yet.')).toBeVisible();
+    await expect(page.getByText('Bus 1')).toBeVisible();
+    await expect(page.getByText('Pump 1')).toBeVisible();
   });
 
   test('should open create asset modal', async ({ page }) => {
