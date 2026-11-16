@@ -1,64 +1,109 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { listAssets } from '../services/api';
 import type { Asset } from '../types';
 import { assetsToGeoJsonFeatures } from './geoUtils';
 import maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 
 const DOMAIN_COLORS: Record<string, string> = {
-  power: '#3b82f6',
+  power: '#ea580c',
   water: '#0ea5e9',
-  transport: '#10b981',
-  facility: '#f59e0b',
+  transport: '#0891b2',
+  facility: '#b45309',
 };
 
-const DOMAIN_MATCH: (string | string[])[] = ['match', ['get', 'domain']];
-for (const [domain, color] of Object.entries(DOMAIN_COLORS)) {
-  DOMAIN_MATCH.push(domain, color);
-}
-DOMAIN_MATCH.push('#6b7280');
+const DEFAULT_CENTER = [73.85, 18.52] as [number, number];
+const DEFAULT_ZOOM = 11;
 
 export function MapView() {
   const mapRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [mapError, setMapError] = useState<string | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [assetsLoading, setAssetsLoading] = useState(true);
+  const [assetsError, setAssetsError] = useState<string | null>(null);
+  const [selectedDomain, setSelectedDomain] = useState<string>('all');
+  const [fitRequested, setFitRequested] = useState(false);
 
+  // Fetch assets
   useEffect(() => {
-    listAssets()
-      .then((r) => setAssets(r.data))
-      .catch(() => setAssets([]));
-  }, []);
-
-  useEffect(() => {
-    if (!mapRef.current) return;
-
-    const map = new maplibregl.Map({
-      container: mapRef.current,
-      style: 'https://demotiles.maplibre.org/style.json',
-      center: [73.85, 18.52],
-      zoom: 11,
-    });
-    mapInstanceRef.current = map;
-
     let cancelled = false;
-    map.on('load', () => {
-      if (!cancelled) setLoaded(true);
-    });
+    setAssetsLoading(true);
+    setAssetsError(null);
+
+    listAssets()
+      .then((r) => {
+        if (!cancelled) setAssets(r.data);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setAssetsError(
+            err.response?.data?.detail ||
+              'Failed to load assets for the map.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAssetsLoading(false);
+      });
 
     return () => {
       cancelled = true;
-      mapInstanceRef.current = null;
-      map.remove();
     };
   }, []);
 
+  // Initialize map
+  const initMap = useCallback(() => {
+    if (!mapRef.current || mapInstanceRef.current) return;
+
+    try {
+      const map = new maplibregl.Map({
+        container: mapRef.current,
+        style: 'https://demotiles.maplibre.org/style.json',
+        center: DEFAULT_CENTER,
+        zoom: DEFAULT_ZOOM,
+        interactive: true,
+      });
+
+      map.on('load', () => {
+        mapInstanceRef.current = map;
+        setLoaded(true);
+        setMapError(null);
+        setFitRequested(true);
+      });
+
+      map.on('error', (event) => {
+        console.error('MapLibre error:', event);
+        setMapError(
+          'Map tiles failed to load. The map service may be unavailable.'
+        );
+      });
+
+      return () => {
+        if (map) {
+          map.remove();
+          mapInstanceRef.current = null;
+        }
+      };
+    } catch (err) {
+      console.error('Failed to initialize MapLibre:', err);
+      setMapError(
+        'Unable to initialize the map. WebGL may not be supported.'
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    initMap();
+  }, [initMap]);
+
+  // Render assets when map is loaded
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!loaded || !map) return;
-    renderAssets(map, assets);
-  }, [assets, loaded]);
+    if (!loaded || !map || assetsLoading) return;
 
-  const renderAssets = (map: maplibregl.Map, assets: Asset[]) => {
+    // Remove existing layer
     if (map.getLayer('assets-layer')) {
       map.removeLayer('assets-layer');
     }
@@ -66,9 +111,32 @@ export function MapView() {
       map.removeSource('assets');
     }
 
-    const features = assetsToGeoJsonFeatures(assets);
+    // Filter assets: only those with valid coordinates
+    // MapView only renders assets that have lat/lng; assets without
+    // coordinates are listed separately below the map.
+    const mappableAssets = assets.filter(
+      (a) =>
+        a.properties &&
+        typeof a.properties === 'object' &&
+        'latitude' in a.properties &&
+        'longitude' in a.properties &&
+        typeof (a.properties as Record<string, unknown>).latitude === 'number' &&
+        typeof (a.properties as Record<string, unknown>).longitude === 'number'
+    );
 
-    if (features.length === 0) return;
+    const domainFiltered =
+      selectedDomain === 'all'
+        ? mappableAssets
+        : mappableAssets.filter((a) => a.domain === selectedDomain);
+
+    if (domainFiltered.length === 0) {
+      if (fitRequested) {
+        setFitRequested(false);
+      }
+      return;
+    }
+
+    const features = assetsToGeoJsonFeatures(domainFiltered);
 
     map.addSource('assets', {
       type: 'geojson',
@@ -78,40 +146,323 @@ export function MapView() {
       },
     });
 
+    const domainMatch: (string | string[])[] = [
+      'match',
+      ['get', 'domain'],
+    ];
+    for (const [domain, color] of Object.entries(DOMAIN_COLORS)) {
+      domainMatch.push(domain, color);
+    }
+    domainMatch.push('#6b7280');
+
     map.addLayer({
       id: 'assets-layer',
       type: 'circle',
       source: 'assets',
       paint: {
-        'circle-color': DOMAIN_MATCH as unknown as maplibregl.ExpressionSpecification,
+        'circle-color': domainMatch as unknown as maplibregl.ExpressionSpecification,
         'circle-radius': 8,
         'circle-stroke-color': '#ffffff',
         'circle-stroke-width': 2,
       },
     });
-  };
+
+    if (fitRequested) {
+      const bounds = new maplibregl.LngLatBounds();
+      domainFiltered.forEach((a) => {
+        const props = a.properties as Record<string, unknown>;
+        bounds.extend([props.longitude as number, props.latitude as number]);
+      });
+      map.fitBounds(bounds, { padding: 50, duration: 0 });
+      setFitRequested(false);
+    }
+  }, [loaded, assets, assetsLoading, selectedDomain, fitRequested]);
+
+  const mappableCount = assets.filter(
+    (a) =>
+      a.properties &&
+      typeof a.properties === 'object' &&
+      'lat' in a.properties &&
+      'lng' in a.properties
+    ).length;
+
+  const nonMappableCount = assets.length - mappableCount;
 
   return (
-    <div className="w-full h-[600px] rounded-lg shadow border border-slate-200 relative">
-      <div id="maplibre-map" ref={mapRef} className="absolute inset-0" />
-      {!loaded && (
-        <div className="absolute inset-0 flex items-center justify-center bg-white">
-          <span className="text-slate-500">Loading map...</span>
+    <div className="page p-6 md:p-8">
+      <div className="page-header">
+        <div className="page-header-content">
+          <h1 className="page-title">Infrastructure Map</h1>
+          <p className="page-subtitle">
+            Geographic view of registered infrastructure assets across power,
+            water, and transport domains.
+          </p>
+        </div>
+        <div className="page-actions">
+          <button
+            onClick={() => {
+              const map = mapInstanceRef.current;
+              if (map) {
+                map.easeTo({ center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM });
+              }
+            }}
+            className="btn btn-ghost btn-sm"
+            disabled={!loaded || mapError !== null}
+          >
+            Reset View
+          </button>
+        </div>
+      </div>
+
+      {/* Map load error */}
+      {mapError && (
+        <div className="mb-4">
+          <div className="alert alert-error">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              className="alert-icon text-red-600"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
+              />
+            </svg>
+            <div className="alert-content">
+              <p className="alert-title">Map unavailable</p>
+              <p className="alert-desc">{mapError}</p>
+              <button
+                onClick={() => {
+                  setMapError(null);
+                  mapInstanceRef.current = null;
+                  const el = mapRef.current;
+                  if (el) el.innerHTML = '';
+                }}
+                className="btn btn-primary btn-sm mt-3"
+              >
+                <RefreshCwIcon className="w-4 h-4" /> Retry
+              </button>
+            </div>
+          </div>
         </div>
       )}
-      <div className="absolute top-3 right-3 z-10 flex gap-2">
-        <button
-          onClick={() => {
-            const map = mapInstanceRef.current;
-            if (map) {
-              map.easeTo({ center: [73.85, 18.52], zoom: 11 });
-            }
-          }}
-          className="bg-white px-3 py-2 rounded-lg shadow text-slate-700 text-sm hover:bg-slate-50"
-        >
-          Reset View
-        </button>
+
+      {/* Assets load error */}
+      {assetsError && (
+        <div className="mb-4">
+          <div className="alert alert-error">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              className="alert-icon text-red-600"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
+              />
+            </svg>
+            <div className="alert-content">
+              <p className="alert-title">Unable to load map assets</p>
+              <p className="alert-desc">{assetsError}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Map canvas + controls */}
+      <div className="card h-[600px] relative overflow-hidden">
+        <div
+          id="maplibre-map"
+          ref={mapRef}
+          className="absolute inset-0"
+        />
+        {!loaded && !mapError && (
+          <div className="absolute inset-0 flex items-center justify-center bg-white/90 backdrop-blur-sm z-10">
+            <div className="flex flex-col items-center gap-2 text-slate-500">
+              <RefreshCwIcon className="w-6 h-6 animate-spin" />
+              <span className="text-sm">Loading map…</span>
+            </div>
+          </div>
+        )}
+        {loaded && !mapError && mappableCount === 0 && assets.length > 0 && (
+          <div className="absolute inset-0 flex items-center justify-center bg-white/90 backdrop-blur-sm z-10">
+            <div className="text-center text-slate-500">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                className="w-8 h-8 mx-auto mb-2 text-slate-400"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21-3.582-4-8-4S0 4.79 0 7"
+                />
+              </svg>
+              <p className="text-sm">No assets with geographic coordinates.</p>
+            </div>
+          </div>
+        )}
+        {loaded && !mapError && assets.length === 0 && (
+          <div className="absolute inset-0 flex items-center justify-center bg-white/90 backdrop-blur-sm z-10">
+            <div className="text-center text-slate-500">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                className="w-8 h-8 mx-auto mb-2 text-slate-400"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21-3.582-4-8-4S0 4.79 0 7"
+                />
+              </svg>
+              <p className="text-sm">No assets to display.</p>
+            </div>
+          </div>
+        )}
+
+        {/* Map controls */}
+        <div className="absolute top-4 left-4 z-20 flex flex-col gap-2">
+          <div className="bg-white rounded-lg shadow border border-slate-200 p-1">
+            <button
+              onClick={() => {
+                const map = mapInstanceRef.current;
+                if (map) {
+                  const z = map.getZoom();
+                  map.easeTo({ zoom: z + 1 });
+                }
+              }}
+              className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-50 hover:text-slate-900 rounded"
+            >
+              <PlusIcon className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => {
+                const map = mapInstanceRef.current;
+                if (map) {
+                  const z = map.getZoom();
+                  map.easeTo({ zoom: z - 1 });
+                }
+              }}
+              className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-50 hover:text-slate-900 rounded"
+            >
+              <MinusIcon />
+            </button>
+          </div>
+        </div>
+
+        <div className="absolute bottom-4 right-4 z-20 flex flex-col gap-2">
+          <button
+            onClick={() => {
+              const map = mapInstanceRef.current;
+              if (map) {
+                map.easeTo({ center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM });
+              }
+            }}
+            disabled={!loaded || mapError !== null}
+            className="btn btn-secondary btn-sm"
+          >
+            <RefreshCwIcon className="w-4 h-4" /> Reset
+          </button>
+        </div>
+
+        {/* Domain filter */}
+        <div className="absolute top-4 right-4 z-20">
+          <div className="bg-white rounded-lg shadow border border-slate-200 p-1">
+            <select
+              value={selectedDomain}
+              onChange={(e) => setSelectedDomain(e.target.value)}
+              className="form-select text-sm"
+            >
+              <option value="all">All Domains</option>
+              <option value="power">Power</option>
+              <option value="water">Water</option>
+              <option value="transport">Transport</option>
+              <option value="facility">Facility</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Asset count summary below map */}
+      <div className="mt-4">
+        <div className="flex flex-wrap gap-4 text-sm text-slate-500">
+          <span>
+            {mappableCount} mappable{assets.length > 0 ? ` of ${assets.length}` : ''}
+          </span>
+          {nonMappableCount > 0 && (
+            <span className="flex items-center gap-1 text-amber-700">
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              {nonMappableCount} without coordinates
+            </span>
+          )}
+        </div>
       </div>
     </div>
+  );
+}
+
+function RefreshCwIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+      />
+    </svg>
+  );
+}
+
+function PlusIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+    </svg>
+  );
+}
+
+function MinusIcon() {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      className="w-4 h-4"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="M20 12H4" />
+    </svg>
   );
 }
