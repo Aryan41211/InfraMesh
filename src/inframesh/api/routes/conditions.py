@@ -17,7 +17,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
-from inframesh.api.routes.simulations import _runs
+from inframesh.persistence.database import SessionLocal
+from inframesh.persistence.repository import get_run
 
 router = APIRouter()
 
@@ -119,15 +120,14 @@ async def list_conditions(
     is computed over all matching results; only the conditions list is
     paginated.
     """
-    if run_id not in _runs:
+    db = SessionLocal()
+    try:
+        run = get_run(db, run_id)
+    finally:
+        db.close()
+    if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
-    run = _runs[run_id]
-    manifest = run.get("manifest")
-    results = list(
-        getattr(manifest, "condition_application_results", [])
-        if manifest is not None
-        else []
-    )
+    results = list(run.condition_application_results or [])
 
     if condition_key is not None:
         results = [
@@ -189,15 +189,14 @@ async def get_condition(run_id: str, condition_key: str) -> dict[str, Any]:
     every entry for the key, ordered by simulation time, showing how the
     verification outcome evolved (for example across outage and repair).
     """
-    if run_id not in _runs:
+    db = SessionLocal()
+    try:
+        run = get_run(db, run_id)
+    finally:
+        db.close()
+    if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
-    run = _runs[run_id]
-    manifest = run.get("manifest")
-    results = list(
-        getattr(manifest, "condition_application_results", [])
-        if manifest is not None
-        else []
-    )
+    results = list(run.condition_application_results or [])
     entries = [
         r for r in results if r.get("condition_key") == condition_key
     ]
