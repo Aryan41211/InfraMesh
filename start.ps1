@@ -40,18 +40,20 @@ $FRONTEND_LOG = Join-Path $LOG_DIR "frontend.log"
 $FRONTEND_ERR_LOG = Join-Path $LOG_DIR "frontend.err.log"
 
 $BACKEND_CMD = "python"
+# The FastAPI app lives in the inframesh package under src/. PYTHONPATH is
+# set below so uvicorn can import inframesh.api.main:app.
 $BACKEND_ARGS = @(
-    "-m", "uvicorn", "api.main:app",
+    "-m", "uvicorn", "inframesh.api.main:app",
     "--host", "127.0.0.1", "--port", "$BACKEND_PORT",
     "--reload",
-    "--reload-dir", "api",
-    "--reload-dir", "adapters",
-    "--reload-dir", "dependencies",
-    "--reload-dir", "domain",
-    "--reload-dir", "metrics",
-    "--reload-dir", "recovery",
-    "--reload-dir", "scenarios",
-    "--reload-dir", "simulation"
+    "--reload-dir", "src/inframesh/api",
+    "--reload-dir", "src/inframesh/adapters",
+    "--reload-dir", "src/inframesh/dependencies",
+    "--reload-dir", "src/inframesh/domain",
+    "--reload-dir", "src/inframesh/metrics",
+    "--reload-dir", "src/inframesh/recovery",
+    "--reload-dir", "src/inframesh/scenarios",
+    "--reload-dir", "src/inframesh/simulation"
 )
 $FRONTEND_CMD = "npm.cmd"
 $FRONTEND_ARGS = @("run", "dev")
@@ -150,6 +152,9 @@ function Start-Backend {
         return $false
     }
     Write-Success "FastAPI is installed"
+
+    # uvicorn imports inframesh.api.main:app, which lives under src/.
+    $env:PYTHONPATH = Join-Path $BACKEND_DIR "src"
 
     # Create log directory
     if (-not (Test-Path $LOG_DIR)) {
