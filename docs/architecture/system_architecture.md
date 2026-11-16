@@ -24,7 +24,7 @@ pandapower       EPANET/WNTR      NetworkX (MVP)
                     |
           Canonical asset/service model
                     |
-       PostgreSQL/PostGIS + run artifacts
+       SQLite + file-based run artifacts
 ```
 
 ## Module responsibilities
@@ -46,7 +46,7 @@ pandapower       EPANET/WNTR      NetworkX (MVP)
 
 ### Development
 
-One API process; one simulation worker when needed; local versioned input data. Postgres/PostGIS is preferred only if relational/spatial requirements justify it. Large datasets remain outside Git unless license/size permits.
+One API process; one simulation worker when needed; local versioned input data. SQLite/file storage is adopted per ADR-008; Postgres/PostGIS is deferred pending a demonstrated relational/spatial requirement. Large datasets remain outside Git unless license/size permits.
 
 ### Research demo / production-like environment
 
