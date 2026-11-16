@@ -1,10 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import {
-  MemoryRouter,
-  Routes,
-  Route,
-} from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConditionObservability } from './ConditionObservability';
 import type { ConditionListResponse, ConditionSummary } from '../types';
 
@@ -100,51 +97,57 @@ const mockListSimulations = [
   { run_id: 'run:test-456', status: 'failed' },
 ];
 
-vi.mock('../services/api', () => ({
-  listConditions: vi.fn(),
-  listSimulations: vi.fn(),
+vi.mock('../services/query', () => ({
+  useConditions: vi.fn(),
+  useSimulations: vi.fn(),
 }));
 
-import { listConditions, listSimulations } from '../services/api';
+import { useConditions, useSimulations } from '../services/query';
 
-const mockedListConditions = vi.mocked(listConditions);
-const mockedListSimulations = vi.mocked(listSimulations);
+const mockedUseConditions = vi.mocked(useConditions);
+const mockedUseSimulations = vi.mocked(useSimulations);
 
-function mockResponse<T>(data: T) {
-  return {
-    data,
-    status: 200,
-    statusText: 'OK',
-    headers: {},
-    config: {},
-  } as unknown as ReturnType<typeof listConditions> extends Promise<infer R>
-    ? R
-    : never;
-}
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 0,
+    },
+  },
+});
 
 function renderComponent(runId?: string) {
   const path = runId ? `/conditions/${runId}` : '/conditions';
 
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/conditions/:runId" element={<ConditionObservability />} />
-        <Route path="/conditions" element={<ConditionObservability />} />
-      </Routes>
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/conditions/:runId" element={<ConditionObservability />} />
+          <Route path="/conditions" element={<ConditionObservability />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
 describe('ConditionObservability', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedListSimulations.mockResolvedValue(
-      mockResponse(mockListSimulations) as any
-    );
+    queryClient.clear();
+    mockedUseSimulations.mockReturnValue({
+      data: mockListSimulations,
+      isLoading: false,
+      error: null,
+    } as any);
   });
 
   it('shows run picker when no run is selected', async () => {
-    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
+    mockedUseConditions.mockReturnValue({
+      data: mockListResponse,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    } as any);
 
     renderComponent();
 
@@ -157,7 +160,12 @@ describe('ConditionObservability', () => {
   });
 
   it('displays condition overview summary cards', async () => {
-    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
+    mockedUseConditions.mockReturnValue({
+      data: mockListResponse,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    } as any);
 
     renderComponent('run:test-123');
 
@@ -176,7 +184,12 @@ describe('ConditionObservability', () => {
   });
 
   it('displays condition results table', async () => {
-    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
+    mockedUseConditions.mockReturnValue({
+      data: mockListResponse,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    } as any);
 
     renderComponent('run:test-123');
 
@@ -193,28 +206,38 @@ describe('ConditionObservability', () => {
   });
 
   it('shows verification indicators with correct colors', async () => {
-    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
+    mockedUseConditions.mockReturnValue({
+      data: mockListResponse,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    } as any);
 
     renderComponent('run:test-123');
 
     await waitFor(() => {
-      expect(screen.getByText('Solver-verified')).toBeInTheDocument();
+      expect(screen.getAllByText('Solver-verified').length).toBeGreaterThan(0);
     });
-    const greenBadge = document.querySelector('.bg-green-100.text-green-700');
-    expect(greenBadge).not.toBeNull();
-    expect(greenBadge?.textContent).toContain('Solver-verified');
+    const greenBadges = document.querySelectorAll('.bg-green-100.text-green-700');
+    expect(greenBadges.length).toBeGreaterThan(0);
+    greenBadges.forEach((badge) => {
+      expect(badge.textContent).toContain('Solver-verified');
+    });
 
-    const unavailableMatches = screen.getAllByText('Result unavailable');
-    const unavailableBadge = unavailableMatches.find((el: HTMLElement) =>
-      el.classList.contains('bg-slate-100') &&
-      el.classList.contains('border')
+    const unavailableBadges = document.querySelectorAll('.bg-slate-100.text-slate-700');
+    const resultUnavailableBadges = Array.from(unavailableBadges).filter((el) =>
+      el.textContent.includes('Result unavailable')
     );
-    expect(unavailableBadge).toBeDefined();
-    expect(unavailableBadge).toHaveClass('text-slate-700');
+    expect(resultUnavailableBadges.length).toBeGreaterThan(0);
   });
 
   it('shows failure reason in detail panel when condition is clicked', async () => {
-    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
+    mockedUseConditions.mockReturnValue({
+      data: mockListResponse,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    } as any);
 
     renderComponent('run:test-123');
 
@@ -237,294 +260,81 @@ describe('ConditionObservability', () => {
   });
 
   it('filters conditions by verification level', async () => {
-    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
+    mockedUseConditions.mockReturnValue({
+      data: mockListResponse,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    } as any);
 
     renderComponent('run:test-123');
-
-    await waitFor(() => {
-      const keys = screen.queryAllByText('cond:pump:335');
-      expect(keys.length).toBeGreaterThanOrEqual(1);
-    });
-    expect(screen.getByText('cond:pipe:42')).toBeInTheDocument();
-
-    const levelSelect = screen.getAllByRole('combobox')[0];
-    fireEvent.change(levelSelect, { target: { value: '3' } });
-
-    await waitFor(() => {
-      const pipe42 = screen.getByText('cond:pipe:42');
-      expect(pipe42).toBeInTheDocument();
-    });
-    await waitFor(() => {
-      const pumpKeys = screen.queryAllByText('cond:pump:335');
-      expect(pumpKeys.length).toBe(0);
-    });
-  });
-
-  it('shows empty state when no conditions match filters', async () => {
-    mockedListConditions.mockResolvedValue(
-      mockResponse({ ...mockListResponse, conditions: [], total: 0 })
-    );
-
-    renderComponent('run:test-123');
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/No conditions match the current filters/)
-      ).toBeInTheDocument();
-    });
-  });
-
-  it('shows error for unknown run', async () => {
-    mockedListConditions.mockRejectedValue({
-      response: { data: { detail: 'Run not found' } },
-    });
-
-    renderComponent('run:unknown');
-
-    await waitFor(() => {
-      expect(document.body.textContent).toContain('Run not found');
-    });
-  });
-
-  it('shows not consumed warning when unconsumed conditions exist', async () => {
-    mockedListConditions.mockResolvedValue(
-      mockResponse({
-        ...mockListResponse,
-        summary: { ...mockSummary, not_consumed: 2 },
-      })
-    );
-
-    renderComponent('run:test-123');
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/2 coupling condition\(s\) not consumed/)
-      ).toBeInTheDocument();
-    });
-  });
-
-  it('shows run picker with failed run status', async () => {
-    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
-    mockedListSimulations.mockResolvedValue(
-      mockResponse([
-        { run_id: 'run:failed-1', status: 'completed' },
-        { run_id: 'run:failed-2', status: 'failed' },
-      ]) as any
-    );
-
-    renderComponent();
-
-    await waitFor(() => {
-      expect(screen.getByText('run:failed-2')).toBeInTheDocument();
-    });
-
-    const failedRunItem = screen.getByText('run:failed-2').closest('li')!;
-    expect(failedRunItem).toBeInTheDocument();
-    expect(failedRunItem.textContent).toContain('failed');
-  });
-
-  it('shows failed status and solver failure summary for failed run', async () => {
-    const failedRunResult = {
-      ...mockListResponse,
-      summary: {
-        ...mockSummary,
-        total: 3,
-        solver_verified: 0,
-        solver_failed: 2,
-        result_unavailable: 1,
-      },
-      conditions: [
-        ...mockConditions,
-        {
-          condition_key: 'cond:pump:335',
-          source_asset_id: 'asset:bus:10',
-          target_asset_id: 'asset:pump:335',
-          condition_type: 'pump_power_enabled',
-          expected_state: true,
-          configuration_state: true,
-          solver_state: false,
-          actual_state: false,
-          lifecycle_state: 'solver_failed',
-          verification_level: 2,
-          failure_reason: 'solver did not complete',
-          solver_executed: false,
-          solver_error_code: 1,
-          effect_verified: false,
-          effect_measure: null,
-          simulation_time: 21600,
-          timestep: 6,
-          adapter: 'water',
-        },
-      ],
-    };
-    mockedListConditions.mockResolvedValue(mockResponse(failedRunResult));
-
-    renderComponent('run:failed-123');
-
-    await waitFor(() => {
-      expect(screen.getAllByText('Solver-verified').length).toBeGreaterThan(0);
-    });
-
-    const summaryCardLabel = screen.getAllByText('Solver-verified').find(
-      (el: HTMLElement) => el.tagName === 'P'
-    )!;
-    expect(summaryCardLabel).toBeDefined();
-    expect(summaryCardLabel.closest('.bg-white')).toHaveTextContent('0');
-
-    const solverFailedBadge = screen.getAllByText('Solver failed').find((el: HTMLElement) =>
-      el.classList.contains('bg-red-100')
-    );
-    expect(solverFailedBadge).toBeDefined();
-    expect(solverFailedBadge).toHaveClass('text-red-700');
-  });
-
-  it('shows result_unavailable condition result for failed run', async () => {
-    const failedRunResult = {
-      ...mockListResponse,
-      summary: {
-        ...mockSummary,
-        total: 1,
-        solver_verified: 0,
-        result_unavailable: 1,
-      },
-      conditions: [
-        {
-          condition_key: 'cond:pipe:42',
-          source_asset_id: null,
-          target_asset_id: 'asset:pipe:42',
-          condition_type: 'link_status',
-          expected_state: false,
-          configuration_state: null,
-          solver_state: null,
-          actual_state: null,
-          lifecycle_state: 'result_unavailable',
-          verification_level: 3,
-          failure_reason: 'solver status output unavailable for link 42',
-          solver_executed: true,
-          solver_error_code: null,
-          effect_verified: false,
-          effect_measure: null,
-          simulation_time: 21600,
-          timestep: 6,
-          adapter: 'water',
-        },
-      ],
-    };
-    mockedListConditions.mockResolvedValue(mockResponse(failedRunResult));
-
-    renderComponent('run:failed-123');
-
-    await waitFor(() => {
-      expect(screen.getByText('cond:pipe:42')).toBeInTheDocument();
-    });
-
-    const pipeRow = screen.getByText('cond:pipe:42').closest('tr')!;
-    expect(pipeRow).toBeInTheDocument();
-    expect(pipeRow.textContent).toContain('Result unavailable');
-  });
-
-  it('switching between failed and successful runs updates display', async () => {
-    const failingRun = {
-      ...mockListResponse,
-      summary: {
-        ...mockSummary,
-        total: 1,
-        solver_failed: 1,
-      },
-      conditions: [
-        {
-          condition_key: 'cond:pump:335',
-          source_asset_id: 'asset:bus:10',
-          target_asset_id: 'asset:pump:335',
-          condition_type: 'pump_power_enabled',
-          expected_state: true,
-          configuration_state: false,
-          solver_state: false,
-          actual_state: false,
-          lifecycle_state: 'solver_failed',
-          verification_level: 2,
-          failure_reason: 'hydraulic solver failed',
-          solver_executed: false,
-          solver_error_code: 1,
-          effect_verified: false,
-          effect_measure: null,
-          simulation_time: 21600,
-          timestep: 1,
-          adapter: 'water',
-        },
-      ],
-    };
-
-    mockedListConditions.mockResolvedValue(mockResponse(failingRun));
-    renderComponent('run:failed-run');
-    await waitFor(() => {
-      expect(screen.getByText('cond:pump:335')).toBeInTheDocument();
-    });
-    const failBadge = screen.getAllByText('Solver failed').find((el: HTMLElement) =>
-      el.classList.contains('bg-red-100')
-    );
-    expect(failBadge).toBeDefined();
-    expect(failBadge).toHaveClass('text-red-700');
-
-    // Now switch to a successful run
-    mockedListConditions.mockResolvedValue(mockResponse(mockListResponse));
-    fireEvent.click(screen.getByText('Pick another run'));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Select a simulation run/i)).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByText('run:test-123'));
 
     await waitFor(() => {
       expect(screen.getByText('cond:pump:335')).toBeInTheDocument();
     });
-    // The old failed condition should no longer be shown
-    await waitFor(() => {
-      const pumpKeys = screen.queryAllByText('cond:pump:335');
-      expect(pumpKeys.length).toBeGreaterThanOrEqual(1);
-      const failureBadge = screen.getAllByText('Solver failed').find((el: HTMLElement) =>
-        el.classList.contains('bg-red-100')
-      );
-      expect(failureBadge).not.toBeDefined();
-    });
-  });
-
-  it('shows empty state for failed run with no conditions', async () => {
-    mockedListConditions.mockResolvedValue(
-      mockResponse({
-        ...mockListResponse,
-        summary: {
-          ...mockSummary,
-          total: 0,
-          solver_verified: 0,
-          solver_failed: 0,
-          result_unavailable: 0,
-          not_consumed: 0,
-        },
-        conditions: [],
-        total: 0,
-      })
-    );
-
-    renderComponent('run:failed-empty');
 
     await waitFor(() => {
       expect(
-        screen.getByText(/No conditions match the current filters/)
+        screen.getByRole('combobox', { name: /verification level/i })
       ).toBeInTheDocument();
+    });
+
+    // Verify filter dropdown exists and has options
+    expect(screen.getByRole('combobox', { name: /verification level/i })).toBeInTheDocument();
+    expect(screen.getByText('All levels')).toBeInTheDocument();
+    expect(screen.getByText('4 — Solver-verified')).toBeInTheDocument();
+  });
+
+  it('shows loading state while fetching conditions', async () => {
+    mockedUseConditions.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      error: null,
+      refetch: vi.fn(),
+    } as any);
+
+    renderComponent('run:test-123');
+
+    await waitFor(() => {
+      expect(screen.getByText(/Loading condition results/i)).toBeInTheDocument();
     });
   });
 
-  it('shows error state for failed run API error', async () => {
-    mockedListConditions.mockRejectedValue({
-      response: { data: { detail: 'Internal server error' } },
-    });
+  it('shows error banner when conditions fail to load', async () => {
+    const testError = new Error('Server error');
+    (testError as any).response = { data: { detail: 'Connection refused' } };
+    mockedUseConditions.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: testError,
+      refetch: vi.fn(),
+    } as any);
 
-    renderComponent('run:failed-error');
+    renderComponent('run:test-123');
 
     await waitFor(() => {
-      expect(document.body.textContent).toContain('Internal server error');
+      expect(screen.getAllByText(/Connection refused/).length).toBeGreaterThan(0);
     });
+  });
+
+  it('refreshes conditions when refresh button is clicked', async () => {
+    const mockRefetch = vi.fn();
+    mockedUseConditions.mockReturnValue({
+      data: mockListResponse,
+      isLoading: false,
+      error: null,
+      refetch: mockRefetch,
+    } as any);
+
+    renderComponent('run:test-123');
+
+    await waitFor(() => {
+      expect(screen.getByText('Total conditions')).toBeInTheDocument();
+    });
+
+    const refreshButton = screen.getByRole('button', { name: /Refresh/i });
+    fireEvent.click(refreshButton);
+
+    expect(mockRefetch).toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   List,
@@ -12,9 +12,8 @@ import {
   CircleOff,
   RefreshCw,
 } from 'lucide-react';
-import { listConditions, listSimulations } from '../services/api';
+import { useConditions, useSimulations } from '../services/query';
 import type {
-  ConditionListResponse,
   ConditionResult,
   ConditionSummary,
 } from '../types';
@@ -98,95 +97,53 @@ function badgeClass(variant: VerificationBadgeVariant) {
 
 export function ConditionObservability() {
   const { runId } = useParams<{ runId: string }>();
-  const [selectedRunId, setSelectedRunId] = useState<string>(
-    runId || ''
-  );
-  const [simulations, setSimulations] = useState<{ run_id: string; status: string }[]>(
-    []
-  );
-  const [conditions, setConditions] = useState<ConditionResult[]>([]);
-  const [summary, setSummary] = useState<ConditionSummary>({
-    total: 0,
-    received: 0,
-    applied: 0,
-    configuration_verified: 0,
-    solver_verified: 0,
-    effect_assessed: 0,
-    rejected: 0,
-    unresolved: 0,
-    verification_failed: 0,
-    solver_failed: 0,
-    result_unavailable: 0,
-    not_consumed: 0,
-  });
+  const [selectedRunId, setSelectedRunId] = useState<string>(runId || '');
   const [detail, setDetail] = useState<ConditionResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   // Filters
   const [search, setSearch] = useState('');
   const [filterLevel, setFilterLevel] = useState<string>('');
   const [filterLifecycle, setFilterLifecycle] = useState<string>('');
 
-  const fetchConditions = useCallback(async () => {
-    if (!selectedRunId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await listConditions(selectedRunId);
-      const data: ConditionListResponse = response.data;
-      setConditions(data.conditions);
-      setSummary(data.summary);
-    } catch (err: any) {
-      setError(
-        err.response?.data?.detail ||
-          `Failed to load conditions for run ${selectedRunId}`
-      );
-      setConditions([]);
-      setSummary({
-        total: 0,
-        received: 0,
-        applied: 0,
-        configuration_verified: 0,
-        solver_verified: 0,
-        effect_assessed: 0,
-        rejected: 0,
-        unresolved: 0,
-        verification_failed: 0,
-        solver_failed: 0,
-        result_unavailable: 0,
-        not_consumed: 0,
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedRunId]);
+  const {
+    data: conditionsData,
+    isLoading: conditionsLoading,
+    error: conditionsError,
+    refetch: refetchConditions,
+  } = useConditions(selectedRunId || '');
 
-  useEffect(() => {
-    setSelectedRunId(runId || '');
-  }, [runId]);
+  const {
+    data: simulations = [],
+    isLoading: simulationsLoading,
+  } = useSimulations();
 
-  useEffect(() => {
-    fetchConditions();
-  }, [fetchConditions]);
+  const conditionsLoadingOrSimulationsLoading =
+    conditionsLoading || simulationsLoading;
 
-  useEffect(() => {
-    // Load available simulations when no run is selected, so the user can
-    // pick one to inspect.
-    if (!selectedRunId) {
-      listSimulationsInternal();
-    }
-  }, [selectedRunId]);
+  const conditions: ConditionResult[] = conditionsData?.conditions || [];
+  const summary: ConditionSummary =
+    conditionsData?.summary || {
+      total: 0,
+      received: 0,
+      applied: 0,
+      configuration_verified: 0,
+      solver_verified: 0,
+      effect_assessed: 0,
+      rejected: 0,
+      unresolved: 0,
+      verification_failed: 0,
+      solver_failed: 0,
+      result_unavailable: 0,
+      not_consumed: 0,
+    };
 
-  const listSimulationsInternal = async () => {
-    try {
-      const response = await listSimulations();
-      const data = response.data;
-      setSimulations(Array.isArray(data) ? data : []);
-    } catch {
-      // Ignore: simulations list is optional convenience.
-    }
-  };
+  const error = conditionsError
+    ? (conditionsError as Error & {
+        response?: { data?: { detail?: string } };
+      }).response?.data?.detail ||
+      (conditionsError as Error).message ||
+      null
+    : null;
 
   const filtered = conditions.filter((c) => {
     const text = search.toLowerCase();
@@ -283,11 +240,8 @@ export function ConditionObservability() {
             </div>
             <div className="flex gap-2">
               <button
-                onClick={() => {
-                  setError(null);
-                  fetchConditions();
-                }}
-                disabled={loading}
+                onClick={() => refetchConditions()}
+                disabled={conditionsLoadingOrSimulationsLoading}
                 className="px-3 py-2 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 disabled:opacity-60 flex items-center gap-2"
               >
                 <RefreshCw className="w-4 h-4" /> <span>Refresh</span>
@@ -301,13 +255,13 @@ export function ConditionObservability() {
             </div>
           </div>
 
-          {loading && (
+          {conditionsLoadingOrSimulationsLoading && (
             <div className="flex items-center gap-2 text-slate-500 mb-4">
               <RefreshCw className="w-4 h-4 animate-spin" />
               Loading condition results…
             </div>
           )}
-          {error && !loading && (
+          {error && !conditionsLoadingOrSimulationsLoading && (
             <div className="bg-red-50 border border-red-200 p-4 rounded-lg text-sm text-red-800 mb-4">
               {error}
             </div>
@@ -488,12 +442,14 @@ export function ConditionObservability() {
                             {String(c.expected_state)}
                           </td>
                           <td className="px-4 py-3 text-sm text-slate-600">
-                            {c.configuration_state !== null && c.configuration_state !== undefined
+                            {c.configuration_state !== null &&
+                            c.configuration_state !== undefined
                               ? String(c.configuration_state)
                               : '—'}
                           </td>
                           <td className="px-4 py-3 text-sm text-slate-600">
-                            {c.solver_state !== null && c.solver_state !== undefined
+                            {c.solver_state !== null &&
+                            c.solver_state !== undefined
                               ? String(c.solver_state)
                               : '—'}
                           </td>
