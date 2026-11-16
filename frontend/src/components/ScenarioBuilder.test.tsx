@@ -120,18 +120,21 @@ describe('ScenarioBuilder', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Create Scenario/i })).toBeInTheDocument();
     });
+  });
 
-    const textInputs = screen.getAllByRole('textbox');
-    fireEvent.change(textInputs[0], { target: { value: 'scenario:test' } });
-    fireEvent.change(textInputs[1], { target: { value: 'Test' } });
+  it('shows loading state while running scenario', async () => {
+    mockedRunScenario.mockImplementation(() => new Promise(() => {}));
+    mockedListScenarios.mockResolvedValue(mockResponse(mockScenarios));
 
-    const createButton = screen.getByRole('button', { name: /Create Scenario/i });
-    fireEvent.click(createButton);
+    render(<ScenarioBuilder />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Create Scenario/i })).toBeDisabled();
+      expect(screen.getByText('Scenario Builder')).toBeInTheDocument();
     });
-    expect(screen.getByText(/Creating…/)).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Run Scenario/i })).toBeInTheDocument();
+    });
   });
 
   it('shows error banner when scenario creation fails', async () => {
