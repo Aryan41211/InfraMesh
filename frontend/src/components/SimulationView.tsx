@@ -1,5 +1,9 @@
 import { useState } from 'react';
 import { Play, RefreshCw } from 'lucide-react';
+import ReactECharts from 'echarts-for-react';
+import 'echarts/lib/chart/bar';
+import 'echarts/lib/component/tooltip';
+import 'echarts/lib/component/title';
 import {
   useRunSimulation,
   useSimulation,
@@ -281,10 +285,69 @@ export function SimulationView() {
                   {runDetail.manifest_hash}
                 </div>
               </div>
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
+                  Run Metrics
+                </h3>
+                <div className="h-64 w-full">
+                  <ReactECharts
+                    option={runMetricsOption(runDetail)}
+                    style={{ height: '200px', width: '100%' }}
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>
       )}
     </div>
   );
+}
+
+function runMetricsOption(runDetail: any): any {
+  return {
+    title: {
+      text: 'Simulation Run Metrics',
+      left: 'center',
+      textStyle: { fontSize: 14, fontWeight: 600 },
+    },
+    tooltip: { trigger: 'axis' },
+    xAxis: {
+      type: 'category',
+      data: ['Events Processed', 'Simulation End Time (s)'],
+      axisLabel: { fontSize: 12 },
+    },
+    yAxis: {
+      type: 'value',
+      axisLabel: { fontSize: 12 },
+    },
+    series: [
+      {
+        name: 'Value',
+        type: 'bar',
+        data: [
+          {
+            value: runDetail.events_processed,
+            itemStyle: { color: '#2563eb' },
+          },
+          {
+            value: runDetail.simulation_end_time,
+            itemStyle: { color: '#1d4ed8' },
+          },
+        ],
+        barWidth: '40%',
+        label: {
+          show: true,
+          position: 'top',
+          fontSize: 12,
+        },
+      },
+    ],
+    grid: {
+      left: '10%',
+      right: '10%',
+      bottom: '15%',
+      top: '20%',
+    },
+  };
 }
