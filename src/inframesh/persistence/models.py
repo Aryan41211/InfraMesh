@@ -55,6 +55,9 @@ class SimulationRun(Base):
     simulation_start_time: Mapped[float] = mapped_column(Float, nullable=False)
     simulation_end_time: Mapped[float] = mapped_column(Float, nullable=False)
     macro_step_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    artefact_manifest: Mapped[Optional[dict[str, Any]]] = mapped_column(
+        JSON, nullable=True
+    )
     status: Mapped[str] = mapped_column(String, nullable=False)
     error_class: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     dependency_evaluations: Mapped[int] = mapped_column(
