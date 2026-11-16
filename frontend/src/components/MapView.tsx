@@ -60,7 +60,9 @@ export function MapView() {
     try {
       const map = new maplibregl.Map({
         container: mapRef.current,
-        style: 'https://demotiles.maplibre.org/style.json',
+        style:
+          import.meta.env.VITE_MAPLIBRE_STYLE_URL ||
+          'https://demotiles.maplibre.org/style.json',
         center: DEFAULT_CENTER,
         zoom: DEFAULT_ZOOM,
         interactive: true,
