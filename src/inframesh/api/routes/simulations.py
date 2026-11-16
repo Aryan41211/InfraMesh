@@ -17,6 +17,14 @@ from inframesh.adapters.water import WaterAdapter
 from inframesh.domain.dependency import Dependency, DependencyResponse
 from inframesh.domain.ids import AssetId, DependencyId
 from inframesh.domain.units import KILOWATT, KILOPASCAL, UNITLESS
+from inframesh.persistence.database import SessionLocal
+from inframesh.persistence.repository import (
+    create_adapter,
+    create_run,
+    get_run,
+    list_runs as repo_list_runs,
+)
+from inframesh.persistence.models import SimulationRun
 from inframesh.simulation.coordinator import (
     SimulationCoordinator,
     CoordinatorConfig,
@@ -67,6 +75,22 @@ async def register_adapter(name: str) -> dict[str, Any]:
         )
 
     _adapters[name] = adapter
+
+    # Persist adapter metadata durably.
+    db = SessionLocal()
+    try:
+        create_adapter(
+            db,
+            {
+                "name": name,
+                "solver_name": adapter.solver_name,
+                "domain": adapter.domain.value,
+                "status": adapter.status.value,
+                "port_count": len(result.ports),
+            },
+        )
+    finally:
+        db.close()
 
     return {
         "name": name,
@@ -236,30 +260,22 @@ async def add_dependency(payload: dict[str, Any]) -> dict[str, Any]:
     except RuntimeError as exc:
         manifest = coordinator.manifest()
         run_id = manifest.run_id
-        _runs[run_id] = {
-            "manifest": manifest,
-            "status": coordinator.status.value,
-            "dependency_evaluations": len(coordinator.dependency_evaluations),
-            "port_availability": {
-                str(pid): avail
-                for pid, avail in coordinator.port_availability.items()
-            },
-        }
+        db = SessionLocal()
+        try:
+            create_run(db, manifest.to_dict())
+        finally:
+            db.close()
         raise HTTPException(
             status_code=400,
             detail={"error": str(exc), "run_id": run_id},
         )
 
     run_id = manifest.run_id
-    _runs[run_id] = {
-        "manifest": manifest,
-        "status": coordinator.status.value,
-        "dependency_evaluations": len(coordinator.dependency_evaluations),
-        "port_availability": {
-            str(pid): avail
-            for pid, avail in coordinator.port_availability.items()
-        },
-    }
+    db = SessionLocal()
+    try:
+        create_run(db, manifest.to_dict())
+    finally:
+        db.close()
 
     return {
         "run_id": run_id,
@@ -299,25 +315,24 @@ async def run_simulation(
     try:
         manifest = coordinator.run(scenario_hash="api-run")
     except RuntimeError as exc:
-        # A failed run still produces a partial manifest via the
-        # coordinator. Store it so the run remains retrievable and the
-        # failure is observable through the API rather than silently lost.
         manifest = coordinator.manifest()
         run_id = manifest.run_id
-        _runs[run_id] = {
-            "manifest": manifest,
-            "status": coordinator.status.value,
-        }
+        db = SessionLocal()
+        try:
+            create_run(db, manifest.to_dict())
+        finally:
+            db.close()
         raise HTTPException(
             status_code=400,
             detail={"error": str(exc), "run_id": run_id},
         )
 
     run_id = manifest.run_id
-    _runs[run_id] = {
-        "manifest": manifest,
-        "status": coordinator.status.value,
-    }
+    db = SessionLocal()
+    try:
+        create_run(db, manifest.to_dict())
+    finally:
+        db.close()
 
     return {
         "run_id": run_id,
@@ -331,31 +346,37 @@ async def run_simulation(
 @router.get("/{run_id}", response_model=dict[str, Any])
 async def get_simulation(run_id: str) -> dict[str, Any]:
     """Get a simulation run by ID."""
-    if run_id not in _runs:
+    db = SessionLocal()
+    try:
+        run = get_run(db, run_id)
+    finally:
+        db.close()
+    if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
-    run = _runs[run_id]
-    manifest = run["manifest"]
     response = {
-        "run_id": run_id,
-        "status": run["status"],
-        "manifest": manifest.to_dict(),
+        "run_id": run.run_id,
+        "status": run.status,
+        "manifest": {
+            column.name: getattr(run, column.name)
+            for column in SimulationRun.__table__.columns
+        },
     }
-    # Include dependency propagation details if available.
-    if "dependency_evaluations" in run:
-        response["dependency_evaluations"] = run["dependency_evaluations"]
-    if "port_availability" in run:
-        response["port_availability"] = run["port_availability"]
     return response
 
 
 @router.get("/", response_model=list[dict[str, Any]])
 async def list_simulations() -> list[dict[str, Any]]:
     """List all simulation runs."""
+    db = SessionLocal()
+    try:
+        runs = repo_list_runs(db)
+    finally:
+        db.close()
     return [
         {
-            "run_id": run_id,
-            "status": run["status"],
-            "manifest_hash": run["manifest"].manifest_hash(),
+            "run_id": run.run_id,
+            "status": run.status,
+            "manifest_hash": run.manifest_hash,
         }
-        for run_id, run in _runs.items()
+        for run in runs
     ]
