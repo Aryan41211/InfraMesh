@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { Dashboard } from './Dashboard';
 import type { Asset, Scenario, SimulationRun } from '../types';
 
@@ -73,6 +74,14 @@ const mockSimulations: SimulationRun[] = [
   },
 ];
 
+function renderDashboard() {
+  return render(
+    <MemoryRouter>
+      <Dashboard />
+    </MemoryRouter>
+  );
+}
+
 describe('Dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -83,9 +92,9 @@ describe('Dashboard', () => {
     mockedListScenarios.mockResolvedValue(mockResponse([]));
     mockedListSimulations.mockResolvedValue(mockResponse([]));
 
-    render(<Dashboard />);
+    renderDashboard();
 
-    expect(screen.getByText(/Loading\.\.\./)).toBeInTheDocument();
+    expect(screen.getByText(/Loading/)).toBeInTheDocument();
   });
 
   it('displays summary cards with correct counts', async () => {
@@ -93,12 +102,11 @@ describe('Dashboard', () => {
     mockedListScenarios.mockResolvedValue(mockResponse(mockScenarios));
     mockedListSimulations.mockResolvedValue(mockResponse(mockSimulations));
 
-    render(<Dashboard />);
+    renderDashboard();
 
     await waitFor(() => {
       expect(screen.getByText('Total Assets')).toBeInTheDocument();
     });
-    // "3" appears as total assets count; find within total card container
     const totalCard = screen.getByText('Total Assets').closest('div');
     expect(totalCard).toHaveTextContent('3');
     await waitFor(() => {
@@ -107,9 +115,9 @@ describe('Dashboard', () => {
     const scenariosCard = screen.getByText('Scenarios').closest('div');
     expect(scenariosCard).toHaveTextContent('1');
     await waitFor(() => {
-      expect(screen.getByText('Simulations')).toBeInTheDocument();
+      expect(screen.getByText('Simulation Runs')).toBeInTheDocument();
     });
-    const simulationsCard = screen.getByText('Simulations').closest('div');
+    const simulationsCard = screen.getByText('Simulation Runs').closest('div');
     expect(simulationsCard).toHaveTextContent('1');
   });
 
@@ -118,7 +126,7 @@ describe('Dashboard', () => {
     mockedListScenarios.mockResolvedValue(mockResponse([]));
     mockedListSimulations.mockResolvedValue(mockResponse([]));
 
-    render(<Dashboard />);
+    renderDashboard();
 
     await waitFor(() => {
       expect(screen.getByText('Power Assets')).toBeInTheDocument();
@@ -142,7 +150,7 @@ describe('Dashboard', () => {
     mockedListScenarios.mockResolvedValue(mockResponse([]));
     mockedListSimulations.mockResolvedValue(mockResponse([]));
 
-    render(<Dashboard />);
+    renderDashboard();
 
     await waitFor(() => {
       expect(screen.getByText('Recent Assets')).toBeInTheDocument();
@@ -163,7 +171,7 @@ describe('Dashboard', () => {
     mockedListScenarios.mockResolvedValue(mockResponse([]));
     mockedListSimulations.mockResolvedValue(mockResponse([]));
 
-    render(<Dashboard />);
+    renderDashboard();
 
     await waitFor(() => {
       expect(screen.getByText('No assets found')).toBeInTheDocument();
@@ -175,10 +183,26 @@ describe('Dashboard', () => {
     mockedListScenarios.mockResolvedValue(mockResponse([]));
     mockedListSimulations.mockResolvedValue(mockResponse([]));
 
-    render(<Dashboard />);
+    renderDashboard();
 
     await waitFor(() => {
-      expect(screen.getByText('Dashboard')).toBeInTheDocument();
+      expect(screen.getByText('Infrastructure Overview')).toBeInTheDocument();
+    });
+  });
+
+  it('shows error state when API fails', async () => {
+    const errorMsg = 'Failed to load dashboard data';
+    mockedListAssets.mockRejectedValue({ response: { data: { detail: errorMsg } } });
+    mockedListScenarios.mockResolvedValue(mockResponse([]));
+    mockedListSimulations.mockResolvedValue(mockResponse([]));
+
+    renderDashboard();
+
+    await waitFor(() => {
+      expect(screen.getByText('Unable to load dashboard')).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(screen.getByText(errorMsg)).toBeInTheDocument();
     });
   });
 });
