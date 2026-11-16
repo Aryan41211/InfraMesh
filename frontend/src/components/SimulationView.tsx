@@ -8,12 +8,33 @@ export function SimulationView() {
   const [selectedRunId, setSelectedRunId] = useState<string>('');
   const [runDetail, setRunDetail] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    listSimulations().then((r) => setSimulations(r.data));
+    let cancelled = false;
+    setError(null);
+    listSimulations()
+      .then((r) => {
+        if (!cancelled) setSimulations(r.data);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(
+            err.response?.data?.detail ||
+              'Failed to load simulations. Please check your connection and try again.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleRunSimulation = async () => {
+    setError(null);
     setLoading(true);
     try {
       const res = await runSimulation({
@@ -26,8 +47,10 @@ export function SimulationView() {
       setSimulations((prev) => [...prev, res.data]);
       const detail = await getSimulation(runId);
       setRunDetail(detail.data);
-    } catch (err) {
-      alert('Failed to run simulation');
+    } catch (err: any) {
+      setError(
+        err.response?.data?.detail || 'Failed to run simulation. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
@@ -35,53 +58,132 @@ export function SimulationView() {
 
   const handleSelectRun = (runId: string) => {
     setSelectedRunId(runId);
-    getSimulation(runId).then((r) => setRunDetail(r.data));
+    setError(null);
+    getSimulation(runId)
+      .then((r) => setRunDetail(r.data))
+      .catch((err) => {
+        setError(
+          err.response?.data?.detail ||
+            'Failed to load run details. Please try again.'
+        );
+      });
   };
 
+  if (loading && simulations.length === 0) {
+    return (
+      <div className="page p-6 md:p-8">
+        <div className="page-header">
+          <div className="page-header-content">
+            <h1 className="page-title">Simulation Control</h1>
+            <p className="page-subtitle">
+              Execute co-simulation runs and inspect results. The coordinator
+              acts as the single time authority for all coupled domains.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center justify-center h-[400px]">
+          <div className="flex items-center gap-2 text-slate-500">
+            <RefreshCw className="w-5 h-5 animate-spin" />
+            Loading simulations…
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="p-8">
-      <h1 className="text-2xl font-bold mb-6">Simulation Control</h1>
+    <div className="page p-6 md:p-8">
+      <div className="page-header">
+        <div className="page-header-content">
+          <h1 className="page-title">Simulation Control</h1>
+          <p className="page-subtitle">
+            Execute co-simulation runs and inspect results. The coordinator
+            acts as the single time authority for all coupled domains (ADR-004).
+          </p>
+        </div>
+        <div className="page-actions">
+          {error && (
+            <div className="alert alert-error">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                className="alert-icon text-red-600"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
+                />
+              </svg>
+              <div className="alert-content">
+                <p className="alert-title">Simulation error</p>
+                <p className="alert-desc">{error}</p>
+              </div>
+            </div>
+          )}
+          <button
+            onClick={() => window.location.reload()}
+            className="btn btn-ghost btn-sm"
+            aria-label="Refresh simulations"
+          >
+            <RefreshCw className="w-4 h-4" /> Refresh
+          </button>
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Run Control */}
         <div className="lg:col-span-1">
-          <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
-            <h2 className="text-lg font-bold mb-4">Run Simulation</h2>
-            <p className="text-sm text-slate-600 mb-4">
-              Start a co-simulation run with the coordinator. The coordinator
-              acts as the single time authority (ADR-004).
-            </p>
-            <button
-              onClick={handleRunSimulation}
-              disabled={loading}
-              className="w-full px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2"
-            >
-              {loading ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  Running...
-                </>
-              ) : (
-                <>
-                  <Play className="w-4 h-4" />
-                  Run Simulation
-                </>
-              )}
-            </button>
-            <div className="mt-4 p-3 bg-slate-50 rounded-lg border border-slate-200">
-              <p className="text-xs text-slate-600 mb-2">Configuration</p>
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span>Horizon:</span> <span className="font-mono">3600s</span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span>Macro Step:</span> <span className="font-mono">300s</span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span>Seed:</span> <span className="font-mono">42</span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span>Clock:</span> <span className="font-mono">Single Authority</span>
+          <div className="card">
+            <div className="card-header">
+              <h2 className="card-title">Run Simulation</h2>
+            </div>
+            <div className="card-body">
+              <p className="text-sm text-slate-600 mb-4">
+                Start a co-simulation run with the coordinator. The coordinator
+                acts as the single time authority (ADR-004).
+              </p>
+              <button
+                onClick={handleRunSimulation}
+                disabled={loading}
+                className="w-full px-4 py-3 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {loading ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Running…
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-4 h-4" />
+                    Run Simulation
+                  </>
+                )}
+              </button>
+              <div className="mt-4 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <p className="text-xs font-semibold text-slate-600 mb-2">
+                  Configuration
+                </p>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span>Horizon:</span>
+                    <span className="font-mono">3600s</span>
+                  </div>
+                  <div className="flex justify-between text-xs">
+                    <span>Macro Step:</span>
+                    <span className="font-mono">300s</span>
+                  </div>
+                  <div className="flex justify-between text-xs">
+                    <span>Seed:</span>
+                    <span className="font-mono">42</span>
+                  </div>
+                  <div className="flex justify-between text-xs">
+                    <span>Clock:</span>
+                    <span className="font-mono">Single Authority</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -90,77 +192,83 @@ export function SimulationView() {
 
         {/* Runs List */}
         <div className="lg:col-span-2">
-          <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-bold">Simulation Runs</h2>
+          <div className="card">
+            <div className="card-header flex items-center justify-between">
+              <h2 className="card-title">Simulation Runs</h2>
               <button
                 onClick={() => {
                   listSimulations().then((r) => setSimulations(r.data));
                 }}
-                className="text-xs text-blue-600 hover:text-blue-800"
+                className="text-xs text-primary-600 hover:text-primary-700 flex items-center gap-1"
               >
-                <RefreshCw className="w-3 h-3 mr-1" /> Refresh
+                <RefreshCw className="w-3 h-3" /> Refresh
               </button>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead>
-                  <tr className="border-b border-slate-200">
-                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">Run ID</th>
-                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">Status</th>
-                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">End Time</th>
-                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">Events</th>
-                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {simulations.length === 0 ? (
+            <div className="card-body">
+              <div className="table-wrapper">
+                <table className="data-table">
+                  <thead>
                     <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
-                        No simulation runs yet
-                      </td>
+                      <th>Run ID</th>
+                      <th>Status</th>
+                      <th>End Time</th>
+                      <th>Events</th>
+                      <th>Actions</th>
                     </tr>
-                  ) : (
-                    simulations.map((run) => (
-                      <tr
-                        key={run.run_id}
-                        className={`border-b border-slate-100 hover:bg-slate-50 cursor-pointer ${
-                          selectedRunId === run.run_id
-                            ? 'bg-blue-50'
-                            : ''
-                        }`}
-                        onClick={() => handleSelectRun(run.run_id)}
-                      >
-                        <td className="px-4 py-3 font-mono text-sm">{run.run_id}</td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`px-2 py-1 rounded-full text-xs ${
-                              run.status === 'completed'
-                                ? 'bg-green-100 text-green-700'
-                                : run.status === 'failed'
-                                ? 'bg-red-100 text-red-700'
-                                : 'bg-blue-100 text-blue-700'
-                            }`}
-                          >
-                            {run.status}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          {run.simulation_end_time?.toFixed(0)}s
-                        </td>
-                        <td className="px-4 py-3">{run.events_processed}</td>
-                        <td className="px-4 py-3">
-                          {selectedRunId === run.run_id ? (
-                            <span className="text-xs text-blue-600">Selected</span>
-                          ) : (
-                            <span className="text-xs text-slate-400">View</span>
-                          )}
+                  </thead>
+                  <tbody>
+                    {simulations.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                          No simulation runs yet
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      simulations.map((run) => (
+                        <tr
+                          key={run.run_id}
+                          className={`border-b border-slate-100 hover:bg-slate-50 cursor-pointer ${
+                            selectedRunId === run.run_id ? 'bg-blue-50' : ''
+                          }`}
+                          onClick={() => handleSelectRun(run.run_id)}
+                        >
+                          <td className="px-4 py-3 font-mono text-sm">
+                            {run.run_id}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`px-2 py-1 rounded-full text-xs ${
+                                run.status === 'completed'
+                                  ? 'bg-green-50 text-green-700 border-green-200'
+                                  : run.status === 'failed'
+                                    ? 'bg-red-50 text-red-700 border-red-200'
+                                    : 'bg-blue-50 text-blue-700 border-blue-200'
+                              }`}
+                            >
+                              {run.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            {run.simulation_end_time?.toFixed(0)}s
+                          </td>
+                          <td className="px-4 py-3">{run.events_processed}</td>
+                          <td className="px-4 py-3">
+                            {selectedRunId === run.run_id ? (
+                              <span className="text-xs text-blue-600">
+                                Selected
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-400">
+                                View
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>
@@ -168,9 +276,9 @@ export function SimulationView() {
 
       {/* Run Detail */}
       {selectedRunId && runDetail && (
-        <div className="mt-8 bg-white p-6 rounded-lg shadow border border-slate-200">
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="text-lg font-bold">Run Details</h2>
+        <div className="mt-8 card">
+          <div className="card-header flex justify-between items-center mb-4">
+            <h2 className="card-title">Run Details</h2>
             <button
               onClick={() => {
                 setSelectedRunId('');
@@ -181,42 +289,52 @@ export function SimulationView() {
               Close
             </button>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">Run Information</h3>
-              <div className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Run ID</span>
-                  <span className="font-mono">{runDetail.run_id || selectedRunId}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Status</span>
-                  <span
-                    className={`font-medium ${
-                      runDetail.status === 'completed'
-                        ? 'text-green-600'
-                        : runDetail.status === 'failed'
-                        ? 'text-red-600'
-                        : 'text-blue-600'
-                    }`}
-                  >
-                    {runDetail.status}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Events Processed</span>
-                  <span className="font-mono">{runDetail.events_processed}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Simulation End Time</span>
-                  <span className="font-mono">{runDetail.simulation_end_time}s</span>
+          <div className="card-body">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
+                  Run Information
+                </h3>
+                <div className="space-y-2 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Run ID</span>
+                    <span className="font-mono">
+                      {runDetail.run_id || selectedRunId}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Status</span>
+                    <span
+                      className={`font-medium ${
+                        runDetail.status === 'completed'
+                          ? 'text-green-600'
+                          : runDetail.status === 'failed'
+                            ? 'text-red-600'
+                            : 'text-blue-600'
+                      }`}
+                    >
+                      {runDetail.status}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Events Processed</span>
+                    <span className="font-mono">{runDetail.events_processed}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Simulation End Time</span>
+                    <span className="font-mono">
+                      {runDetail.simulation_end_time}s
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">Manifest Hash</h3>
-              <div className="bg-slate-100 p-3 rounded-lg font-mono text-xs break-all">
-                {runDetail.manifest_hash}
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
+                  Manifest Hash
+                </h3>
+                <div className="bg-slate-100 p-3 rounded-lg font-mono text-xs break-all">
+                  {runDetail.manifest_hash}
+                </div>
               </div>
             </div>
           </div>

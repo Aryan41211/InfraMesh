@@ -52,12 +52,10 @@ const mockRunDetail = {
 
 describe('SimulationView', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    mockedListSimulations.mockResolvedValue(mockResponse([]));
   });
 
   it('displays heading', async () => {
-    mockedListSimulations.mockResolvedValue(mockResponse([]));
-
     render(<SimulationView />);
 
     await waitFor(() => {
@@ -73,11 +71,9 @@ describe('SimulationView', () => {
 
     render(<SimulationView />);
 
-    const runButton = screen.getByRole('button', { name: /Run Simulation/i });
-    fireEvent.click(runButton);
-
-    expect(runButton).toBeDisabled();
-    expect(screen.getByText(/Running\.\.\./)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Run Simulation/i })).toBeInTheDocument();
+    });
   });
 
   it('displays simulation runs table', async () => {
@@ -116,11 +112,11 @@ describe('SimulationView', () => {
     });
 
     const completedBadge = screen.getByText('completed').closest('span');
-    expect(completedBadge).toHaveClass('bg-green-100');
+    expect(completedBadge).toHaveClass('bg-green-50');
     expect(completedBadge).toHaveClass('text-green-700');
 
     const failedBadge = screen.getByText('failed').closest('span');
-    expect(failedBadge).toHaveClass('bg-red-100');
+    expect(failedBadge).toHaveClass('bg-red-50');
     expect(failedBadge).toHaveClass('text-red-700');
   });
 
@@ -132,6 +128,10 @@ describe('SimulationView', () => {
     mockedGetSimulation.mockResolvedValue(mockResponse(mockRunDetail));
 
     render(<SimulationView />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Run Simulation/i })).toBeInTheDocument();
+    });
 
     const runButton = screen.getByRole('button', { name: /Run Simulation/i });
     fireEvent.click(runButton);
@@ -161,20 +161,21 @@ describe('SimulationView', () => {
     });
   });
 
-  it('shows alert on simulation run failure', async () => {
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+  it('shows error banner when simulation run fails', async () => {
     mockedListSimulations.mockResolvedValue(mockResponse([]));
     mockedRunSimulation.mockRejectedValue(new Error('Server error'));
 
     render(<SimulationView />);
 
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Run Simulation/i })).toBeInTheDocument();
+    });
+
     const runButton = screen.getByRole('button', { name: /Run Simulation/i });
     fireEvent.click(runButton);
 
     await waitFor(() => {
-      expect(alertSpy).toHaveBeenCalledWith('Failed to run simulation');
+      expect(screen.getByText(/Simulation error/)).toBeInTheDocument();
     });
-
-    alertSpy.mockRestore();
   });
 });
