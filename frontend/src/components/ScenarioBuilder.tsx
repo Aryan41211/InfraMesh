@@ -1,11 +1,15 @@
 import { useState } from 'react';
 import { Play, List, RefreshCw } from 'lucide-react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import {
   useScenarios,
   useCreateScenario,
   useAddScenarioEvent,
   useRunScenario,
 } from '../services/query';
+import { scenarioSchema, scenarioEventSchema } from '../services/validation';
+import type { ScenarioFormData, ScenarioEventFormData } from '../services/validation';
 import type { ScenarioEvent } from '../types';
 
 export function ScenarioBuilder() {
@@ -19,32 +23,39 @@ export function ScenarioBuilder() {
   const addScenarioEventMutation = useAddScenarioEvent();
   const runScenarioMutation = useRunScenario();
 
-  const [newScenario, setNewScenario] = useState({
-    scenario_id: '',
-    title: '',
-    description: '',
-    horizon_seconds: 3600,
-    macro_step_seconds: 300,
+  const scenarioForm = useForm<ScenarioFormData>({
+    resolver: zodResolver(scenarioSchema) as any,
+    defaultValues: {
+      scenario_id: '',
+      title: '',
+      description: '',
+      horizon_seconds: 3600,
+      macro_step_seconds: 300,
+    },
   });
-  const [newEvent, setNewEvent] = useState({
-    event_id: '',
-    simulation_time: 0,
-    event_type: 'power_disruption' as const,
-    target_asset_id: '',
+
+  const eventForm = useForm<ScenarioEventFormData>({
+    resolver: zodResolver(scenarioEventSchema) as any,
+    defaultValues: {
+      event_id: '',
+      simulation_time: 0,
+      event_type: 'power_disruption',
+      target_asset_id: '',
+    },
   });
+
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>('');
   const [events, setEvents] = useState<ScenarioEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleCreateScenario = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreateScenario = async (data: ScenarioFormData) => {
     setError(null);
     setLoading(true);
     try {
-      const res = await createScenarioMutation.mutateAsync(newScenario);
+      const res = await createScenarioMutation.mutateAsync(data);
       setSelectedScenarioId(res.scenario_id);
-      setNewScenario({
+      scenarioForm.reset({
         scenario_id: '',
         title: '',
         description: '',
@@ -61,18 +72,17 @@ export function ScenarioBuilder() {
     }
   };
 
-  const handleAddEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleAddEvent = async (data: ScenarioEventFormData) => {
     setError(null);
     if (!selectedScenarioId) return;
     setLoading(true);
     try {
       const res = await addScenarioEventMutation.mutateAsync({
         scenarioId: selectedScenarioId,
-        event: newEvent,
+        event: data,
       });
       setEvents((prev) => [...prev, res]);
-      setNewEvent({
+      eventForm.reset({
         event_id: '',
         simulation_time: 0,
         event_type: 'power_disruption',
@@ -204,46 +214,55 @@ export function ScenarioBuilder() {
               <h2 className="card-title">Create Scenario</h2>
             </div>
             <div className="card-body">
-              <form onSubmit={handleCreateScenario} className="space-y-4">
+              <form
+                onSubmit={scenarioForm.handleSubmit(handleCreateScenario)}
+                className="space-y-4"
+              >
                 <div className="form-field">
                   <label className="form-label">Scenario ID</label>
                   <input
+                    {...scenarioForm.register('scenario_id')}
                     type="text"
-                    value={newScenario.scenario_id}
-                    onChange={(e) =>
-                      setNewScenario({
-                        ...newScenario,
-                        scenario_id: e.target.value,
-                      })
-                    }
-                    className="form-input"
+                    className={`form-input ${
+                      scenarioForm.formState.errors.scenario_id
+                        ? 'border-red-500 focus:ring-red-500'
+                        : ''
+                    }`}
                     placeholder="e.g. scenario:power_disruption_1"
                   />
+                  {scenarioForm.formState.errors.scenario_id && (
+                    <p className="form-error">{scenarioForm.formState.errors.scenario_id.message}</p>
+                  )}
                 </div>
                 <div className="form-field">
                   <label className="form-label">Title</label>
                   <input
+                    {...scenarioForm.register('title')}
                     type="text"
-                    value={newScenario.title}
-                    onChange={(e) =>
-                      setNewScenario({ ...newScenario, title: e.target.value })
-                    }
-                    className="form-input"
+                    className={`form-input ${
+                      scenarioForm.formState.errors.title
+                        ? 'border-red-500 focus:ring-red-500'
+                        : ''
+                    }`}
                   />
+                  {scenarioForm.formState.errors.title && (
+                    <p className="form-error">{scenarioForm.formState.errors.title.message}</p>
+                  )}
                 </div>
                 <div className="form-field">
                   <label className="form-label">Description</label>
                   <textarea
-                    value={newScenario.description}
-                    onChange={(e) =>
-                      setNewScenario({
-                        ...newScenario,
-                        description: e.target.value,
-                      })
-                    }
-                    className="form-textarea"
+                    {...scenarioForm.register('description')}
+                    className={`form-textarea ${
+                      scenarioForm.formState.errors.description
+                        ? 'border-red-500 focus:ring-red-500'
+                        : ''
+                    }`}
                     rows={2}
                   />
+                  {scenarioForm.formState.errors.description && (
+                    <p className="form-error">{scenarioForm.formState.errors.description.message}</p>
+                  )}
                 </div>
                 <div className="form-field">
                   <label className="form-label">Scenario timing assumptions</label>
@@ -255,32 +274,32 @@ export function ScenarioBuilder() {
                     <div className="form-field">
                       <label className="form-label">Horizon (seconds)</label>
                       <input
+                        {...scenarioForm.register('horizon_seconds')}
                         type="number"
-                        value={newScenario.horizon_seconds}
-                        onChange={(e) =>
-                          setNewScenario({
-                            ...newScenario,
-                            horizon_seconds:
-                              parseInt(e.target.value) || 3600,
-                          })
-                        }
-                        className="form-input"
+                        className={`form-input ${
+                          scenarioForm.formState.errors.horizon_seconds
+                            ? 'border-red-500 focus:ring-red-500'
+                            : ''
+                        }`}
                       />
+                      {scenarioForm.formState.errors.horizon_seconds && (
+                        <p className="form-error">{scenarioForm.formState.errors.horizon_seconds.message}</p>
+                      )}
                     </div>
                     <div className="form-field">
                       <label className="form-label">Macro Step (seconds)</label>
                       <input
+                        {...scenarioForm.register('macro_step_seconds')}
                         type="number"
-                        value={newScenario.macro_step_seconds}
-                        onChange={(e) =>
-                          setNewScenario({
-                            ...newScenario,
-                            macro_step_seconds:
-                              parseInt(e.target.value) || 300,
-                          })
-                        }
-                        className="form-input"
+                        className={`form-input ${
+                          scenarioForm.formState.errors.macro_step_seconds
+                            ? 'border-red-500 focus:ring-red-500'
+                            : ''
+                        }`}
                       />
+                      {scenarioForm.formState.errors.macro_step_seconds && (
+                        <p className="form-error">{scenarioForm.formState.errors.macro_step_seconds.message}</p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -288,12 +307,14 @@ export function ScenarioBuilder() {
                   type="submit"
                   disabled={
                     loading ||
-                    createScenarioMutation.isPending
+                    createScenarioMutation.isPending ||
+                    scenarioForm.formState.isSubmitting
                   }
                   className="btn btn-primary"
                 >
                   {loading ||
-                  createScenarioMutation.isPending ? (
+                  createScenarioMutation.isPending ||
+                  scenarioForm.formState.isSubmitting ? (
                     'Creating…'
                   ) : (
                     'Create Scenario'
@@ -309,48 +330,53 @@ export function ScenarioBuilder() {
               <h2 className="card-title">Add Event</h2>
             </div>
             <div className="card-body">
-              <form onSubmit={handleAddEvent} className="space-y-4">
+              <form
+                onSubmit={eventForm.handleSubmit(handleAddEvent)}
+                className="space-y-4"
+              >
                 <div className="grid grid-cols-2 gap-4">
                   <div className="form-field">
                     <label className="form-label">Event ID</label>
                     <input
+                      {...eventForm.register('event_id')}
                       type="text"
-                      value={newEvent.event_id}
-                      onChange={(e) =>
-                        setNewEvent({ ...newEvent, event_id: e.target.value })
-                      }
-                      className="form-input"
+                      className={`form-input ${
+                        eventForm.formState.errors.event_id
+                          ? 'border-red-500 focus:ring-red-500'
+                          : ''
+                      }`}
                       placeholder="e.g. evt:disruption_1"
                     />
+                    {eventForm.formState.errors.event_id && (
+                      <p className="form-error">{eventForm.formState.errors.event_id.message}</p>
+                    )}
                   </div>
                   <div className="form-field">
                     <label className="form-label">Time (seconds)</label>
                     <input
+                      {...eventForm.register('simulation_time')}
                       type="number"
-                      value={newEvent.simulation_time}
-                      onChange={(e) =>
-                        setNewEvent({
-                          ...newEvent,
-                          simulation_time:
-                            parseFloat(e.target.value) || 0,
-                        })
-                      }
-                      className="form-input"
+                      className={`form-input ${
+                        eventForm.formState.errors.simulation_time
+                          ? 'border-red-500 focus:ring-red-500'
+                          : ''
+                      }`}
                     />
+                    {eventForm.formState.errors.simulation_time && (
+                      <p className="form-error">{eventForm.formState.errors.simulation_time.message}</p>
+                    )}
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="form-field">
                     <label className="form-label">Event Type</label>
                     <select
-                      value={newEvent.event_type}
-                      onChange={(e) =>
-                        setNewEvent({
-                          ...newEvent,
-                          event_type: e.target.value as any,
-                        })
-                      }
-                      className="form-select"
+                      {...eventForm.register('event_type')}
+                      className={`form-select ${
+                        eventForm.formState.errors.event_type
+                          ? 'border-red-500 focus:ring-red-500'
+                          : ''
+                      }`}
                     >
                       <option value="power_disruption">
                         Power Disruption
@@ -363,21 +389,25 @@ export function ScenarioBuilder() {
                         Repair Complete
                       </option>
                     </select>
+                    {eventForm.formState.errors.event_type && (
+                      <p className="form-error">{eventForm.formState.errors.event_type.message}</p>
+                    )}
                   </div>
                   <div className="form-field">
                     <label className="form-label">Target Asset</label>
                     <input
+                      {...eventForm.register('target_asset_id')}
                       type="text"
-                      value={newEvent.target_asset_id}
-                      onChange={(e) =>
-                        setNewEvent({
-                          ...newEvent,
-                          target_asset_id: e.target.value,
-                        })
-                      }
-                      className="form-input"
+                      className={`form-input ${
+                        eventForm.formState.errors.target_asset_id
+                          ? 'border-red-500 focus:ring-red-500'
+                          : ''
+                      }`}
                       placeholder="e.g. asset:pump_ab"
                     />
+                    {eventForm.formState.errors.target_asset_id && (
+                      <p className="form-error">{eventForm.formState.errors.target_asset_id.message}</p>
+                    )}
                   </div>
                 </div>
                 <div className="form-hint text-slate-500">
@@ -389,12 +419,14 @@ export function ScenarioBuilder() {
                   disabled={
                     loading ||
                     addScenarioEventMutation.isPending ||
-                    !selectedScenarioId
+                    !selectedScenarioId ||
+                    eventForm.formState.isSubmitting
                   }
                   className="btn btn-primary"
                 >
                   {loading ||
-                  addScenarioEventMutation.isPending ? (
+                  addScenarioEventMutation.isPending ||
+                  eventForm.formState.isSubmitting ? (
                     'Adding…'
                   ) : (
                     'Add Event to Scenario'

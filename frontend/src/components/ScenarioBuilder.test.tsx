@@ -191,6 +191,12 @@ describe('ScenarioBuilder', () => {
     });
     fireEvent.click(screen.getByText('Existing Scenario'));
 
+    await waitFor(() => {
+      expect(
+        screen.getAllByPlaceholderText(/evt:disruption_1/i).length
+      ).toBeGreaterThan(0);
+    });
+
     const allTextInputs = screen.getAllByRole('textbox');
     const eventIdInput = allTextInputs.find(
       (input) => (input as HTMLInputElement).placeholder === 'e.g. evt:disruption_1'
@@ -201,6 +207,15 @@ describe('ScenarioBuilder', () => {
     const numberInputs = screen.getAllByRole('spinbutton');
     const simTimeInput = numberInputs[numberInputs.length - 1];
     fireEvent.change(simTimeInput, { target: { value: '3600' } });
+
+    const targetAssetInput = allTextInputs.find(
+      (input) => (input as HTMLInputElement).placeholder === 'e.g. asset:pump_ab'
+    );
+    expect(targetAssetInput).toBeDefined();
+    fireEvent.change(targetAssetInput as HTMLInputElement, { target: { value: 'asset:pump_1' } });
+
+    const eventTypeSelect = screen.getAllByRole('combobox')[0];
+    fireEvent.change(eventTypeSelect, { target: { value: 'power_disruption' } });
 
     const addEventButton = screen.getByRole('button', { name: /Add Event to Scenario/i });
     fireEvent.click(addEventButton);
