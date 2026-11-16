@@ -76,3 +76,17 @@ Collect only account/run metadata required. Define retention/deletion before hos
 ## Release gate
 
 No unresolved critical/high security issue; no secret in repository history; authorization and malicious-upload tests; job limits; dependency/license scan; data sensitivity review; backup/restore evidence.
+
+## Deployment boundary
+
+InfraMesh is designed for **local-only operation**. The backend FastAPI server binds exclusively to `127.0.0.1` (IPv4 loopback) and the frontend Vite dev server binds to `127.0.0.1:5173`. The service is not accessible from other devices on a network, and CORS is restricted to `http://localhost:5173` and `http://127.0.0.1:5173` with credentials disabled.
+
+Because the application is local-only:
+
+- **No authentication is implemented.** There is no login, session management, or user identity.
+- **No authorization is enforced server-side.** All API endpoints are accessible to any local process.
+- **No CSRF protection is implemented.** Cookie-based auth is not used.
+- **No secrets or tokens are managed.**
+
+Owner approval is required before changing the deployment model to shared/remote access. If remote deployment is desired, authentication (AuthN/AuthZ) must be implemented first, with object-level authorization enforced server-side, before the binding address is widened beyond `127.0.0.1`.
+
