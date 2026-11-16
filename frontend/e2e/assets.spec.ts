@@ -27,6 +27,8 @@ test.describe('Assets', () => {
     });
     await page.goto('/assets');
     await page.waitForLoadState('networkidle');
+    // Wait for assets table to render
+    await page.waitForSelector('table', { state: 'visible', timeout: 10000 });
   });
 
   test('should display assets heading', async ({ page }) => {
