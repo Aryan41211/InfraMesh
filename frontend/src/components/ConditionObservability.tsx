@@ -210,7 +210,14 @@ export function ConditionObservability() {
                 {simulations.map((s) => (
                   <li
                     key={s.run_id}
+                    tabIndex={0}
                     onClick={() => handleSelectRun(s.run_id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleSelectRun(s.run_id);
+                      }
+                    }}
                     className="px-4 py-3 cursor-pointer hover:bg-slate-50 border-b border-slate-100"
                   >
                     <div className="flex justify-between items-center">

@@ -454,12 +454,19 @@ export function ScenarioBuilder() {
                 {scenarios.map((s) => (
                   <div
                     key={s.scenario_id}
+                    tabIndex={0}
                     className={`p-3 rounded-lg border cursor-pointer transition-colors ${
                       selectedScenarioId === s.scenario_id
                         ? 'bg-blue-50 border-blue-200'
                         : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
                     }`}
                     onClick={() => setSelectedScenarioId(s.scenario_id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedScenarioId(s.scenario_id);
+                      }
+                    }}
                   >
                     <div className="flex justify-between items-start">
                       <div>
