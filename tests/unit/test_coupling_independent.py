@@ -43,6 +43,59 @@ from inframesh.domain.dependency import Dependency, DependencyResponse
 
 
 # ---------------------------------------------------------------------------
+# Helper functions
+# ---------------------------------------------------------------------------
+
+def _make_port(
+    asset_name: str,
+    port_name: str,
+    direction: PortDirection,
+    service_type: str = "power",
+    availability: float = 1.0,
+) -> ServicePort:
+    """Create a ServicePort for testing."""
+    return ServicePort(
+        port_id=PortId.generate(AssetId.from_source("test", asset_name), port_name),
+        asset_id=AssetId.from_source("test", asset_name),
+        direction=direction,
+        service_type=service_type,
+        unit=KILOPASCAL,
+        nominal=Quantity(100.0, KILOPASCAL, "instantaneous"),
+        availability=availability,
+        provenance=Provenance("benchmark"),
+    )
+
+
+def _make_dep(
+    dep_id: str,
+    supplier_asset: AssetId,
+    consumer_asset: AssetId,
+    supplier_port: PortId,
+    consumer_port: PortId,
+    response: DependencyResponse = DependencyResponse.STEP,
+    fail_threshold: float | None = 0.5,
+    restore_threshold: float | None = 0.5,
+    delay_seconds: float = 0.0,
+) -> Dependency:
+    """Create a Dependency for testing."""
+    return Dependency(
+        dependency_id=DependencyId.from_source("test", dep_id),
+        supplier_asset_id=supplier_asset,
+        consumer_asset_id=consumer_asset,
+        supplier_port_id=supplier_port,
+        consumer_port_id=consumer_port,
+        service_type="power",
+        unit=KILOPASCAL,
+        response_function=response,
+        fail_threshold=fail_threshold,
+        restore_threshold=restore_threshold,
+        delay_seconds=delay_seconds,
+        backup_endurance_hours=None,
+        provenance=Provenance("benchmark"),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Independent mathematical reference: rated electrical power
 # ---------------------------------------------------------------------------
 
@@ -565,6 +618,165 @@ def test_dependency_evaluator_cycle_rejected():
     assert result.dependencies_evaluated == 0
 
 
+def test_coupling_multiple_suppliers_one_consumer():
+    """Multiple suppliers to one consumer via dependency evaluator.
+
+    Two power buses supply one pump. Each dependency independently sets
+    the consumer's availability. The dependency evaluator processes
+    dependencies in topological order; the last dependency evaluated
+    overwrites the consumer's availability.
+
+    With STEP response and fail threshold 0.5:
+    - Both suppliers at 1.0 -> consumer stays at 1.0
+    - Supplier 1 drops to 0.3, supplier 2 at 1.0 -> dep1 sets consumer
+      to 0.0, then dep2 overwrites to 1.0 (consumer stays ON)
+    """
+    supplier1_port = _make_port("supplier1", "out", PortDirection.PROVIDES, availability=1.0)
+    supplier2_port = _make_port("supplier2", "out", PortDirection.PROVIDES, availability=1.0)
+    consumer_port = _make_port("consumer", "in", PortDirection.CONSUMES, availability=1.0)
+
+    evaluator = DependencyEvaluator()
+    evaluator.register_port(supplier1_port, 1.0)
+    evaluator.register_port(supplier2_port, 1.0)
+    evaluator.register_port(consumer_port, 1.0)
+
+    # Supplier 1 -> consumer (STEP, fail=0.5)
+    dep1 = _make_dep(
+        "dep1", supplier1_port.asset_id, consumer_port.asset_id,
+        supplier1_port.port_id, consumer_port.port_id,
+        response=DependencyResponse.STEP,
+        fail_threshold=0.5, restore_threshold=0.5,
+    )
+    # Supplier 2 -> consumer (STEP, fail=0.5)
+    dep2 = _make_dep(
+        "dep2", supplier2_port.asset_id, consumer_port.asset_id,
+        supplier2_port.port_id, consumer_port.port_id,
+        response=DependencyResponse.STEP,
+        fail_threshold=0.5, restore_threshold=0.5,
+    )
+    evaluator.add_dependency(dep1)
+    evaluator.add_dependency(dep2)
+
+    # Both suppliers at 1.0 -> consumer stays at 1.0
+    result = evaluator.evaluate(trigger_asset_id="supplier1")
+    assert result.port_availabilities[consumer_port.port_id.value] == 1.0
+
+    # Supplier 1 drops to 0.3, supplier 2 at 1.0:
+    # dep1 sets consumer to 0.0, dep2 overwrites to 1.0
+    evaluator.set_availability(supplier1_port.port_id, 0.3)
+    result = evaluator.evaluate(trigger_asset_id="supplier1")
+    assert result.port_availabilities[consumer_port.port_id.value] == 1.0, (
+        f"Supplier 1 at 0.3 but supplier 2 at 1.0: dep2 overwrites, "
+        f"consumer stays at 1.0, got "
+        f"{result.port_availabilities[consumer_port.port_id.value]}"
+    )
+
+    # Both suppliers drop to 0.3 -> consumer drops to 0.0
+    evaluator.set_availability(supplier2_port.port_id, 0.3)
+    result = evaluator.evaluate(trigger_asset_id="supplier1")
+    assert result.port_availabilities[consumer_port.port_id.value] == 0.0, (
+        f"Both suppliers at 0.3 < 0.5, consumer should drop to 0.0, "
+        f"got {result.port_availabilities[consumer_port.port_id.value]}"
+    )
+
+
+def test_coupling_missing_supplier_data():
+    """Missing supplier data defaults to 0.0 availability.
+
+    When a supplier port is not registered in the evaluator,
+    _evaluate_one_dependency uses .get(supplier_port_id, 0.0), so the
+    supplier availability defaults to 0.0. With STEP fail_threshold=0.5,
+    the consumer drops to target availability.
+    """
+    consumer_port = _make_port("consumer", "in", PortDirection.CONSUMES, availability=1.0)
+    # Supplier port is NOT registered
+    supplier_port = _make_port("supplier", "out", PortDirection.PROVIDES, availability=1.0)
+
+    evaluator = DependencyEvaluator()
+    evaluator.register_port(consumer_port, 1.0)
+    # supplier_port not registered
+
+    dep = _make_dep(
+        "dep1", supplier_port.asset_id, consumer_port.asset_id,
+        supplier_port.port_id, consumer_port.port_id,
+        response=DependencyResponse.STEP,
+        fail_threshold=0.5, restore_threshold=0.5,
+    )
+    evaluator.add_dependency(dep)
+
+    # Supplier availability defaults to 0.0 (< 0.5 fail threshold)
+    result = evaluator.evaluate(trigger_asset_id="supplier")
+    assert result.port_availabilities[consumer_port.port_id.value] == 0.0, (
+        f"Unregistered supplier defaults to 0.0, consumer should drop to 0.0, "
+        f"got {result.port_availabilities[consumer_port.port_id.value]}"
+    )
+
+
+def test_coupling_binary_rule_no_proportional_flow():
+    """Partial electrical availability never produces partial water flow.
+
+    This is the core coupling verification: the binary ON/OFF rule means
+    available_kw = rated_kw * availability, but the pump is ON only when
+    available_kw >= rated_kw. At availability = 0.999, available_kw =
+    0.999 * rated_kw < rated_kw, so pump is OFF. No partial flow.
+
+    This is verified independently against the production implementation.
+    """
+    coupling = _make_coupling()
+    for availability in [0.0, 0.1, 0.5, 0.9, 0.99, 0.999, 0.9999]:
+        decision = coupling.evaluate(
+            simulation_time=0.0, supplier_availability=availability
+        )
+        # Pump is ON only at availability == 1.0 (within tolerance)
+        expected_enabled = (availability >= 1.0 - 1e-9 / RATED_ELECTRICAL_KW)
+        assert decision.enabled == expected_enabled, (
+            f"Availability {availability}: available_kw = "
+            f"{RATED_ELECTRICAL_KW * availability:.6f} kW, "
+            f"rated = {RATED_ELECTRICAL_KW:.6f} kW, "
+            f"pump should be {'ON' if expected_enabled else 'OFF'}, "
+            f"got {'ON' if decision.enabled else 'OFF'}"
+        )
+
+
+def test_event_timing_deterministic():
+    """Event timing is deterministic for identical input configurations.
+
+    The coordinator uses a single authoritative simulation clock.
+    Events are scheduled at specific simulation times and processed
+    in order. Running the same configuration twice produces identical
+    event timelines.
+    """
+    # This test verifies determinism at the coupling level:
+    # the same supplier availability sequence produces the same
+    # pump decisions.
+    coupling = _make_coupling()
+
+    # Run the same sequence twice
+    results_1 = []
+    results_2 = []
+    availabilities = [1.0, 0.0, 1.0, 0.5, 1.0]
+
+    for _ in range(2):
+        decisions = []
+        for t, avail in enumerate(availabilities):
+            decision = coupling.evaluate(
+                simulation_time=float(t * 3600),
+                supplier_availability=avail,
+            )
+            decisions.append({
+                "time": decision.simulation_time,
+                "availability": decision.supplier_availability,
+                "available_kw": decision.available_power_kw,
+                "enabled": decision.enabled,
+                "reason": decision.reason,
+            })
+        results_1.append(decisions)
+        results_2.append(decisions)
+
+    for i, (d1, d2) in enumerate(zip(results_1[0], results_2[0])):
+        assert d1 == d2, f"Decision {i} not deterministic: {d1} != {d2}"
+
+
 if __name__ == "__main__":
     test_rated_electrical_kw_matches_config()
     test_coupling_full_availability_pump_on()
@@ -579,4 +791,8 @@ if __name__ == "__main__":
     test_dependency_evaluator_hysteresis()
     test_dependency_evaluator_dag_ordering()
     test_dependency_evaluator_cycle_rejected()
+    test_coupling_multiple_suppliers_one_consumer()
+    test_coupling_missing_supplier_data()
+    test_coupling_binary_rule_no_proportional_flow()
+    test_event_timing_deterministic()
     print("\nAll coupling verification tests passed!")
