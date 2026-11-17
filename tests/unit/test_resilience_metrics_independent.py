@@ -365,24 +365,103 @@ def test_t90_incomplete_horizon():
     assert result.t90_seconds == 76.0
 
 
-def test_t90_dwell_check_limitation_sloped_segment():
-    """Document T90 dwell-check limitation with sloped recovery segments.
+def test_t90_sloped_recovery_dwell_correct():
+    """Regression test for T90 dwell-check defect on sloped recovery.
 
-    The T90 dwell check uses min(a0, a1) of the full segment rather than
-    the sub-segment within [reach_time, dwell_end]. For sloped recovery
-    segments where a0 < threshold, min(a0, a1) = a0 < threshold, causing
-    the dwell check to fail even when the sub-segment from reach_time to
-    dwell_end is at/above threshold.
+    The dwell check must evaluate the actual piecewise-linear curve over
+    the dwell interval [reach_time, reach_time + dwell], NOT the minimum
+    of the full source segment.
 
-    This documents current implementation behavior as a known limitation.
+    Points: (0,1), (20,0.5), (90,1.0). Threshold=0.9, dwell=5.
+    Crossing: reach_time = 20 + (0.9-0.5)/(1.0-0.5)*70 = 76.0.
+    Dwell interval: [76.0, 81.0]. On this interval the curve rises from
+    0.9 to ~0.936, entirely at/above threshold.
+    Expected: recovered=True, t90_seconds=76.0.
+
+    The buggy implementation uses min(0.5, 1.0)=0.5 < 0.9 on the full
+    segment and incorrectly returns None.
     """
     curve = _curve([(0.0, 1.0), (20.0, 0.5), (90.0, 1.0)])
     result = compute_t90(curve, threshold_fraction=0.9, dwell_seconds=5.0, horizon_seconds=100.0)
 
-    # Current implementation returns None due to the dwell-check limitation.
-    # The mathematically correct answer would be 76.0.
+    assert result.recovered is True
+    assert result.t90_seconds == 76.0
+
+
+def test_t90_sloped_recovery_temporary_violation():
+    """Sloped recovery followed by a temporary threshold violation.
+
+    Points: (0,1), (20,0.5), (90,1.0), (110,0.5). Threshold=0.9, dwell=30.
+    First crossing at t=76.0. Dwell interval [76, 106].
+    On [76, 90], curve rises from 0.9 to 1.0 (above threshold).
+    On [90, 106], curve falls from 1.0 to ~0.8 (below threshold at 106).
+    Expected: recovered=False (dwell violated).
+    """
+    curve = _curve([(0.0, 1.0), (20.0, 0.5), (90.0, 1.0), (110.0, 0.5)])
+    result = compute_t90(curve, threshold_fraction=0.9, dwell_seconds=30.0, horizon_seconds=200.0)
+
     assert result.recovered is False
     assert result.t90_seconds is None
+
+
+def test_t90_flat_recovery_exactly_at_threshold():
+    """Flat recovery exactly at 90% threshold with dwell.
+
+    Points: (0,1), (20,0.5), (50,0.9), (100,0.9). Threshold=0.9, dwell=10.
+    Crossing at t=50 (flat at 0.9). Dwell [50, 60]: flat at 0.9.
+    Expected: recovered=True, t90_seconds=50.0.
+    """
+    curve = _curve([(0.0, 1.0), (20.0, 0.5), (50.0, 0.9), (100.0, 0.9)])
+    result = compute_t90(curve, threshold_fraction=0.9, dwell_seconds=10.0, horizon_seconds=100.0)
+
+    assert result.recovered is True
+    assert result.t90_seconds == 50.0
+
+
+def test_t90_recovery_above_threshold():
+    """Recovery above 90% threshold.
+
+    Points: (0,1), (20,0.5), (50,1.0). Threshold=0.9, dwell=0.
+    Crossing between (20,0.5) and (50,1.0): frac=(0.9-0.5)/(1.0-0.5)=0.8,
+    reach_time = 20 + 0.8*30 = 44.0.
+    Expected: recovered=True, t90_seconds=44.0.
+    """
+    curve = _curve([(0.0, 1.0), (20.0, 0.5), (50.0, 1.0)])
+    result = compute_t90(curve, threshold_fraction=0.9, dwell_seconds=0.0, horizon_seconds=100.0)
+
+    assert result.recovered is True
+    assert result.t90_seconds == 44.0
+
+
+def test_t90_dwell_ending_inside_sloped_segment():
+    """Dwell ending inside a sloped recovery segment.
+
+    Points: (0,1), (20,0.5), (100,1.0). Threshold=0.9, dwell=10.
+    Crossing: frac=(0.9-0.5)/(1.0-0.5)=0.8, reach_time=20+0.8*80=84.0.
+    Dwell [84, 94]: on segment (20,0.5)-(100,1.0), at t=84, a=0.9;
+    at t=94, frac=(94-20)/80=0.925, a=0.5+0.925*0.5=0.9625.
+    Both endpoints above threshold. Expected: recovered=True, t90=84.0.
+    """
+    curve = _curve([(0.0, 1.0), (20.0, 0.5), (100.0, 1.0)])
+    result = compute_t90(curve, threshold_fraction=0.9, dwell_seconds=10.0, horizon_seconds=100.0)
+
+    assert result.recovered is True
+    assert result.t90_seconds == 84.0
+
+
+def test_t90_dwell_starting_inside_sloped_segment():
+    """Dwell starting inside a sloped segment (reach_time at segment boundary).
+
+    Points: (0,1), (20,0.5), (50,0.9), (80,1.0). Threshold=0.9, dwell=20.
+    Crossing at t=50 (exactly at threshold). Dwell [50, 70]:
+    On segment (50,0.9)-(80,1.0), rising from 0.9 to ~0.967.
+    Expected: recovered=True, t90_seconds=50.0.
+    """
+    curve = _curve([(0.0, 1.0), (20.0, 0.5), (50.0, 0.9), (80.0, 1.0)])
+    result = compute_t90(curve, threshold_fraction=0.9, dwell_seconds=20.0, horizon_seconds=100.0)
+
+    assert result.recovered is True
+    assert result.t90_seconds == 50.0
 
 
 # ---------------------------------------------------------------------------
