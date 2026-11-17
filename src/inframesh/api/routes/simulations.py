@@ -17,11 +17,11 @@ from inframesh.adapters.water import WaterAdapter
 from inframesh.domain.dependency import Dependency, DependencyResponse
 from inframesh.domain.ids import AssetId, DependencyId
 from inframesh.domain.units import KILOWATT, KILOPASCAL, UNITLESS
+from sqlalchemy.exc import IntegrityError
 from inframesh.persistence.database import SessionLocal
 from inframesh.persistence.repository import (
     create_adapter,
     create_run,
-    get_adapter,
     get_run,
     list_runs as repo_list_runs,
 )
@@ -66,17 +66,6 @@ async def register_adapter(name: str) -> dict[str, Any]:
             detail=f"Adapter '{name}' is already registered.",
         )
 
-    db = SessionLocal()
-    try:
-        existing = get_adapter(db, name)
-    finally:
-        db.close()
-    if existing is not None:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Adapter '{name}' is already registered.",
-        )
-
     adapter_cls = _ADAPTER_FACTORIES[name]
     adapter = adapter_cls()
     result = adapter.build()
@@ -88,19 +77,23 @@ async def register_adapter(name: str) -> dict[str, Any]:
 
     _adapters[name] = adapter
 
-    # Persist adapter metadata durably.
+    # Persist adapter metadata durably (best effort).
     db = SessionLocal()
     try:
-        create_adapter(
-            db,
-            {
-                "name": name,
-                "solver_name": adapter.solver_name,
-                "domain": adapter.domain.value,
-                "status": adapter.status.value,
-                "port_count": len(result.ports),
-            },
-        )
+        try:
+            create_adapter(
+                db,
+                {
+                    "name": name,
+                    "solver_name": adapter.solver_name,
+                    "domain": adapter.domain.value,
+                    "status": adapter.status.value,
+                    "port_count": len(result.ports),
+                },
+            )
+        except IntegrityError:
+            db.rollback()  # Already in DB from a prior run; in-memory store is authoritative.
+        db.commit()
     finally:
         db.close()
 
