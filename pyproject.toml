@@ -19,6 +19,7 @@ markers = [
     "slow: marks tests as slow (deselect with -m 'not slow')",
     "integration: marks tests as integration tests",
     "solver: marks tests as solver-backed tests",
+    "subprocess_isolated: marks tests that run in a subprocess with timeout (solver hang risk)",
 ]
 
 [tool.ruff]
