@@ -111,6 +111,7 @@ def test_isolated_mode_water_unaffected_net3_benchmarks():
 
 
 @pytest.mark.skipif(not SOLVERS_AVAILABLE, reason="pandapower and WNTR required")
+@pytest.mark.subprocess_isolated(timeout=60)
 def test_ky4_multi_isolated_run_reports_solver_non_convergence():
     """The KY4 multi-pump fixture cannot complete 12 h even uncoupled.
 
