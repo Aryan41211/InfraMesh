@@ -48,7 +48,6 @@ def _run_test_in_subprocess(func, *args, timeout=120.0, **kwargs):
     """
     import multiprocessing
     import pickle
-    import traceback
 
     ctx = multiprocessing.get_context("spawn")
     result_queue = ctx.Queue()

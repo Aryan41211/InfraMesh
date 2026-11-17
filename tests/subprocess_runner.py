@@ -13,10 +13,7 @@ indefinitely.
 from __future__ import annotations
 
 import multiprocessing
-import os
 import pickle
-import signal
-import sys
 import traceback
 from typing import Any, Callable, Optional
 
