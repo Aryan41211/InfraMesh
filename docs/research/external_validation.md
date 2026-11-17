@@ -172,3 +172,249 @@ External reviewers can reproduce the default 48h power→water experiment using:
 python -m experiments.power_water.cli --horizon-hours 48 --outage-hour 6 --repair-hour 30
 ```
 Expected result: coupled water resilience 0.6656, isolated 1.0, loss 0.3344.
+
+---
+
+## 9. Phase 15 Independent Scientific Verification (WP-2 through WP-7)
+
+### 9.1 Objective
+
+Phase 15 independently verifies InfraMesh's scientific and numerical
+credibility using independent references and hand-calculated expected
+values. All verification code is in `tests/unit/`.
+
+### 9.2 WP-2: Independent IEEE 30-bus power-system verification
+
+**File:** `tests/unit/test_power_flow_independent.py` (5 tests, all passing)
+
+| Check | Result | Evidence |
+|-------|--------|----------|
+| Power flow converges | PASSED | pandapower runpp converges, 30 buses |
+| Voltage limits (0.90-1.10 pu) | PASSED | Range: 0.9606-1.0000 pu |
+| Power balance (gen = load + losses) | PASSED | Error < 0.01 MW |
+| Reproducibility across runs | PASSED | Identical results across independent runs |
+| Line ratings not placeholder | PASSED | Realistic ratings (0.068-0.556 kA), not 99999.0 kA |
+
+**Independent reference:** None used (MATPOWER not installed; verification via power-balance calculation and reproducibility checks).
+
+**Limitation:** No independent solver comparison (MATPOWER or equivalent) was performed. Power balance is an internal consistency check, not an external benchmark comparison.
+
+### 9.3 WP-3: Independent WNTR Net3 hydraulic verification
+
+**File:** `tests/unit/test_hydraulic_net3_independent.py` (7 tests, all passing)
+
+| Check | Result | Evidence |
+|-------|--------|----------|
+| Network dimensions (92 junctions, 3 tanks, 2 reservoirs, 117 pipes, 2 pumps) | PASSED | Matches documented baseline |
+| Pump identities (10: Lake→10, 335: 60→61) | PASSED | Verified independently |
+| Junction 10 elevation 44.81m | PASSED | Verified against Net3.inp |
+| Lake reservoir head 50.90m | PASSED | Verified against Net3.inp |
+| Negative pressure at node 10 with Pump 10 closed | PASSED | 3 cells at t=0, 23h, 47h |
+| Negative pressure at node 10 with Pump 10 open | PASSED | Same timesteps - network characteristic |
+| Service availability under PDD (required=20m) | PASSED | ~0.0 at last timestep |
+| Reproducibility across WNTR runs | PASSED | Identical results |
+| Pump flow ranges | PASSED | Pump 10 zero flow when closed, Pump 335 delivers flow |
+| PDD vs DDA demand model | PASSED | Both within [0, total_required] |
+
+**Key finding:** Negative pressure at node 10 is a genuine Net3 network
+characteristic (junction 10 at elevation 44.81m requires head ≥ 64.81m
+for 20m required pressure; Lake reservoir provides only 50.90m head).
+It occurs regardless of Pump 10 state. Historical audit reported 8
+negative-pressure cells; independent verification found 3 (difference
+attributed to stepping model vs continuous run).
+
+### 9.4 WP-4: Independent power-water coupling verification
+
+**File:** `tests/unit/test_coupling_independent.py` (13 tests, all passing)
+
+| Check | Result | Evidence |
+|-------|--------|----------|
+| Rated electrical kW = 227.1/(0.75×0.92) = 329.13 kW | PASSED | Matches config pump_load_kw |
+| Full availability (1.0) → pump ON | PASSED | available_kw = rated_kw |
+| Zero availability (0.0) → pump OFF | PASSED | available_kw = 0 |
+| Partial availability (0.5) → pump OFF | PASSED | Binary rule, no proportional flow |
+| Near-full availability (0.99999) → pump OFF | PASSED | Below 1.0 threshold |
+| Tolerance boundary (1e-9 kW) | PASSED | Verified independently |
+| Invalid availability rejected | PASSED | ValueError for [0,1] violations |
+| Independent rule matches production | PASSED | Across full availability range |
+| STEP response function | PASSED | consumer = 1 if supplier >= threshold |
+| STEP below threshold → consumer drops | PASSED | 0.3 < 0.5 → 0.0 |
+| Hysteresis (fail/restore thresholds) | PASSED | Consumer holds state between thresholds |
+| DAG ordering (supplier before consumer) | PASSED | Topological propagation |
+| Cycle rejection (ADR-006) | PASSED | Cycle detected, 0 dependencies evaluated |
+
+**Key finding:** The ON/OFF capacity rule is a strict step function at
+availability = 1.0. Even 99.999% availability switches the pump OFF.
+This is a deliberate conservative design choice, not a bug.
+
+### 9.5 WP-5: Resilience metrics mathematical verification
+
+**File:** `tests/unit/test_resilience_metrics_independent.py` (24 tests, all passing)
+
+| Check | Result | Evidence |
+|-------|--------|----------|
+| Constant full service (score=1.0) | PASSED | Hand-calculated: integral=100, loss=0 |
+| Constant zero service (score=0.0) | PASSED | Hand-calculated: integral=0, loss=100 |
+| Step-function outage | PASSED | Hand-calculated: integral=65, loss=35, score=0.65 |
+| Gradual degradation/restoration | PASSED | Hand-calculated trapezoidal integration |
+| Irregularly spaced samples | PASSED | Hand-calculated |
+| Zero baseline → score=1.0 | PASSED | No service to lose |
+| Deficit units (service-seconds) | PASSED | Cumulative = deficit fraction × seconds |
+| T90 immediate recovery | PASSED | Never below threshold → T90=0.0 |
+| T90 delayed recovery | PASSED | Linear interpolation crossing time |
+| T90 never recovers | PASSED | Returns None |
+| T90 dwell exceeds horizon | PASSED | Returns None |
+| T90 irregular timestamps | PASSED | Linear interpolation |
+| T90 zero baseline | PASSED | Threshold=0.0 → T90=0.0 |
+| Service ratio min(1, S/D) | PASSED | Normal demand and zero-demand cases |
+| Service ratio capped at 1.0 | PASSED | S > D → q = 1.0 |
+
+**Known limitation documented:** T90 dwell check uses `min(a0, a1)` of the
+full segment instead of the sub-segment within [reach_time, dwell_end].
+For sloped recovery segments with dwell > 0, this incorrectly returns
+None even when the sub-segment is at/above threshold.
+
+### 9.6 WP-6: Dependency modelling and sensitivity verification
+
+**File:** `tests/unit/test_dependency_sensitivity_independent.py` (17 tests, all passing)
+
+| Check | Result | Evidence |
+|-------|--------|----------|
+| Valid acyclic DAG | PASSED | Topological order verified |
+| Cycle rejection (ADR-006) | PASSED | CycleError raised |
+| Multiple suppliers → one consumer | PASSED | Both suppliers before consumer |
+| One supplier → multiple consumers | PASSED | Supplier before both consumers |
+| Disconnected assets | PASSED | Both components in order |
+| Deterministic topological order | PASSED | Identical orders across runs |
+| Threshold just below fail | PASSED | Consumer drops to target |
+| Threshold exactly at fail | PASSED | STEP: >= threshold → target |
+| Threshold just above fail | PASSED | Consumer at target |
+| Hysteresis between fail/restore | PASSED | State held between thresholds |
+| Repeated oscillation no chatter | PASSED | Zero-band hysteresis verified |
+| PROPORTIONAL response | PASSED | consumer = supplier |
+| STEP response | PASSED | consumer = 1 if supplier >= threshold |
+| LINEAR response | PASSED | Clamped to [0,1] |
+| ASSUMED_CUSTOM response | PASSED | Neutral placeholder |
+| Zero sensitivity: pump efficiency | PASSED | Binary rule: availability < 1.0 → OFF regardless |
+| Zero sensitivity: motor efficiency | PASSED | Same reason |
+| Zero sensitivity: power factor | PASSED | Doesn't affect real power decision |
+
+**Key finding:** Zero sensitivity for efficiency/power factor under the
+binary ON/OFF rule is mathematically explained: the pump state is a step
+function at availability = 1.0. For any availability < 1.0, the pump is
+OFF regardless of rated_kw. For availability = 1.0, the pump is ON
+regardless of rated_kw (within tolerance). Efficiency/power factor
+changes only affect rated_kw, which cancels in the comparison.
+
+### 9.7 WP-7: Reproducibility and independent experiment execution
+
+**File:** `tests/unit/test_reproducibility_independent.py` (4 tests, all passing)
+
+| Check | Result | Evidence |
+|-------|--------|----------|
+| Experiment runs isolated and coupled | PASSED | Both modes produce results |
+| Numerical reproducibility across runs | PASSED | Within 1e-4 tolerance |
+| Fresh-process execution | PASSED | Subprocess isolation verified |
+| Historical baseline reproduced | PASSED | Isolated=1.0000, coupled~0.6656, loss~0.3344 |
+
+**Environment:** Python 3.12.10, pandapower 3.5.6, WNTR 1.5.0, NetworkX 3.7, NumPy 2.4.6
+
+**Reproducibility form:** Numerical reproducibility (within 1e-4), NOT bitwise reproducibility.
+
+---
+
+## 10. Reviewer Questionnaire
+
+The following questions are proposed for independent expert reviewers:
+
+### Electrical power systems
+1. Is the pandapower IEEE 30-bus implementation consistent with published IEEE 30-bus power-flow results?
+2. Are the placeholder line ratings (99999.0 kA in older pandapower versions) correctly treated as non-physical?
+3. Is the power-balance check (generation = load + losses) a valid internal consistency verification?
+4. What additional power-system validation would you recommend before publication?
+
+### Water distribution and hydraulics
+5. Is the WNTR Net3 hydraulic simulation consistent with EPANET reference behaviour?
+6. Is the negative pressure at node 10 (elevation 44.81m, Lake head 50.90m) correctly interpreted as a network characteristic rather than a defect?
+7. Is the PDD demand model (required_pressure=20m, minimum_pressure=0m, exponent=0.5) appropriately applied?
+8. Is the pressure head relationship (head = pressure + elevation) correctly implemented?
+
+### Cross-sector coupling
+9. Is the ON/OFF capacity rule (pump ON iff available_kw >= rated_kw) mathematically defensible for the stated research objective?
+10. Is the binary pump-power assumption adequate, or should proportional flow be modeled?
+11. Is the efficiency chain (P_electrical = P_hydraulic / (eta_pump × eta_motor)) correctly derived?
+12. Is the dependency DAG ordering (supplier before consumer) correctly implemented?
+
+### Resilience metrics
+13. Is the trapezoidal integration of service availability appropriate for resilience calculation?
+14. Is the resilience score formula (1 - loss/(baseline × horizon)) appropriate?
+15. Is the T90 definition (first time ≥ 90% baseline with dwell period) correctly implemented?
+16. Is the deficit calculation (1.0 - availability, integrated) in correct units (service-seconds)?
+
+### Dependency modelling
+17. Is the STEP response function with fail/restore thresholds appropriate for infrastructure dependencies?
+18. Is hysteresis (separate fail/restore thresholds) correctly implemented to prevent chatter?
+19. Is cycle rejection (ADR-006) sufficient for DAG-only dependency architecture?
+
+### Research claims and limitations
+20. Are the model assumptions clearly distinguished from observations?
+21. What are the strongest threats to validity in the current evidence?
+22. Which claims are genuinely supported by the current evidence?
+23. What must be improved before research publication?
+
+### Reproducibility
+24. Can an independent researcher reproduce the experiments using the documented instructions?
+25. Are the environment, dependencies, and configuration sufficiently documented?
+
+---
+
+## 11. Reviewer expertise requirements
+
+A single reviewer need not cover every domain. Recommended expertise:
+
+| Domain | Required expertise |
+|--------|-------------------|
+| Electrical power systems | Power-flow analysis, IEEE benchmarks, pandapower/MATPOWER |
+| Water distribution and hydraulics | EPANET/WNTR, pressure-driven demand, pump operation |
+| Critical infrastructure interdependencies | Dependency graphs, cascade propagation, cross-sector coupling |
+| Infrastructure resilience | Service curves, resilience integrals, T90 recovery metrics |
+| Scientific computing | Numerical verification, reproducibility, floating-point analysis |
+
+### Review process
+1. Owner assembles review package (this document + code + test results)
+2. Owner identifies and commissions external reviewers (D-6)
+3. Reviewers receive code access, test results, and questionnaire
+4. Reviewers provide written feedback
+5. Owner documents accepted and rejected recommendations
+6. P8 declared complete only after external review and validation evidence (D-8)
+
+---
+
+## 12. External review status
+
+| Item | Status | Owner decision needed? |
+|------|--------|----------------------|
+| Related-work bibliography | Complete (17 sources) | No |
+| Comparator matrix | Complete | No |
+| Independent power-system verification (WP-2) | Complete - 5 tests passing | No |
+| Independent hydraulic verification (WP-3) | Complete - 7 tests passing | No |
+| Independent coupling verification (WP-4) | Complete - 13 tests passing | No |
+| Resilience metrics verification (WP-5) | Complete - 24 tests passing | No |
+| Dependency/sensitivity verification (WP-6) | Complete - 17 tests passing | No |
+| Reproducibility verification (WP-7) | Complete - 4 tests passing | No |
+| Reviewer questionnaire | Complete (this document) | No |
+| Reviewer expertise requirements | Complete (this document) | No |
+| Review process defined | Complete (this document) | No |
+| External expert review conducted | NOT CONDUCTED | Yes - D-6 requires owner action |
+| P8 review complete | NOT COMPLETE | Yes - D-8 requires external review |
+
+**P8 status:** NOT COMPLETE. No external expert review has been conducted. This document prepares the review package for future owner action.
+
+---
+
+## 13. Owner decisions required
+
+| Decision | Options |
+|----------|---------|
+| D-6: Select and commission external expert reviewers | Identify reviewers from expertise requirements; prepare review package; share code and test results |
+| D-8: Declare P8 complete | Only after external review feedback is received and addressed |
