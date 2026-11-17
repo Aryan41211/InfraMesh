@@ -157,3 +157,72 @@ committed to the repository. Reproduction requires pandapower 3.5.6 and WNTR
 1.5.0 installed with the same license terms recorded here. Package versions and
 license metadata are recorded in `docs/governance/sbom.md` and
 `experiments/benchmark_registry.py`.
+
+---
+
+## 9. Phase 15 Licensing Reassessment
+
+### 9.1 Technical verification separated from legal permissions
+
+Phase 15 independently verified the technical validity of benchmark
+comparisons (WP-2 through WP-7). These results must be read together with
+the licensing findings above:
+
+| Dimension | Finding | Basis |
+|-----------|---------|-------|
+| Technical benchmark validity | Verified | IEEE 30-bus power flow converges; Net3 hydraulics verified; coupling verified independently |
+| Dataset provenance | Recorded | Benchmark networks loaded from installed solver packages at runtime |
+| Permitted internal use | Allowed | Verification use within the project is permitted |
+| Permitted publication | **UNCLEAR** | IEEE case-data redistribution terms unresolved |
+| Permitted redistribution | **UNCLEAR** | IEEE case-data terms unclear; WNTR .inp dataset license unreviewed |
+| Commercial-use restrictions | **UNCLEAR** | IEEE holds copyright on test case data |
+
+**Key distinction:** Technical verification does NOT grant redistribution
+rights. Successful benchmark comparison does NOT grant redistribution
+rights. These are independent dimensions.
+
+### 9.2 Reassessment of existing decisions D-1 through D-4
+
+| Decision | Phase 14 status | Phase 15 reassessment | Change required? |
+|----------|-----------------|----------------------|------------------|
+| D-1: IEEE case-data redistribution | Open - terms unclear | Still unclear; technical verification complete but does not resolve licensing | No - owner decision still required |
+| D-2: WNTR license discrepancy | Open - Revised BSD vs MIT | Still unresolved; installed metadata vs documentation conflict | No - owner decision still required |
+| D-3: WNTR .inp dataset license | Open - separate review required | Still unreviewed; .inp files loaded at runtime, not committed | No - owner decision still required |
+| D-4: SimBench integration | Open - deferred | Still deferred; ODbL/DCL/GFDL share-alike obligations | No - owner decision still required |
+
+### 9.3 Real-world data evaluation
+
+No Pune utility calibration data is available or has been acquired.
+No claim of physical validation against real infrastructure observations
+is made or supported. IEEE 30-bus and WNTR Net3 remain uncalibrated
+benchmark fixtures.
+
+Possible lawful data sources were not investigated because:
+- No authorized access to operational infrastructure data exists
+- No data owner has been identified for engagement
+- Privacy and infrastructure-security implications would require review
+
+This remains an owner decision (D-7 in Phase 15).
+
+### 9.4 Publication and redistribution implications
+
+| Activity | Status | Limitation |
+|----------|--------|------------|
+| Internal research use | Permitted | Verification complete; benchmarks are feasibility fixtures |
+| Public source-code release | Conditional | Requires D-1 through D-4 owner approval |
+| Research publication | Conditional | Requires D-1 owner approval for IEEE case-data use |
+| Benchmark/data release | Not permitted | Benchmark data not committed; redistribution rights unclear |
+| Physical infrastructure claims | Not supported | No calibration or empirical validation performed |
+
+### 9.5 Owner decisions (unchanged from Phase 14)
+
+| Decision | Options | Notes |
+|----------|---------|-------|
+| D-1: IEEE case-data redistribution/commercial use | Approve use despite unclear terms; select different benchmark; defer public release | Terms unclear; legal review advised |
+| D-2: WNTR license discrepancy | Adopt package metadata (Revised BSD); adopt documentation (MIT); obtain clarification | Metadata vs. docs conflict unresolved |
+| D-3: WNTR .inp dataset license | Review individual .inp files; approve; or select different water benchmark | Separate review required |
+| D-4: SimBench integration | Approve license review; remain deferred | ODbL/DCL/GFDL share-alike obligations |
+| D-7: Pursue licensed real-world data | Identify data owner; establish data agreement; or decline | No Pune data currently available |
+
+This work package remains **conditionally open** until owner approval is obtained
+for decisions D-1 through D-4 and D-7.
