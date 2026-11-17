@@ -1,4 +1,4 @@
-"""Independent IEEE 30-bus power-flow comparison harness (WP-3).
+r"""Independent IEEE 30-bus power-flow comparison harness (WP-3).
 
 This module prepares a comparison between InfraMesh's pandapower-based
 IEEE 30-bus power-flow results and an independent MATPOWER reference.
@@ -62,9 +62,9 @@ BLOCKER = ComparisonBlocker(
     available=False,
     reason=(
         "MATPOWER toolbox not installed in MATLAB R2026a at "
-        "C:\\Program Files\\MATLAB\\R2026a. exist('matpower', 'file') "
-        "returns 0. No GNU Octave installation found. No MATPOWER Python "
-        "package available."
+        r"C:\Program Files\MATLAB\R2026a"
+        + ". exist('matpower', 'file') returns 0. No GNU Octave "
+        "installation found. No MATPOWER Python package available."
     ),
     required_action=(
         "Install MATPOWER (https://matpower.org) in the MATLAB "

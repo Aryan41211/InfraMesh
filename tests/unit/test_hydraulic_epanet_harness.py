@@ -1,4 +1,4 @@
-"""Independent WNTR Net3 hydraulic comparison harness against EPANET (WP-4).
+r"""Independent WNTR Net3 hydraulic comparison harness against EPANET (WP-4).
 
 This module prepares a comparison between InfraMesh's WNTR-based Net3
 hydraulic simulation results and an independent EPANET reference.
@@ -60,10 +60,11 @@ BLOCKER = ComparisonBlocker(
     available=False,
     reason=(
         "No EPANET executable found on system PATH or in standard "
-        "installation directories (C:\\Program Files\\EPANET, "
-        "C:\\Program Files (x86)\\EPANET). WNTR 1.5.0 is available and "
-        "uses the EPANET-compatible hydraulic solver internally, but "
-        "this is not an independent EPANET execution."
+        + r"installation directories (C:\Program Files\EPANET, "
+        r"C:\Program Files (x86)\EPANET)"
+        + ". WNTR 1.5.0 is available and uses the EPANET-compatible "
+        "hydraulic solver internally, but this is not an independent "
+        "EPANET execution."
     ),
     required_action=(
         "Install EPANET (https://www.epa.gov/water-research/epanet) "
