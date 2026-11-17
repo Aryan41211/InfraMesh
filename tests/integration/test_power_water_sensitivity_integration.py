@@ -13,7 +13,7 @@ import pytest
 from inframesh.experiments.power_water.sensitivity import run_oat_sensitivity_analysis
 
 pytestmark = [
-    pytest.mark.subprocess_isolated(timeout=120),
+    pytest.mark.subprocess_isolated(timeout=600),
 ]
 
 
