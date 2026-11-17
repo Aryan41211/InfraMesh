@@ -153,9 +153,18 @@ def compute_t90(
         seg_start = max(t0, reach_time)
         seg_end = min(t1, dwell_end)
         if seg_start < seg_end:
-            # Minimum availability on this segment overlap.
-            min_seg = min(a0, a1)
-            if min_seg < threshold_value:
+            # Minimum availability on this sub-segment overlap.
+            # For a linear segment, interpolate at the sub-segment
+            # endpoints; the minimum is at one of them.
+            if t1 == t0:
+                seg_min = a0
+            else:
+                frac_start = (seg_start - t0) / (t1 - t0)
+                frac_end = (seg_end - t0) / (t1 - t0)
+                val_start = a0 + frac_start * (a1 - a0)
+                val_end = a0 + frac_end * (a1 - a0)
+                seg_min = min(val_start, val_end)
+            if seg_min < threshold_value:
                 return T90Result(
                     service_id=curve.service_id,
                     t90_seconds=None,
