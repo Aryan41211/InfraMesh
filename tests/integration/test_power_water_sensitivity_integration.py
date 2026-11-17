@@ -8,7 +8,13 @@ each parameter variation requires a full solver-backed experiment run
 
 from __future__ import annotations
 
+import pytest
+
 from inframesh.experiments.power_water.sensitivity import run_oat_sensitivity_analysis
+
+pytestmark = [
+    pytest.mark.subprocess_isolated(timeout=120),
+]
 
 
 def test_oat_sensitivity_solver_backed():

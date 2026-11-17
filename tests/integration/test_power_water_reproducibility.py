@@ -34,6 +34,10 @@ from inframesh.domain.serialization import model_hash
 from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.simulation.run_manifest import RunManifest
 
+pytestmark = [
+    pytest.mark.subprocess_isolated(timeout=120),
+]
+
 
 # ---------------------------------------------------------------------------
 # Configuration fingerprint tests

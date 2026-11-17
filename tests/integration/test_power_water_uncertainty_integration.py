@@ -13,6 +13,10 @@ import pytest
 
 from inframesh.experiments.power_water.uncertainty import run_uncertainty_quantification
 
+pytestmark = [
+    pytest.mark.subprocess_isolated(timeout=120),
+]
+
 
 def test_uncertainty_quantification_solver_backed():
     """Monte Carlo uncertainty quantification runs end to end with actual
