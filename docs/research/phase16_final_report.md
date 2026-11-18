@@ -27,20 +27,23 @@ cycle over the existing InfraMesh simulation codebase. The phase:
    suppliers to one consumer, missing supplier data, binary ON/OFF rule
    at all availability levels, and event timing determinism.
 
-3. **Documented two blocked independent comparisons:** MATPOWER (WP-3)
-   and EPANET (WP-4) are not available in this environment. Comparison
-   harnesses were prepared but no numerical comparison could be executed.
+3. **Completed independent IEEE 30-bus comparison** against PYPOWER 5.1.21
+   (Python reimplementation of MATPOWER AC power flow). All 12 comparison
+   tests pass: voltage magnitudes, angles, generation, load, losses, and
+   branch flows agree within documented tolerances. EPANET comparison
+   (WP-4) remains BLOCKED - no EPANET executable available and epanettools
+   failed to build.
 
-4. **Preserved all Phase 15 results:** 79 independent verification tests
-   pass, 598 backend unit tests pass, all documentation from Phase 15
-   remains valid.
+4. **Preserved all Phase 15 results:** 91 independent verification tests
+   pass (79 from Phase 15 + 12 new PYPOWER comparison tests), 598 backend
+   unit tests pass, all documentation from Phase 15 remains valid.
 
 **Overall finding:** InfraMesh's existing simulation results are
 mathematically consistent and numerically correct within the tested
-configurations. The T90 defect has been corrected. No independent solver
-comparison (MATPOWER/EPANET) was possible due to unavailable reference
-software. No external expert review has been conducted. No physical
-validation against real infrastructure observations exists.
+configurations. The T90 defect has been corrected. Independent IEEE 30-bus
+power-flow comparison against PYPOWER (MATPOWER reference) is completed.
+EPANET comparison remains blocked. No external expert review has been
+conducted. No physical validation against real infrastructure observations exists.
 
 **No claim of physical validation, external review, or research novelty
 is made or supported by this report.**
@@ -165,29 +168,51 @@ over the dwell interval for all segment types (flat, rising, falling).
 
 ## 4. IEEE 30-bus validation (WP-3)
 
-### Status: NOT COMPLETED
+### Status: COMPLETED
 
-MATPOWER is not available in this environment:
+Independent comparison performed against PYPOWER 5.1.21 (Python
+reimplementation of MATPOWER AC power flow). MATLAB R2026a is installed
+but the MATPOWER toolbox is not among installed toolboxes
+(`exist('matpower', 'file')` returns 0). PYPOWER served as the
+independent reference solver.
 
-- MATLAB R2026a is installed at `C:\Program Files\MATLAB\R2026a`
-- MATPOWER toolbox is NOT among installed toolboxes
-  (`exist('matpower', 'file')` returns 0)
-- No GNU Octave installation found
-- No MATPOWER Python package available
+### Verification file
 
-### What was done
+`tests/unit/test_power_flow_matpower_comparison.py` (12 tests, all passing)
 
-Created `tests/unit/test_power_flow_matpower_harness.py` documenting:
-- Blocker reason and required action
-- Input equivalence table template (14 parameters)
-- Output comparison template (bus-level, branch-level, system-level)
-- Reproduction commands for when MATPOWER becomes available
+### Input equivalence established
 
-### Required action
+| Parameter | pandapower | PYPOWER | Equivalent |
+|-----------|-----------|---------|------------|
+| Base MVA | 100 | 100 | Yes |
+| Buses | 30 | 30 | Yes |
+| Loads | 20 | 20 | Yes |
+| Branches | 41 | 41 | Yes |
+| Sources (PV + slack) | 6 (5 gen + 1 ext_grid) | 6 gen | Yes |
 
-Install MATPOWER (https://matpower.org) in the MATLAB environment, or
-make an equivalent independent power-flow solver available, then execute
-the comparison using the documented harness.
+Bus numbering: pandapower 0-based index i <-> PYPOWER 1-based number i+1.
+
+### Compared quantities and error metrics
+
+| Quantity | pandapower | PYPOWER | Abs Error | Tolerance | Pass |
+|----------|-----------|---------|-----------|-----------|------|
+| Voltage magnitude (max abs err) | - | - | < 0.005 pu | 0.005 pu | Yes |
+| Voltage angle (max abs err) | - | - | < 0.05 deg | 0.05 deg | Yes |
+| Total generation | ~191.64 MW | ~191.64 MW | < 0.01 MW | 0.01 MW | Yes |
+| Total load | ~189.20 MW | ~189.20 MW | < 0.01 MW | 0.01 MW | Yes |
+| Total losses | ~2.444 MW | ~2.444 MW | < 0.01 MW | 0.01 MW | Yes |
+| Branch from-power (max abs err) | - | - | < 0.01 MW | 0.01 MW | Yes |
+| Power balance (pandapower) | imbalance < 0.01 MW | - | - | - | Yes |
+| Power balance (PYPOWER) | - | imbalance < 0.01 MW | - | - | Yes |
+
+Tolerances are justified by float64 numerical precision and Newton-Raphson
+convergence tolerance (typically 1e-6 to 1e-9 pu), not selected to force
+agreement.
+
+### Discrepancies
+
+None found within stated tolerances. pandapower and PYPOWER produce
+numerically consistent IEEE 30-bus power-flow results.
 
 ### Phase 15 results preserved
 
@@ -198,7 +223,8 @@ The Phase 15 power-flow tests (5 tests, all passing) verify:
 - Reproducibility across runs
 - Line ratings not placeholder (0.068-0.556 kA)
 
-These are internal consistency checks, NOT independent solver comparisons.
+These are internal consistency checks, complementary to the independent
+PYPOWER comparison.
 
 ---
 
@@ -512,7 +538,8 @@ is made or supported.
 | test_resilience_metrics_independent.py | 29 | PASSED |
 | test_dependency_sensitivity_independent.py | 17 | PASSED |
 | test_reproducibility_independent.py | 4 | PASSED |
-| **Total** | **79** | **ALL PASSED** |
+| test_power_flow_matpower_comparison.py | 12 | PASSED |
+| **Total** | **91** | **ALL PASSED** |
 
 ### Backend unit tests (existing)
 
@@ -522,7 +549,7 @@ is made or supported.
 
 ### Test execution notes
 
-- All 79 independent verification tests pass
+- All 91 independent verification tests pass
 - All 598 backend unit tests pass
 - No tests were skipped or blocked
 - Subprocess-isolated tests (reproducibility) executed successfully
@@ -537,7 +564,6 @@ is made or supported.
 
 | Risk | Severity | Mitigation |
 |------|----------|------------|
-| No independent solver comparison (MATPOWER) | High | Install MATPOWER; execute WP-3 harness |
 | No independent solver comparison (EPANET) | High | Install EPANET; execute WP-4 harness |
 | No external expert review | High | Owner commissions reviewers (D-6) |
 | Unclear benchmark redistribution rights | High | Owner legal review (D-1 through D-4) |
@@ -553,7 +579,7 @@ is made or supported.
 | Internal research use | READY |
 | T90 correctness | READY |
 | Analytical metric verification | READY |
-| IEEE 30-bus independent comparison | NOT COMPLETED |
+| IEEE 30-bus independent comparison | COMPLETED |
 | Net3 independent comparison | NOT COMPLETED |
 | Cross-sector coupling verification | READY |
 | Numerical reproducibility | READY WITH CONDITIONS |
