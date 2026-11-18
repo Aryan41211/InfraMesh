@@ -49,7 +49,8 @@ test.describe('Scenarios', () => {
   });
 
   test('should navigate to map page', async ({ page }) => {
-    await page.click('text="View Map"');
+    await page.goto('/');
+    await page.getByRole('link', { name: 'View Map' }).click();
     await expect(page.getByRole('heading', { name: 'Infrastructure Map' })).toBeVisible();
   });
 });
