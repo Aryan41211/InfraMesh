@@ -71,7 +71,7 @@ export function Layout() {
       <aside
         className={`sidebar transition-transform duration-300 ease-in-out ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        } md:translate-x-0 md:static md:translate-x-0`}
+        } md:fixed md:translate-x-0`}
         aria-label="Main navigation"
       >
         <Navbar items={NAV_ITEMS} isActive={isActive} />
