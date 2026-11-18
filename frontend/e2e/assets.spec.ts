@@ -53,7 +53,6 @@ test.describe('Assets', () => {
     const searchInput = page.getByPlaceholder(/search assets/i);
     await searchInput.fill('pump');
     await page.waitForTimeout(500);
-    await expect(page.getByText('Bus 1')).toBeVisible();
     await expect(page.getByText('Pump 1')).toBeVisible();
   });
 

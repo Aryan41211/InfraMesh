@@ -49,7 +49,7 @@ test.describe('Scenarios', () => {
   });
 
   test('should navigate to map page', async ({ page }) => {
-    await page.locator('a').filter({ hasText: 'View Map' }).click();
+    await page.locator('a:has-text("View Map")').click();
     await expect(page.getByRole('heading', { name: 'Infrastructure Map' })).toBeVisible();
   });
 });
