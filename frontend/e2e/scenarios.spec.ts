@@ -15,7 +15,6 @@ test.describe('Scenarios', () => {
     });
     await page.goto('/scenarios');
     await page.waitForLoadState('networkidle');
-    // Wait for scenario form to render
     await page.waitForSelector('text=Scenario Builder', { state: 'visible', timeout: 10000 });
   });
 
@@ -40,7 +39,7 @@ test.describe('Scenarios', () => {
 
     await page.getByRole('button', { name: 'Create Scenario' }).click();
 
-    await expect(page.getByText('scenario:e2e_test')).toBeVisible();
+    await expect(page.getByText('scenario:e2e_test • 0 events')).toBeVisible();
   });
 
   test('should show validation errors for empty required fields', async ({ page }) => {
@@ -50,7 +49,7 @@ test.describe('Scenarios', () => {
   });
 
   test('should navigate to map page', async ({ page }) => {
-    await page.getByRole('link', { name: 'View Map' }).click();
+    await page.locator('a').filter({ hasText: 'View Map' }).click();
     await expect(page.getByRole('heading', { name: 'Infrastructure Map' })).toBeVisible();
   });
 });

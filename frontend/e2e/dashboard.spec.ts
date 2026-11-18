@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Dashboard', () => {
   test.beforeEach(async ({ page, request }) => {
-    // Create test assets via the API before each test
     await request.post('http://127.0.0.1:8000/api/v1/assets/', {
       data: {
         asset_id: 'asset:power:bus:1',
@@ -43,7 +42,6 @@ test.describe('Dashboard', () => {
     });
     await page.goto('/');
     await page.waitForLoadState('networkidle');
-    // Wait for dashboard content to render
     await page.waitForSelector('text=Infrastructure Overview', { state: 'visible', timeout: 10000 });
   });
 
@@ -54,7 +52,7 @@ test.describe('Dashboard', () => {
   test('should display summary metric cards', async ({ page }) => {
     await expect(page.getByText('Total Assets')).toBeVisible();
     await expect(page.locator('.metric-label').filter({ hasText: 'Scenarios' })).toBeVisible();
-    await expect(page.getByText('Simulation Runs')).toBeVisible();
+    await expect(page.locator('.metric-label').filter({ hasText: 'Simulation Runs' })).toBeVisible();
   });
 
   test('should display domain metric cards', async ({ page }) => {

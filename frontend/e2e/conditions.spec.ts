@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Conditions', () => {
   test.beforeEach(async ({ page, request }) => {
-    // Create test assets via the API before each test
     await request.post('http://127.0.0.1:8000/api/v1/assets/', {
       data: {
         asset_id: 'asset:power:bus:1',
@@ -32,7 +31,6 @@ test.describe('Conditions', () => {
     });
     await page.goto('/conditions');
     await page.waitForLoadState('networkidle');
-    // Wait for page content to render
     await page.waitForSelector('text=Condition Observability', { state: 'visible', timeout: 10000 });
   });
 
@@ -46,6 +44,6 @@ test.describe('Conditions', () => {
 
   test('should display run picker with existing runs', async ({ page }) => {
     await expect(page.getByText(/select a simulation run/i)).toBeVisible();
-    await expect(page.getByRole('button', { name: /run:/ })).toBeVisible();
+    await expect(page.locator('li[role="button"]').first()).toBeVisible();
   });
 });

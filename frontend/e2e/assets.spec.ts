@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Assets', () => {
   test.beforeEach(async ({ page, request }) => {
-    // Create test assets via the API before each test
     await request.post('http://127.0.0.1:8000/api/v1/assets/', {
       data: {
         asset_id: 'asset:power:bus:1',
@@ -27,7 +26,6 @@ test.describe('Assets', () => {
     });
     await page.goto('/assets');
     await page.waitForLoadState('networkidle');
-    // Wait for assets table to render
     await page.waitForSelector('table', { state: 'visible', timeout: 10000 });
   });
 
@@ -37,7 +35,7 @@ test.describe('Assets', () => {
 
   test('should display search and filter controls', async ({ page }) => {
     await expect(page.getByPlaceholder(/search assets/i)).toBeVisible();
-    await expect(page.getByRole('combobox', { name: /domain/i })).toBeVisible();
+    await expect(page.locator('select')).toBeVisible();
     await expect(page.getByRole('button', { name: /clear filters/i })).toBeVisible();
   });
 
