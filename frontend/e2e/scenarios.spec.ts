@@ -24,19 +24,19 @@ test.describe('Scenarios', () => {
   });
 
   test('should display scenario creation form', async ({ page }) => {
-    await expect(page.getByLabel(/scenario id/i)).toBeVisible();
-    await expect(page.getByLabel(/title/i)).toBeVisible();
-    await expect(page.getByLabel(/description/i)).toBeVisible();
-    await expect(page.getByLabel(/horizon \(seconds\)/i)).toBeVisible();
-    await expect(page.getByLabel(/macro step \(seconds\)/i)).toBeVisible();
+    await expect(page.locator('input[name="scenario_id"]')).toBeVisible();
+    await expect(page.locator('input[name="title"]')).toBeVisible();
+    await expect(page.locator('textarea[name="description"]')).toBeVisible();
+    await expect(page.locator('input[name="horizon_seconds"]')).toBeVisible();
+    await expect(page.locator('input[name="macro_step_seconds"]')).toBeVisible();
   });
 
   test('should create a scenario', async ({ page }) => {
-    await page.getByLabel(/scenario id/i).fill('scenario:e2e_test');
-    await page.getByLabel(/title/i).fill('E2E Test Scenario');
-    await page.getByLabel(/description/i).fill('An E2E test scenario');
-    await page.getByLabel(/horizon \(seconds\)/i).fill('3600');
-    await page.getByLabel(/macro step \(seconds\)/i).fill('300');
+    await page.locator('input[name="scenario_id"]').fill('scenario:e2e_test');
+    await page.locator('input[name="title"]').fill('E2E Test Scenario');
+    await page.locator('textarea[name="description"]').fill('An E2E test scenario');
+    await page.locator('input[name="horizon_seconds"]').fill('3600');
+    await page.locator('input[name="macro_step_seconds"]').fill('300');
 
     await page.getByRole('button', { name: 'Create Scenario' }).click();
 

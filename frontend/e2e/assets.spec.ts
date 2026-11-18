@@ -36,8 +36,8 @@ test.describe('Assets', () => {
   });
 
   test('should display search and filter controls', async ({ page }) => {
-    await expect(page.getByPlaceholderText(/search assets/i)).toBeVisible();
-    await expect(page.getByLabel(/domain/i)).toBeVisible();
+    await expect(page.getByPlaceholder(/search assets/i)).toBeVisible();
+    await expect(page.getByRole('combobox', { name: /domain/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /clear filters/i })).toBeVisible();
   });
 
@@ -52,7 +52,7 @@ test.describe('Assets', () => {
   });
 
   test('should filter assets by search', async ({ page }) => {
-    const searchInput = page.getByPlaceholderText(/search assets/i);
+    const searchInput = page.getByPlaceholder(/search assets/i);
     await searchInput.fill('pump');
     await page.waitForTimeout(500);
     await expect(page.getByText('Bus 1')).toBeVisible();
@@ -62,7 +62,7 @@ test.describe('Assets', () => {
   test('should open create asset modal', async ({ page }) => {
     await page.getByRole('button', { name: 'Create new asset' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    await expect(page.getByLabel(/asset id/i)).toBeVisible();
+    await expect(page.getByPlaceholder('e.g. asset:bus_1')).toBeVisible();
     await page.keyboard.press('Escape');
   });
 });
