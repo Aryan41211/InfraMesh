@@ -58,10 +58,10 @@ export function Layout() {
         <div className="w-8" /> {/* spacer for balance */}
       </div>
 
-      {/* Sidebar overlay (mobile) */}
+      {/* Sidebar overlay (mobile only) */}
       {sidebarOpen && (
         <div
-          className="sidebar-overlay block"
+          className="sidebar-overlay block md:hidden"
           onClick={() => setSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -78,7 +78,7 @@ export function Layout() {
       </aside>
 
       {/* Main content area */}
-      <div className={`md:ml-64 ${sidebarOpen ? 'md:translate-x-64' : ''} transition-transform duration-300`}>
+      <div className={`md:ml-64 ${sidebarOpen ? 'translate-x-64' : ''} transition-transform duration-300`}>
         <Outlet context={{ sidebarOpen, setSidebarOpen }} />
       </div>
     </div>
