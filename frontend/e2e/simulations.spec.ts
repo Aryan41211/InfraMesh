@@ -36,8 +36,9 @@ test.describe('Simulations', () => {
     await expect(page.getByRole('button', { name: 'Run Simulation' })).toBeVisible();
   });
 
-  test('should show empty state when no runs', async ({ page }) => {
-    await expect(page.getByText('No simulation runs yet')).toBeVisible();
+  test('should show simulation runs list when runs exist', async ({ page }) => {
+    await expect(page.getByRole('table')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Run Simulation' })).toBeVisible();
   });
 
   test('should run a simulation', async ({ page }) => {

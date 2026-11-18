@@ -24,19 +24,19 @@ test.describe('Scenarios', () => {
   });
 
   test('should display scenario creation form', async ({ page }) => {
-    await expect(page.getByLabelText(/scenario id/i)).toBeVisible();
-    await expect(page.getByLabelText(/title/i)).toBeVisible();
-    await expect(page.getByLabelText(/description/i)).toBeVisible();
-    await expect(page.getByLabelText(/horizon \(seconds\)/i)).toBeVisible();
-    await expect(page.getByLabelText(/macro step \(seconds\)/i)).toBeVisible();
+    await expect(page.getByLabel(/scenario id/i)).toBeVisible();
+    await expect(page.getByLabel(/title/i)).toBeVisible();
+    await expect(page.getByLabel(/description/i)).toBeVisible();
+    await expect(page.getByLabel(/horizon \(seconds\)/i)).toBeVisible();
+    await expect(page.getByLabel(/macro step \(seconds\)/i)).toBeVisible();
   });
 
   test('should create a scenario', async ({ page }) => {
-    await page.getByLabelText(/scenario id/i).fill('scenario:e2e_test');
-    await page.getByLabelText(/title/i).fill('E2E Test Scenario');
-    await page.getByLabelText(/description/i).fill('An E2E test scenario');
-    await page.getByLabelText(/horizon \(seconds\)/i).fill('3600');
-    await page.getByLabelText(/macro step \(seconds\)/i).fill('300');
+    await page.getByLabel(/scenario id/i).fill('scenario:e2e_test');
+    await page.getByLabel(/title/i).fill('E2E Test Scenario');
+    await page.getByLabel(/description/i).fill('An E2E test scenario');
+    await page.getByLabel(/horizon \(seconds\)/i).fill('3600');
+    await page.getByLabel(/macro step \(seconds\)/i).fill('300');
 
     await page.getByRole('button', { name: 'Create Scenario' }).click();
 
@@ -50,7 +50,7 @@ test.describe('Scenarios', () => {
   });
 
   test('should navigate to map page', async ({ page }) => {
-    await page.getByRole('button', { name: 'View Map' }).click();
+    await page.getByRole('link', { name: 'View Map' }).click();
     await expect(page.getByRole('heading', { name: 'Infrastructure Map' })).toBeVisible();
   });
 });

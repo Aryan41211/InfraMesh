@@ -53,7 +53,7 @@ test.describe('Dashboard', () => {
 
   test('should display summary metric cards', async ({ page }) => {
     await expect(page.getByText('Total Assets')).toBeVisible();
-    await expect(page.getByText('Scenarios')).toBeVisible();
+    await expect(page.locator('.metric-label').filter({ hasText: 'Scenarios' })).toBeVisible();
     await expect(page.getByText('Simulation Runs')).toBeVisible();
   });
 
@@ -72,24 +72,24 @@ test.describe('Dashboard', () => {
   });
 
   test('should have quick action buttons', async ({ page }) => {
-    await expect(page.getByRole('button', { name: 'Explore Assets' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'View Map' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Configure Scenario' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Run Simulation' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Explore Assets' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'View Map' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Configure Scenario' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Run Simulation' })).toBeVisible();
   });
 
   test('should navigate to assets page', async ({ page }) => {
-    await page.getByRole('button', { name: 'Explore Assets' }).click();
+    await page.getByRole('link', { name: 'Explore Assets' }).click();
     await expect(page.getByRole('heading', { name: 'Infrastructure Assets' })).toBeVisible();
   });
 
   test('should navigate to scenarios page', async ({ page }) => {
-    await page.getByRole('button', { name: 'Configure Scenario' }).click();
+    await page.getByRole('link', { name: 'Configure Scenario' }).click();
     await expect(page.getByRole('heading', { name: 'Scenario Builder' })).toBeVisible();
   });
 
   test('should navigate to simulations page', async ({ page }) => {
-    await page.getByRole('button', { name: 'Run Simulation' }).click();
+    await page.getByRole('link', { name: 'Run Simulation' }).click();
     await expect(page.getByRole('heading', { name: 'Simulation Control' })).toBeVisible();
   });
 });

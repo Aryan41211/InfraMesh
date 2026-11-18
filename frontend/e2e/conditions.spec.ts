@@ -44,7 +44,8 @@ test.describe('Conditions', () => {
     await expect(page.getByText(/select a simulation run/i)).toBeVisible();
   });
 
-  test('should show no runs message when none exist', async ({ page }) => {
-    await expect(page.getByText('No simulation runs found. Run a simulation first.')).toBeVisible();
+  test('should display run picker with existing runs', async ({ page }) => {
+    await expect(page.getByText(/select a simulation run/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /run:/ })).toBeVisible();
   });
 });
