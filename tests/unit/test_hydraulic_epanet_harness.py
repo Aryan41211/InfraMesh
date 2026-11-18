@@ -64,7 +64,9 @@ BLOCKER = ComparisonBlocker(
         r"C:\Program Files (x86)\EPANET)"
         + ". WNTR 1.5.0 is available and uses the EPANET-compatible "
         "hydraulic solver internally, but this is not an independent "
-        "EPANET execution."
+        "EPANET execution. The epanettools Python package (1.0.0) was "
+        "also attempted for installation but failed to build from "
+        "source (no pre-built wheel available for this platform)."
     ),
     required_action=(
         "Install EPANET (https://www.epa.gov/water-research/epanet) "
