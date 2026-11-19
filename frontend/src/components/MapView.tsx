@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { listAssets } from '../services/api';
 import type { Asset } from '../types';
 import { assetsToGeoJsonFeatures } from './geoUtils';
@@ -24,7 +24,7 @@ export function MapView() {
   const [assetsLoading, setAssetsLoading] = useState(true);
   const [assetsError, setAssetsError] = useState<string | null>(null);
   const [selectedDomain, setSelectedDomain] = useState<string>('all');
-  const [fitRequested, setFitRequested] = useState(false);
+  const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
 
   // Fetch assets
   useEffect(() => {
@@ -72,7 +72,7 @@ export function MapView() {
         mapInstanceRef.current = map;
         setLoaded(true);
         setMapError(null);
-        setFitRequested(true);
+        fitToAssets(map);
       });
 
       map.on('error', (event) => {
@@ -114,8 +114,6 @@ export function MapView() {
     }
 
     // Filter assets: only those with valid coordinates
-    // MapView only renders assets that have lat/lng; assets without
-    // coordinates are listed separately below the map.
     const mappableAssets = assets.filter(
       (a) =>
         a.properties &&
@@ -132,9 +130,6 @@ export function MapView() {
         : mappableAssets.filter((a) => a.domain === selectedDomain);
 
     if (domainFiltered.length === 0) {
-      if (fitRequested) {
-        setFitRequested(false);
-      }
       return;
     }
 
@@ -169,16 +164,48 @@ export function MapView() {
       },
     });
 
-    if (fitRequested) {
-      const bounds = new maplibregl.LngLatBounds();
-      domainFiltered.forEach((a) => {
-        const props = a.properties as Record<string, unknown>;
-        bounds.extend([props.longitude as number, props.latitude as number]);
-      });
-      map.fitBounds(bounds, { padding: 50, duration: 0 });
-      setFitRequested(false);
-    }
-  }, [loaded, assets, assetsLoading, selectedDomain, fitRequested]);
+    // Click handler for asset selection
+    map.on('click', 'assets-layer', (e) => {
+      const feature = e.features?.[0];
+      if (feature) {
+        const assetId = feature.properties.id as string;
+        const asset = assets.find((a) => a.asset_id === assetId);
+        if (asset) {
+          setSelectedAsset(asset);
+          map.flyTo({
+            center: [feature.geometry.coordinates[0], feature.geometry.coordinates[1]] as [number, number],
+            zoom: 15,
+          });
+        }
+      }
+    });
+  }, [loaded, assets, assetsLoading, selectedDomain, mapInstanceRef.current]);
+
+  // Fit map to assets when they load
+  const fitToAssets = useCallback((map: maplibregl.Map) => {
+    const mappableAssets = assets.filter(
+      (a) =>
+        a.properties &&
+        typeof a.properties === 'object' &&
+        'latitude' in a.properties &&
+        'longitude' in a.properties &&
+        typeof (a.properties as Record<string, unknown>).latitude === 'number' &&
+        typeof (a.properties as Record<string, unknown>).longitude === 'number'
+    );
+    const domainFiltered =
+      selectedDomain === 'all'
+        ? mappableAssets
+        : mappableAssets.filter((a) => a.domain === selectedDomain);
+
+    if (domainFiltered.length === 0) return;
+
+    const bounds = new maplibregl.LngLatBounds();
+    domainFiltered.forEach((a) => {
+      const props = a.properties as Record<string, unknown>;
+      bounds.extend([props.longitude as number, props.latitude as number]);
+    });
+    map.fitBounds(bounds, { padding: 50, duration: 0 });
+  }, [assets, selectedDomain]);
 
   const mappableCount = assets.filter(
     (a) =>
@@ -188,7 +215,7 @@ export function MapView() {
       'longitude' in a.properties &&
       typeof (a.properties as Record<string, unknown>).latitude === 'number' &&
       typeof (a.properties as Record<string, unknown>).longitude === 'number'
-    ).length;
+  ).length;
 
   const nonMappableCount = assets.length - mappableCount;
 
@@ -419,6 +446,41 @@ export function MapView() {
           )}
         </div>
       </div>
+
+      {/* Asset detail panel */}
+      {selectedAsset && (
+        <div className="card mt-4">
+          <div className="card-header flex justify-between items-center mb-4">
+            <h2 className="card-title">Asset Details</h2>
+            <button
+              onClick={() => setSelectedAsset(null)}
+              className="text-xs text-slate-500 hover:text-slate-900"
+            >
+              Close
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-3">
+              <p className="text-xs font-semibold text-slate-500 uppercase">Asset ID</p>
+              <p className="font-mono text-sm">{selectedAsset.asset_id}</p>
+              <p className="text-xs font-semibold text-slate-500 uppercase mt-3">Label</p>
+              <p className="text-sm">{selectedAsset.label}</p>
+              <p className="text-xs font-semibold text-slate-500 uppercase mt-3">Domain</p>
+              <p className="text-sm">{selectedAsset.domain.charAt(0).toUpperCase() + selectedAsset.domain.slice(1)}</p>
+            </div>
+            <div className="space-y-3">
+              <p className="text-xs font-semibold text-slate-500 uppercase">Type</p>
+              <p className="text-sm">{selectedAsset.asset_type}</p>
+              <p className="text-xs font-semibold text-slate-500 uppercase mt-3">Status</p>
+              <span className={`text-xs font-medium border px-2 py-0.5 rounded ${selectedAsset.status === 'active' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-slate-50 text-slate-700 border-slate-200'}`}>
+                {selectedAsset.status.charAt(0).toUpperCase() + selectedAsset.status.slice(1)}
+              </span>
+              <p className="text-xs font-semibold text-slate-500 uppercase mt-3">Provenance</p>
+              <p className="text-sm">{selectedAsset.provenance}</p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -471,5 +533,3 @@ function MinusIcon() {
     </svg>
   );
 }
-
-
