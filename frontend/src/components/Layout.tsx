@@ -40,8 +40,8 @@ export function Layout() {
   const isActive = (path: string) => location.pathname === path;
 
   return (
-    <div className="page relative">
-      {/* Mobile topbar */}
+    <div className="page relative h-screen overflow-hidden">
+      {/* Mobile topbar - only visible on mobile */}
       <div className="mobile-topbar">
         <button
           onClick={() => setSidebarOpen((prev) => !prev)}
@@ -71,16 +71,20 @@ export function Layout() {
       <aside
         className={`sidebar transition-transform duration-300 ease-in-out ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        } md:fixed md:translate-x-0`}
+        } md:fixed md:translate-x-0 md:z-40`}
         aria-label="Main navigation"
       >
         <Navbar items={NAV_ITEMS} isActive={isActive} />
       </aside>
 
       {/* Main content area */}
-      <div className={`md:ml-64 ${sidebarOpen ? 'translate-x-64' : ''} transition-transform duration-300`}>
+      <main
+        className={`main-content transition-all duration-300 md:ml-64 overflow-y-auto h-full ${sidebarOpen ? 'md:translate-x-64' : ''}`}
+      >
         <Outlet context={{ sidebarOpen, setSidebarOpen }} />
-      </div>
+      </main>
     </div>
   );
 }
+
+export default Layout;
