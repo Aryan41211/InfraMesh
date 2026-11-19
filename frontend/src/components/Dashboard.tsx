@@ -15,6 +15,13 @@ import {
   useScenarios,
   useSimulations,
 } from '../services/query';
+import { PageHeader } from './ui/PageHeader';
+import { MetricCard } from './ui/MetricCard';
+import { ServiceCard } from './ui/ServiceCard';
+import { StatusBadge } from './ui/StatusBadge';
+import { DomainBadge } from './ui/DomainBadge';
+import { EmptyState } from './ui/EmptyState';
+import { ServiceCard as DomainServiceCard } from './ui/DomainServiceCard';
 
 export function Dashboard() {
   const {
@@ -52,30 +59,26 @@ export function Dashboard() {
     (s) => s.status === 'completed'
   ).length;
 
+  const domainStats = [
+    { domain: 'power', count: powerAssets, label: 'Power Assets' },
+    { domain: 'water', count: waterAssets, label: 'Water Assets' },
+    { domain: 'transport', count: transportAssets, label: 'Transport Assets' },
+  ];
+
+  const recentAssets = assets.slice(0, 5);
+  const recentSimulations = simulations.slice(0, 5);
+
   if (loading && assets.length === 0 && scenarios.length === 0 && simulations.length === 0) {
     return (
       <div className="page p-6 md:p-8">
-        <div className="page-header">
-          <div className="page-header-content">
-            <h1 className="page-title">Infrastructure Overview</h1>
-            <p className="page-subtitle">
-              Summary of assets, scenarios, and simulation runs across power,
-              water, and transport domains.
-            </p>
-          </div>
-          <div className="page-actions">
-            <button
-              className="btn btn-ghost btn-sm"
-              onClick={() => {
-                refetchAssets();
-                window.dispatchEvent(new Event('tanstack-query-refetch'));
-              }}
-              aria-label="Refresh dashboard"
-            >
-              <RefreshCw aria-hidden="true" className="w-4 h-4" /> Refresh
-            </button>
-          </div>
-        </div>
+        <PageHeader
+          title="Infrastructure Overview"
+          subtitle="Summary of assets, scenarios, and simulation runs across power, water, and transport domains."
+          onRefresh={() => {
+            refetchAssets();
+            window.dispatchEvent(new Event('tanstack-query-refetch'));
+          }}
+        />
         <div className="flex items-center justify-center h-[400px]">
           <div className="flex items-center gap-2 text-slate-500">
             <Clock className="w-5 h-5 animate-spin" />
@@ -89,24 +92,11 @@ export function Dashboard() {
   if (error && assets.length === 0 && scenarios.length === 0 && simulations.length === 0) {
     return (
       <div className="page p-6 md:p-8">
-        <div className="page-header">
-          <div className="page-header-content">
-            <h1 className="page-title">Infrastructure Overview</h1>
-            <p className="page-subtitle">
-              Summary of assets, scenarios, and simulation runs across power,
-              water, and transport domains.
-            </p>
-          </div>
-          <div className="page-actions">
-            <button
-              className="btn btn-ghost btn-sm"
-              onClick={() => window.location.reload()}
-              aria-label="Refresh dashboard"
-            >
-              <RefreshCw aria-hidden="true" className="w-4 h-4" /> Refresh
-            </button>
-          </div>
-        </div>
+        <PageHeader
+          title="Infrastructure Overview"
+          subtitle="Summary of assets, scenarios, and simulation runs across power, water, and transport domains."
+          onRefresh={() => window.location.reload()}
+        />
         <div className="alert alert-error">
           <AlertTriangle aria-hidden="true" className="alert-icon text-red-600" />
           <div className="alert-content">
@@ -120,164 +110,91 @@ export function Dashboard() {
 
   return (
     <div className="page p-6 md:p-8">
-      <div className="page-header">
-        <div className="page-header-content">
-          <h1 className="page-title">Infrastructure Overview</h1>
-          <p className="page-subtitle">
-            Summary of assets, scenarios, and simulation runs across power,
-            water, and transport domains.
-          </p>
-        </div>
-        <div className="page-actions">
-          <button
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              refetchAssets();
-              window.dispatchEvent(new Event('tanstack-query-refetch'));
-            }}
-            aria-label="Refresh dashboard"
-          >
-            <RefreshCw aria-hidden="true" className="w-4 h-4" /> Refresh
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Infrastructure Overview"
+        subtitle="Summary of assets, scenarios, and simulation runs across power, water, and transport domains."
+        onRefresh={() => {
+          refetchAssets();
+          window.dispatchEvent(new Event('tanstack-query-refetch'));
+        }}
+      />
 
-      {/* Summary metrics */}
-      <div className="grid-1-2-4">
-        <div className="metric-card">
-          <div className="metric-icon bg-blue-50 text-blue-600">
-            <List aria-hidden="true" className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="metric-label">Total Assets</p>
-            <p className="metric-value">{assets.length}</p>
-          </div>
-        </div>
-        <div className="metric-card">
-          <div className="metric-icon bg-indigo-50 text-indigo-600">
-            <Activity aria-hidden="true" className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="metric-label">Scenarios</p>
-            <p className="metric-value">{scenarios.length}</p>
-          </div>
-        </div>
-        <div className="metric-card">
-          <div className="metric-icon bg-green-50 text-green-600">
-            <TrendingUp className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="metric-label">Simulation Runs</p>
-            <p className="metric-value">{simulations.length}</p>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid-1-2-4">
-        <div className="metric-card">
-          <div className="metric-icon bg-amber-50 text-amber-600">
-            <PanelLeft aria-hidden="true" className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="metric-label">Power Assets</p>
-            <p className="metric-value">{powerAssets}</p>
-          </div>
-        </div>
-        <div className="metric-card">
-          <div className="metric-icon bg-sky-50 text-sky-600">
-            <Map aria-hidden="true" className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="metric-label">Water Assets</p>
-            <p className="metric-value">{waterAssets}</p>
-          </div>
-        </div>
-        <div className="metric-card">
-          <div className="metric-icon bg-cyan-50 text-cyan-600">
-            <Settings aria-hidden="true" className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="metric-label">Transport Assets</p>
-            <p className="metric-value">{transportAssets}</p>
-          </div>
-        </div>
+      {/* KPI Section */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        <MetricCard
+          title="Total Assets"
+          value={assets.length}
+          variant="blue"
+        />
+        <MetricCard
+          title="Scenarios"
+          value={scenarios.length}
+          variant="indigo"
+        />
+        <MetricCard
+          title="Simulation Runs"
+          value={simulations.length}
+          variant="green"
+        />
         {failedSimulations > 0 && (
-          <div className="metric-card">
-            <div className="metric-icon bg-red-50 text-red-600">
-              <AlertTriangle aria-hidden="true" className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="metric-label">Failed Simulations</p>
-              <p className="metric-value text-red-700">{failedSimulations}</p>
-            </div>
-          </div>
+          <MetricCard
+            title="Failed Simulations"
+            value={failedSimulations}
+            variant="red"
+          />
         )}
         {completedSimulations > 0 && (
-          <div className="metric-card">
-            <div className="metric-icon bg-green-50 text-green-600">
-              <TrendingUp className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="metric-label">Completed Runs</p>
-              <p className="metric-value">{completedSimulations}</p>
-            </div>
-          </div>
+          <MetricCard
+            title="Completed Runs"
+            value={completedSimulations}
+            variant="green"
+          />
         )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+      {/* Domain Distribution */}
+      <SectionHeader title="Domain Distribution" subtitle="Assets registered by infrastructure domain" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
+        {domainStats.map((d) => (
+          <DomainServiceCard key={d.domain} domain={d.domain} count={d.count} label={d.label} />
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         {/* Recent Assets */}
         <div className="card">
-          <div className="section-header">
-            <div>
-              <h2 className="section-title">Recent Assets</h2>
-              <p className="section-subtitle">
-                Latest infrastructure assets across all domains.
-              </p>
-            </div>
-            <Link to="/assets" className="text-sm text-primary-600 hover:text-primary-700 font-medium">
+          <SectionHeader title="Recent Assets" subtitle="Latest infrastructure assets across all domains." action={
+            <Link to="/assets" className="text-sm font-medium text-primary-600 hover:text-primary-700">
               View all &rarr;
             </Link>
-          </div>
+          } />
           <div className="table-wrapper">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Label</th>
-                  <th>Domain</th>
-                  <th>Type</th>
-                  <th>Status</th>
+                  <th className="data-table th">Label</th>
+                  <th className="data-table th">Domain</th>
+                  <th className="data-table th">Type</th>
+                  <th className="data-table th">Status</th>
                 </tr>
               </thead>
               <tbody>
-                {assets.length === 0 ? (
+                {recentAssets.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
                       No assets found
                     </td>
                   </tr>
                 ) : (
-                  assets.slice(0, 5).map((a) => (
+                  recentAssets.map((a) => (
                     <tr key={a.asset_id} className="border-b border-slate-100 hover:bg-slate-50">
-                      <td className="py-2 font-mono text-sm">{a.label}</td>
-                      <td className="py-2">
-                        <span
-                          className={`badge ${getDomainBadgeClass(a.domain)}`}
-                        >
-                          {a.domain.charAt(0).toUpperCase() + a.domain.slice(1)}
-                        </span>
+                      <td className="px-4 py-3 font-mono text-sm">{a.label}</td>
+                      <td className="px-4 py-3">
+                        <DomainBadge domain={a.domain} />
                       </td>
-                      <td className="py-2">{a.asset_type}</td>
-                      <td className="py-2">
-                        <span
-                          className={`status-badge ${
-                            a.status === 'active'
-                              ? 'bg-green-50 text-green-700 border-green-200'
-                              : 'bg-slate-50 text-slate-700 border-slate-200'
-                          }`}
-                        >
-                          {a.status}
-                        </span>
+                      <td className="px-4 py-3">{a.asset_type}</td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={a.status} />
                       </td>
                     </tr>
                   ))
@@ -289,51 +206,35 @@ export function Dashboard() {
 
         {/* Recent Simulations */}
         <div className="card">
-          <div className="section-header">
-            <div>
-              <h2 className="section-title">Recent Simulations</h2>
-              <p className="section-subtitle">
-                Latest co-simulation execution runs.
-              </p>
-            </div>
-            <Link to="/simulations" className="text-sm text-primary-600 hover:text-primary-700 font-medium">
+          <SectionHeader title="Recent Simulations" subtitle="Latest co-simulation execution runs." action={
+            <Link to="/simulations" className="text-sm font-medium text-primary-600 hover:text-primary-700">
               View all &rarr;
             </Link>
-          </div>
+          } />
           <div className="table-wrapper">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Run ID</th>
-                  <th>Status</th>
-                  <th>Events</th>
+                  <th className="data-table th">Run ID</th>
+                  <th className="data-table th">Status</th>
+                  <th className="data-table th">Events</th>
                 </tr>
               </thead>
               <tbody>
-                {simulations.length === 0 ? (
+                {recentSimulations.length === 0 ? (
                   <tr>
                     <td colSpan={3} className="px-4 py-8 text-center text-slate-500">
                       No simulation runs yet
                     </td>
                   </tr>
                 ) : (
-                  simulations.slice(0, 5).map((run) => (
+                  recentSimulations.map((run) => (
                     <tr key={run.run_id} className="border-b border-slate-100 hover:bg-slate-50">
-                      <td className="py-2 font-mono text-sm">{run.run_id}</td>
-                      <td className="py-2">
-                        <span
-                          className={`status-badge ${
-                            run.status === 'completed'
-                              ? 'bg-green-50 text-green-700 border-green-200'
-                              : run.status === 'failed'
-                                ? 'bg-red-50 text-red-700 border-red-200'
-                                : 'bg-blue-50 text-blue-700 border-blue-200'
-                          }`}
-                        >
-                          {run.status}
-                        </span>
+                      <td className="px-4 py-3 font-mono text-sm">{run.run_id}</td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={run.status} />
                       </td>
-                      <td className="py-2">{run.events_processed}</td>
+                      <td className="px-4 py-3">{run.events_processed}</td>
                     </tr>
                   ))
                 )}
@@ -345,14 +246,7 @@ export function Dashboard() {
 
       {/* Quick Actions */}
       <div className="card">
-        <div className="section-header">
-          <div>
-            <h2 className="section-title">Quick Actions</h2>
-            <p className="section-subtitle">
-              Common starting points for infrastructure analysis.
-            </p>
-          </div>
-        </div>
+        <SectionHeader title="Quick Actions" subtitle="Common starting points for infrastructure analysis." />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <QuickAction to="/assets" label="Explore Assets" icon={<PanelLeft />} />
           <QuickAction to="/map" label="View Map" icon={<Map />} />
@@ -364,19 +258,39 @@ export function Dashboard() {
   );
 }
 
-function getDomainBadgeClass(domain: string): string {
-  switch (domain) {
-    case 'power':
-      return 'badge-power';
-    case 'water':
-      return 'badge-water';
-    case 'transport':
-      return 'badge-transport';
-    case 'facility':
-      return 'badge-facility';
-    default:
-      return 'badge-unavailable';
-  }
+function DomainServiceCard({ domain, count, label }: { domain: string; count: number; label: string }) {
+  const domainColors: Record<string, string> = {
+    power: 'bg-amber-50 text-amber-600',
+    water: 'bg-sky-50 text-sky-600',
+    transport: 'bg-cyan-50 text-cyan-600',
+    facility: 'bg-amber-100 text-amber-800',
+  };
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl shadow-card p-6 flex items-center gap-3">
+      <div className={`p-2.5 rounded-lg flex-shrink-0 ${domainColors[domain] || 'bg-slate-50 text-slate-600'}`}>
+        <DomainIcon domain={domain} />
+      </div>
+      <div>
+        <p className="metric-label text-xs font-medium text-slate-500 uppercase tracking-wider">
+          {label}
+        </p>
+        <p className="metric-value text-2xl font-semibold text-slate-900 tabular-nums">
+          {count}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function DomainIcon({ domain }: { domain: string }) {
+  const icons: Record<string, React.ReactNode> = {
+    power: <PanelLeft className="w-5 h-5" />,
+    water: <Map className="w-5 h-5" />,
+    transport: <Settings className="w-5 h-5" />,
+    facility: <List className="w-5 h-5" />,
+  };
+  return icons[domain] || <List className="w-5 h-5" />;
 }
 
 function QuickAction({
@@ -397,5 +311,3 @@ function QuickAction({
     </Link>
   );
 }
-
-
