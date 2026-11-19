@@ -1,10 +1,18 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Search, Plus, Filter, List, RefreshCw } from 'lucide-react';
 import {
   useAssets,
   useCreateAsset,
   useDomains,
 } from '../services/query';
+import { PageHeader } from './ui/PageHeader';
+import { SectionHeader } from './ui/SectionHeader';
+import { StatusBadge } from './ui/StatusBadge';
+import { DomainBadge } from './ui/DomainBadge';
+import { EmptyState } from './ui/EmptyState';
+import { ErrorState } from './ui/ErrorState';
+import { DataTable } from './ui/DataTable';
+import { Button } from './ui/Button';
 
 export function AssetList() {
   const {
@@ -16,7 +24,6 @@ export function AssetList() {
   const {
     data: domains = [],
     isLoading: domainsLoading,
-    error: domainsError,
   } = useDomains();
   const createAssetMutation = useCreateAsset();
 
@@ -46,13 +53,24 @@ export function AssetList() {
   const queryError = getErrorMessage(assetsError) || getErrorMessage(domainsError);
   const error = manualError || queryError;
 
-  const filteredAssets = assets.filter(
-    (a) =>
-      (!filterDomain || a.domain === filterDomain) &&
-      (!search ||
-        a.label.toLowerCase().includes(search.toLowerCase()) ||
-        a.asset_id.toLowerCase().includes(search.toLowerCase()))
-  );
+  const filteredAssets = useMemo(() => {
+    return assets.filter(
+      (a) =>
+        (!filterDomain || a.domain === filterDomain) &&
+        (!search ||
+          a.label.toLowerCase().includes(search.toLowerCase()) ||
+          a.asset_id.toLowerCase().includes(search.toLowerCase()) ||
+          a.asset_type.toLowerCase().includes(search.toLowerCase()))
+    );
+  }, [assets, filterDomain, search]);
+
+  const columns = [
+    { key: 'label', label: 'Label' },
+    { key: 'domain', label: 'Domain' },
+    { key: 'asset_type', label: 'Type' },
+    { key: 'status', label: 'Status' },
+    { key: 'provenance', label: 'Provenance' },
+  ];
 
   const handleCreateAsset = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,15 +105,10 @@ export function AssetList() {
   if (loading && assets.length === 0 && domains.length === 0) {
     return (
       <div className="page p-6 md:p-8">
-        <div className="page-header">
-          <div className="page-header-content">
-            <h1 className="page-title">Infrastructure Assets</h1>
-            <p className="page-subtitle">
-              Browse and manage power, water, and transport infrastructure
-              assets across all domains.
-            </p>
-          </div>
-        </div>
+        <PageHeader
+          title="Infrastructure Assets"
+          subtitle="Browse and manage power, water, and transport infrastructure assets across all domains."
+        />
         <div className="flex items-center justify-center h-[400px]">
           <div className="flex items-center gap-2 text-slate-500">
             <RefreshCw aria-hidden="true" className="w-5 h-5 animate-spin" />
@@ -109,91 +122,40 @@ export function AssetList() {
   if (error && assets.length === 0 && domains.length === 0) {
     return (
       <div className="page p-6 md:p-8">
-        <div className="page-header">
-          <div className="page-header-content">
-            <h1 className="page-title">Infrastructure Assets</h1>
-            <p className="page-subtitle">
-              Browse and manage power, water, and transport infrastructure
-              assets across all domains.
-            </p>
-          </div>
-        </div>
-        <div className="alert alert-error">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            className="alert-icon text-red-600"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
-            />
-          </svg>
-          <div className="alert-content">
-            <p className="alert-title">Unable to load assets</p>
-            <p className="alert-desc">{error}</p>
-            <button
-              onClick={() => {
-                refetchAssets();
-                window.location.reload();
-              }}
-              className="btn btn-primary btn-sm mt-3"
-            >
-              <RefreshCw aria-hidden="true" className="w-4 h-4" /> Retry
-            </button>
-          </div>
-        </div>
+        <PageHeader
+          title="Infrastructure Assets"
+          subtitle="Browse and manage power, water, and transport infrastructure assets across all domains."
+        />
+        <ErrorState
+          title="Unable to load assets"
+          description={error}
+          onRetry={() => {
+            refetchAssets();
+            window.location.reload();
+          }}
+        />
       </div>
     );
   }
 
   return (
     <div className="page p-6 md:p-8">
-      <div className="page-header">
-        <div className="page-header-content">
-          <h1 className="page-title">Infrastructure Assets</h1>
-          <p className="page-subtitle">
-            Browse and manage power, water, and transport infrastructure
-            assets across all domains.
-          </p>
-        </div>
-        <div className="page-actions">
-          <button
-            onClick={() => setOpen(true)}
-            className="btn btn-primary"
-            aria-label="Create new asset"
-          >
-            <Plus aria-hidden="true" className="w-4 h-4" /> Add Asset
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Infrastructure Assets"
+        subtitle="Browse and manage power, water, and transport infrastructure assets across all domains."
+        onRefresh={() => refetchAssets()}
+      />
 
       {error && (
         <div className="mb-4">
-          <div className="alert alert-error">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="alert-icon text-red-600"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
-              />
-            </svg>
-            <div className="alert-content">
-              <p className="alert-title">Asset load error</p>
-              <p className="alert-desc">{error}</p>
-            </div>
-          </div>
+          <ErrorState
+            title="Asset load error"
+            description={error}
+            onRetry={() => {
+              refetchAssets();
+              window.location.reload();
+            }}
+          />
         </div>
       )}
 
@@ -204,7 +166,7 @@ export function AssetList() {
             <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
               type="text"
-              placeholder="Search assets by label or ID…"
+              placeholder="Search assets by label, ID, or type…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
@@ -250,12 +212,11 @@ export function AssetList() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>ID</th>
-                <th>Label</th>
-                <th>Domain</th>
-                <th>Type</th>
-                <th>Status</th>
-                <th>Provenance</th>
+                <th className="data-table th">Label</th>
+                <th className="data-table th">Domain</th>
+                <th className="data-table th">Type</th>
+                <th className="data-table th">Status</th>
+                <th className="data-table th">Provenance</th>
               </tr>
             </thead>
             <tbody>
@@ -270,29 +231,14 @@ export function AssetList() {
                 filteredAssets.map((a) => (
                   <tr key={a.asset_id} className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer">
                     <td className="px-4 py-3 font-mono text-sm text-slate-600">
-                      {a.asset_id}
+                      {a.label}
                     </td>
-                    <td className="px-4 py-3">{a.label}</td>
                     <td className="px-4 py-3">
-                      <span
-                        className={`badge ${getDomainBadgeClass(a.domain)}`}
-                      >
-                        {a.domain.charAt(0).toUpperCase() + a.domain.slice(1)}
-                      </span>
+                      <DomainBadge domain={a.domain} />
                     </td>
                     <td className="px-4 py-3">{a.asset_type}</td>
                     <td className="px-4 py-3">
-                      <span
-                        className={`status-badge ${
-                          a.status === 'active'
-                            ? 'bg-green-50 text-green-700 border-green-200'
-                            : a.status === 'inactive'
-                              ? 'bg-slate-50 text-slate-700 border-slate-200'
-                              : 'bg-amber-50 text-amber-700 border-amber-200'
-                        }`}
-                      >
-                        {a.status}
-                      </span>
+                      <StatusBadge status={a.status} />
                     </td>
                     <td className="px-4 py-3 text-slate-500">{a.provenance}</td>
                   </tr>
@@ -452,19 +398,4 @@ export function AssetList() {
   );
 }
 
-function getDomainBadgeClass(domain: string): string {
-  switch (domain) {
-    case 'power':
-      return 'badge-power';
-    case 'water':
-      return 'badge-water';
-    case 'transport':
-      return 'badge-transport';
-    case 'facility':
-      return 'badge-facility';
-    default:
-      return 'badge-unavailable';
-  }
-}
-
-
+export default AssetList;
