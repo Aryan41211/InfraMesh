@@ -11,6 +11,12 @@ import {
 import { scenarioSchema, scenarioEventSchema } from '../services/validation';
 import type { ScenarioFormData, ScenarioEventFormData } from '../services/validation';
 import type { ScenarioEvent } from '../types';
+import { PageHeader } from './ui/PageHeader';
+import { SectionHeader } from './ui/SectionHeader';
+import { StatusBadge } from './ui/StatusBadge';
+import { Button } from './ui/Button';
+import { ErrorState } from './ui/ErrorState';
+import { EmptyState } from './ui/EmptyState';
 
 export function ScenarioBuilder() {
   const {
@@ -115,15 +121,10 @@ export function ScenarioBuilder() {
   if (scenariosLoading && scenarios.length === 0) {
     return (
       <div className="page p-6 md:p-8">
-        <div className="page-header">
-          <div className="page-header-content">
-            <h1 className="page-title">Scenario Builder</h1>
-            <p className="page-subtitle">
-              Configure disruption and failure scenarios for infrastructure
-              resilience analysis.
-            </p>
-          </div>
-        </div>
+        <PageHeader
+          title="Scenario Builder"
+          subtitle="Configure disruption and failure scenarios for infrastructure resilience analysis."
+        />
         <div className="flex items-center justify-center h-[400px]">
           <div className="flex items-center gap-2 text-slate-500">
             <RefreshCw aria-hidden="true" className="w-5 h-5 animate-spin" />
@@ -136,73 +137,27 @@ export function ScenarioBuilder() {
 
   return (
     <div className="page p-6 md:p-8">
-      <div className="page-header">
-        <div className="page-header-content">
-          <h1 className="page-title">Scenario Builder</h1>
-          <p className="page-subtitle">
-            Configure disruption and failure scenarios for infrastructure
-            resilience analysis. Define the scenario identity, timing, and
-            events before execution.
-          </p>
-        </div>
-        <div className="page-actions">
-          <button
-            onClick={() => refetchScenarios()}
-            className="btn btn-ghost btn-sm"
-            aria-label="Refresh scenarios"
-          >
-            <RefreshCw aria-hidden="true" className="w-4 h-4" /> Refresh
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Scenario Builder"
+        subtitle="Configure disruption and failure scenarios for infrastructure resilience analysis."
+        onRefresh={() => refetchScenarios()}
+      />
 
       {scenariosError && (
         <div className="mb-4">
-          <div className="alert alert-error">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="alert-icon text-red-600"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
-              />
-            </svg>
-            <div className="alert-content">
-              <p className="alert-title">Scenario error</p>
-              <p className="alert-desc">{scenariosError?.message || String(scenariosError)}</p>
-            </div>
-          </div>
+          <ErrorState
+            title="Scenario error"
+            description={scenariosError?.message || String(scenariosError)}
+          />
         </div>
       )}
 
       {error && (
         <div className="mb-4">
-          <div className="alert alert-error">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="alert-icon text-red-600"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
-              />
-            </svg>
-            <div className="alert-content">
-              <p className="alert-title">Scenario error</p>
-              <p className="alert-desc">{error}</p>
-            </div>
-          </div>
+          <ErrorState
+            title="Scenario error"
+            description={error}
+          />
         </div>
       )}
 
@@ -446,7 +401,7 @@ export function ScenarioBuilder() {
                 onClick={() => refetchScenarios()}
                 className="text-xs text-primary-600 hover:text-primary-700 flex items-center gap-1"
               >
-                <RefreshCw aria-hidden="true" className="w-3 h-3" /> Refresh
+                <RefreshCw className="w-3 h-3" /> Refresh
               </button>
             </div>
             <div className="card-body">
@@ -454,6 +409,7 @@ export function ScenarioBuilder() {
                 {scenarios.map((s) => (
                   <div
                     key={s.scenario_id}
+                    role="button"
                     tabIndex={0}
                     className={`p-3 rounded-lg border cursor-pointer transition-colors ${
                       selectedScenarioId === s.scenario_id
@@ -511,10 +467,17 @@ export function ScenarioBuilder() {
                     {events.map((e: ScenarioEvent) => (
                       <div
                         key={e.event_id}
-                        className="text-xs bg-white p-2 rounded border border-slate-200"
+                        className="text-xs bg-white p-2 rounded border border-slate-200 flex items-center gap-2"
                       >
-                        {e.simulation_time}s — {e.event_type} →{' '}
-                        {e.target_asset_id}
+                        <span className="font-mono text-slate-600">
+                          {e.simulation_time}s
+                        </span>
+                        <span className="text-slate-500">→</span>
+                        <span className="text-sm">{e.event_type}</span>
+                        <span className="text-slate-500">→</span>
+                        <span className="font-mono text-slate-600">
+                          {e.target_asset_id}
+                        </span>
                       </div>
                     ))}
                     {events.length === 0 && (
@@ -537,7 +500,7 @@ export function ScenarioBuilder() {
                     <>
                       <Play aria-hidden="true" className="w-4 h-4" /> Running…
                     </>
-                  ) : (
+                    ) : (
                     <>
                       <Play aria-hidden="true" className="w-4 h-4" /> Run Scenario
                     </>
@@ -552,4 +515,38 @@ export function ScenarioBuilder() {
   );
 }
 
+export default ScenarioBuilder;
 
+function RefreshCw({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+      />
+    </svg>
+  );
+}
+
+function List({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m18 6v12c0 .552-.45 1-1 1h-22c-.552 0-1-.448-1-1V7c0-.552.448-1 1-1h12c.552 0 1 .45 1 1z" />
+    </svg>
+  );
+}
