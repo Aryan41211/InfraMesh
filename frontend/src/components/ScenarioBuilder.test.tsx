@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ScenarioBuilder } from './ScenarioBuilder';
 import type { Scenario } from '../types';
@@ -49,9 +50,11 @@ const queryClient = new QueryClient({
 
 function renderScenarioBuilder() {
   return render(
-    <QueryClientProvider client={queryClient}>
-      <ScenarioBuilder />
-    </QueryClientProvider>
+    <MemoryRouter initialEntries={['/scenarios']}>
+      <QueryClientProvider client={queryClient}>
+        <ScenarioBuilder />
+      </QueryClientProvider>
+    </MemoryRouter>
   );
 }
 
