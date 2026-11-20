@@ -1,4 +1,4 @@
-import { Search, Clear } from 'lucide-react';
+import { Search } from 'lucide-react';
 
 interface FilterBarProps {
   searchValue: string;
@@ -16,9 +16,9 @@ interface FilterBarProps {
 }
 
 export function FilterBar({
-  searchValue,
+  searchValue = '',
   onSearchChange,
-  filterValue,
+  filterValue = '',
   onFilterChange,
   filterOptions,
   onClearFilters,
@@ -63,7 +63,7 @@ export function FilterBar({
             onClick={onClearFilters}
             className="btn btn-ghost btn-sm"
           >
-            <Clear aria-hidden="true" className="w-4 h-4 mr-1" /> Clear filters
+            Clear filters
           </button>
         </div>
       </div>
@@ -79,7 +79,7 @@ export function FilterBar({
 }
 
 // Derived props for count display - passed separately to keep component pure
-interface FilterBarWithCountProps extends Omit<FilterBarProps, 'searchValue' | 'filterValue'> {
+interface FilterBarWithCountProps extends FilterBarProps {
   filteredCount: number;
   totalCount: number;
   itemLabel: string;
