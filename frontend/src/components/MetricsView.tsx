@@ -1,11 +1,5 @@
-import { useState } from 'react';
-import {
-  Activity,
-  TrendingUp,
-  Target,
-  RefreshCw,
-  Play,
-} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Play, TrendingUp, Target, Activity, RefreshCw } from 'lucide-react';
 import ReactECharts from 'echarts-for-react';
 import 'echarts/lib/chart/line';
 import 'echarts/lib/chart/bar';
@@ -13,19 +7,22 @@ import 'echarts/lib/component/tooltip';
 import 'echarts/lib/component/title';
 import 'echarts/lib/component/legend';
 import {
-  computeResilience,
-  computeDeficit,
-  computeT90,
-} from '../services/api';
+  useSimulations,
+  useSimulationDetail,
+  useComputeResilience,
+  useComputeDeficit,
+  useComputeT90,
+} from '../services/query';
+import type { ServiceCurveData, SimulationDetail } from '../types';
 import { PageHeader } from './ui/PageHeader';
 import { SectionHeader } from './ui/SectionHeader';
-import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { ErrorState } from './ui/ErrorState';
 import { LoadingSkeleton } from './ui/LoadingSkeleton';
 
-interface MetricResult {
+interface ComputedMetric {
   service_id: string;
+  domain: string;
   metric_type: string;
   resilience_score?: number;
   t90_seconds?: number;
@@ -33,312 +30,591 @@ interface MetricResult {
   recovered?: boolean;
 }
 
-interface ServicePoint {
-  time: number;
-  availability: number;
-}
+// Domain colors consistent with the design system (FRONTEND_DOCS.md).
+// These are used for both charts and status indicators.
+const DOMAIN_COLORS: Record<string, string> = {
+  power: '#d97706',
+  water: '#0ea5e9',
+  transport: '#0891b2',
+  facility: '#b45309',
+};
 
 export function MetricsView() {
-  const [computeMode, setComputeMode] = useState<'resilience' | 'deficit' | 't90'>(
-    'resilience'
-  );
-  const [servicePoints, setServicePoints] = useState<ServicePoint[]>([
-    { time: 0, availability: 1 },
-    { time: 3600, availability: 1 },
-    { time: 7200, availability: 0.5 },
-    { time: 10800, availability: 0.5 },
-    { time: 14400, availability: 1 },
-    { time: 18000, availability: 1 },
-  ]);
-  const [horizonSeconds, setHorizonSeconds] = useState<number>(18000);
+  const [selectedRunId, setSelectedRunId] = useState<string>('');
   const [baselineAvailability, setBaselineAvailability] = useState<number>(1);
-  const [computedResults, setComputedResults] = useState<MetricResult[]>([]);
-  const [isComputing, setIsComputing] = useState(false);
+  const [computedMetrics, setComputedMetrics] = useState<ComputedMetric[]>([]);
   const [computeError, setComputeError] = useState<string | null>(null);
 
-  const handleComputeMetric = async () => {
-    setIsComputing(true);
-    setComputeError(null);
-    try {
-      let result: MetricResult;
-      if (computeMode === 'resilience') {
-        result = await computeResilience({
-          service_id: 'service:1',
-          baseline_availability: baselineAvailability,
-          points: servicePoints,
-          horizon_seconds: horizonSeconds,
-        });
-      } else if (computeMode === 'deficit') {
-        result = await computeDeficit({
-          service_id: 'service:1',
-          baseline_availability: baselineAvailability,
-          points: servicePoints,
-          horizon_seconds: horizonSeconds,
-        });
-      } else if (computeMode === 't90') {
-        result = await computeT90({
-          service_id: 'service:1',
-          baseline_availability: baselineAvailability,
-          points: servicePoints,
-          threshold_fraction: 0.9,
-          dwell_seconds: 0,
-          horizon_seconds: horizonSeconds,
+  const {
+    data: simulations = [],
+    isLoading: simulationsLoading,
+    error: simulationsError,
+    refetch: refetchSimulations,
+  } = useSimulations();
+
+  const {
+    data: simulationDetail,
+    isLoading: detailLoading,
+    error: detailError,
+  } = useSimulationDetail(selectedRunId);
+
+  const computeResilienceMutation = useComputeResilience();
+  const computeDeficitMutation = useComputeDeficit();
+  const computeT90Mutation = useComputeT90();
+
+  const loading = simulationsLoading || detailLoading;
+  const error = simulationsError || detailError || computeError;
+
+  // Extract service curve data per domain from the run manifest's
+  // service_history. Each entry is { simulation_time, services: {adapter: availability} }.
+  // This is direct simulation output — never fabricated sample data.
+  const serviceCurves = useMemo((): ServiceCurveData[] => {
+    if (!simulationDetail?.service_history?.length) return [];
+
+    const horizon =
+      simulationDetail.simulation_end_time ||
+      simulationDetail.service_history[
+        simulationDetail.service_history.length - 1
+      ].simulation_time;
+
+    const pointsByDomain: Record<string, { time: number; availability: number }[]> =
+      {};
+
+    for (const entry of simulationDetail.service_history) {
+      for (const [domain, availability] of Object.entries(entry.services)) {
+        if (!pointsByDomain[domain]) pointsByDomain[domain] = [];
+        pointsByDomain[domain].push({
+          time: entry.simulation_time,
+          availability: availability as number,
         });
       }
-      setComputedResults([...computedResults, result]);
-    } catch (err: any) {
-      setComputeError(
-        err.response?.data?.detail || 'Failed to compute metric. Please try again.'
-      );
-    } finally {
-      setIsComputing(false);
     }
+
+    return Object.entries(pointsByDomain).map(([domain, points]) => ({
+      service_id: `service:${domain}`,
+      domain,
+      points,
+      horizon_seconds: horizon,
+      baseline_availability: baselineAvailability,
+    }));
+  }, [simulationDetail, baselineAvailability]);
+
+  const handleComputeAll = async () => {
+    setComputeError(null);
+    const results: ComputedMetric[] = [];
+
+    for (const curve of serviceCurves) {
+      try {
+        const [resilience, deficit, t90] = await Promise.all([
+          computeResilienceMutation.mutateAsync(curve),
+          computeDeficitMutation.mutateAsync(curve),
+          computeT90Mutation.mutateAsync({
+            data: curve,
+            threshold_fraction: 0.9,
+            dwell_seconds: 0,
+          }),
+        ]);
+
+        results.push({
+          service_id: curve.service_id,
+          domain: curve.domain,
+          metric_type: 'resilience',
+          resilience_score: resilience.resilience_score as number,
+        });
+        results.push({
+          service_id: curve.service_id,
+          domain: curve.domain,
+          metric_type: 'deficit',
+          cumulative_deficit: (deficit as any).cumulative_deficit as number,
+        });
+        results.push({
+          service_id: curve.service_id,
+          domain: curve.domain,
+          metric_type: 't90',
+          t90_seconds: (t90 as any).t90_seconds as number | null,
+          recovered: (t90 as any).recovered as boolean,
+        });
+      } catch (err: any) {
+        setComputeError(
+          err.response?.data?.detail ||
+            `Failed to compute metrics for ${curve.domain}.`
+        );
+        return;
+      }
+    }
+
+    setComputedMetrics(results);
   };
 
-  const serviceCurveOption = {
-    title: {
-      text: 'Service Curve',
-      left: 'center',
-      textStyle: { fontSize: 14, fontWeight: 600 },
-    },
-    tooltip: { trigger: 'axis' },
-    xAxis: {
-      type: 'value',
-      name: 'Time (seconds)',
-      axisLabel: { fontSize: 12 },
-    },
-    yAxis: {
-      type: 'value',
-      name: 'Availability',
-      min: 0,
-      max: 1,
-      axisLabel: { fontSize: 12 },
-    },
-    series: [
-      {
-        name: 'Service Availability',
-        type: 'line',
-        data: servicePoints.map((p) => [p.time, p.availability]),
-        lineStyle: { color: '#1d4ed8', width: 2 },
-        itemStyle: { color: '#1d4ed8' },
-        areaStyle: { color: 'rgba(29, 78, 216, 0.1)' },
+  const isComputing =
+    computeResilienceMutation.isPending ||
+    computeDeficitMutation.isPending ||
+    computeT90Mutation.isPending;
+
+  // Build ECharts options for the service trajectory chart (one line per domain).
+  const serviceTrajectoryOption = useMemo(() => {
+    if (!serviceCurves.length) return {};
+
+    const domainOrder = ['power', 'water', 'transport', 'facility'];
+    const sortedDomains = [...serviceCurves]
+      .map((c) => c.domain)
+      .filter((d, i, arr) => arr.indexOf(d) === i)
+      .sort((a, b) => domainOrder.indexOf(a) - domainOrder.indexOf(b));
+
+    return {
+      title: {
+        text: 'Domain Service Trajectories',
+        subtext: 'Service availability over simulation time (real run data)',
+        left: 'center',
+        textStyle: { fontSize: 14, fontWeight: 600 },
       },
-    ],
-    grid: {
-      left: '10%',
-      right: '10%',
-      bottom: '15%',
-      top: '20%',
-    },
-  };
+      tooltip: { trigger: 'axis' },
+      legend: {
+        data: sortedDomains,
+        top: 30,
+      },
+      xAxis: {
+        type: 'value',
+        name: 'Time (seconds)',
+        axisLabel: { fontSize: 12 },
+        min: 0,
+      },
+      yAxis: {
+        type: 'value',
+        name: 'Availability (fraction)',
+        min: 0,
+        max: 1,
+        axisLabel: { fontSize: 12 },
+      },
+      grid: {
+        left: '8%',
+        right: '8%',
+        bottom: '15%',
+        top: 70,
+      },
+      series: sortedDomains.map((domain) => {
+        const curve = serviceCurves.find((c) => c.domain === domain);
+        return {
+          name: domain,
+          type: 'line',
+          data: curve
+            ? curve.points.map((p) => [p.time, p.availability])
+            : [],
+          lineStyle: { color: DOMAIN_COLORS[domain] || '#64748b', width: 2 },
+          itemStyle: { color: DOMAIN_COLORS[domain] || '#64748b' },
+          areaStyle: {
+            color: `${DOMAIN_COLORS[domain] || '#64748b'}22`,
+          },
+          smooth: false,
+        };
+      }),
+    };
+  }, [serviceCurves]);
+
+  if (loading && simulations.length === 0 && !selectedRunId) {
+    return (
+      <div className="page p-6 md:p-8">
+        <PageHeader
+          title="Metrics & Resilience"
+          subtitle="Compute and analyze resilience metrics from real simulation run data."
+        />
+        <div className="flex items-center justify-center h-[400px]">
+          <div className="flex items-center gap-2 text-slate-500">
+            <RefreshCw aria-hidden="true" className="w-5 h-5 animate-spin" />
+            Loading simulations…
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // No runs exist yet — direct the user to run a simulation first.
+  if (simulations.length === 0 && !selectedRunId) {
+    return (
+      <div className="page p-6 md:p-8 max-w-2xl mx-auto">
+        <PageHeader
+          title="Metrics & Resilience"
+          subtitle="Resilience metrics are computed from real simulation run data. No runs are available yet."
+        />
+        <EmptyState
+          icon={<Play className="w-8 h-8 text-slate-400" />}
+          title="No simulation runs"
+          description={
+            'Run a co-simulation first. Metrics (resilience score, service deficit, T90 recovery) are ' +
+            'computed from the service history recorded during each run.'
+          }
+          action={
+            <button
+              onClick={() => refetchSimulations()}
+              className="btn btn-primary"
+            >
+              <Play aria-hidden="true" className="w-4 h-4 mr-2" />
+              Run Simulation
+            </button>
+          }
+        />
+      </div>
+    );
+  }
+
+  // A run is selected but has no service history data.
+  if (selectedRunId && !simulationDetail?.service_history?.length) {
+    return (
+      <div className="page p-6 md:p-8">
+        <PageHeader
+          title="Metrics & Resilience"
+          subtitle={`Run ${selectedRunId} — no service availability data was recorded.`}
+        />
+        <EmptyState
+          icon={<Activity className="w-8 h-8 text-slate-400" />}
+          title="No service data recorded"
+          description={
+            `Simulation run ${selectedRunId} completed without recording domain service availability. ` +
+            'Metrics cannot be computed without real service curve data.'
+          }
+        />
+      </div>
+    );
+  }
+
+  if (error && !selectedRunId) {
+    return (
+      <div className="page p-6 md:p-8">
+        <PageHeader
+          title="Metrics & Resilience"
+          subtitle="Unable to load simulation runs."
+          onRefresh={() => {
+            refetchSimulations();
+            window.location.reload();
+          }}
+        />
+        <ErrorState title="Load error" description={String(error)} />
+      </div>
+    );
+  }
 
   return (
     <div className="page p-6 md:p-8">
       <PageHeader
         title="Metrics & Resilience"
-        subtitle="Compute and analyze resilience metrics from service curve data."
+        subtitle={
+          selectedRunId
+            ? `Run ${selectedRunId} — resilience metrics computed from recorded service availability.`
+            : 'Select a simulation run to compute resilience metrics from its recorded service history.'
+        }
+        onRefresh={() => refetchSimulations()}
       />
 
+      {/* Run selector + compute controls */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Panel: Compute Configuration */}
         <div className="lg:col-span-1">
           <div className="card">
             <div className="card-header">
-              <h2 className="card-title">Compute Metric</h2>
+              <h2 className="card-title">Simulation Run</h2>
             </div>
-            <div className="card-body">
-              <div className="space-y-4">
-                <div>
-                  <label className="form-label">Metric Type</label>
-                  <select
-                    value={computeMode}
-                    onChange={(e) => setComputeMode(e.target.value as 'resilience' | 'deficit' | 't90')}
-                    className="form-select w-full"
-                  >
-                    <option value="resilience">Resilience Score</option>
-                    <option value="deficit">Service Deficit</option>
-                    <option value="t90">T90 Recovery Time</option>
-                  </select>
-                </div>
-                <div className="form-field">
-                  <label className="form-label">Baseline Availability</label>
-                  <input
-                    type="number"
-                    value={baselineAvailability}
-                    onChange={(e) => setBaselineAvailability(parseFloat(e.target.value))}
-                    min="0"
-                    max="1"
-                    step="0.1"
-                    className="form-input"
-                  />
-                </div>
-                <div className="form-field">
-                  <label className="form-label">Horizon (seconds)</label>
-                  <input
-                    type="number"
-                    value={horizonSeconds}
-                    onChange={(e) => setHorizonSeconds(parseInt(e.target.value))}
-                    min="1"
-                    className="form-input"
-                  />
-                </div>
-                <button
-                  onClick={handleComputeMetric}
-                  disabled={isComputing}
-                  className="btn btn-primary w-full"
-                >
-                  {isComputing ? (
-                    <>
-                      <RefreshCwIcon className="w-4 h-4 animate-spin" /> Computing…
-                    </>
-                    ) : (
-                      <>
-                        <Play aria-hidden="true" className="w-4 h-4" /> Compute Metric
-                      </>
-                    )}
-                </button>
-                {computeError && (
-                  <div className="mt-2 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">
-                    {computeError}
+            <div className="card-body space-y-4">
+              <label className="form-label">Select run</label>
+              <select
+                value={selectedRunId}
+                onChange={(e) => {
+                  setSelectedRunId(e.target.value);
+                  setComputedMetrics([]);
+                }}
+                className="form-select w-full"
+                disabled={loading}
+              >
+                <option value="">— Select a run —</option>
+                {simulations.map((s) => (
+                  <option key={s.run_id} value={s.run_id}>
+                    {s.run_id} ({s.status})
+                  </option>
+                ))}
+              </select>
+
+              {selectedRunId && simulationDetail && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-slate-500 uppercase">
+                    Run info
+                  </p>
+                  <div className="text-sm text-slate-600 space-y-1">
+                    <div className="flex justify-between">
+                      <span>Status:</span>
+                      <span className="font-mono">{simulationDetail.status}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>End time:</span>
+                      <span className="font-mono">
+                        {simulationDetail.simulation_end_time.toFixed(0)}s
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Service points:</span>
+                      <span className="font-mono">
+                        {simulationDetail.service_history.length}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Domains:</span>
+                      <span className="font-mono">
+                        {[
+                          ...new Set(
+                            simulationDetail.service_history.flatMap((e) =>
+                              Object.keys(e.services)
+                            )
+                          ),
+                        ].length}
+                      </span>
+                    </div>
                   </div>
-                )}
+                </div>
+              )}
+
+              <div className="form-field">
+                <label className="form-label">Baseline availability</label>
+                <input
+                  type="number"
+                  value={baselineAvailability}
+                  onChange={(e) =>
+                    setBaselineAvailability(parseFloat(e.target.value))
+                  }
+                  min="0"
+                  max="1"
+                  step="0.1"
+                  className="form-input"
+                  disabled={!selectedRunId}
+                />
               </div>
+
+              <button
+                onClick={handleComputeAll}
+                disabled={
+                  isComputing ||
+                  !selectedRunId ||
+                  !serviceCurves.length ||
+                  computeResilienceMutation.isPending ||
+                  computeDeficitMutation.isPending ||
+                  computeT90Mutation.isPending
+                }
+                className="btn btn-primary w-full"
+              >
+                {isComputing ? (
+                  <>
+                    <RefreshCw aria-hidden="true" className="w-4 h-4 animate-spin" />
+                    Computing…
+                  </>
+                ) : (
+                  <>
+                    <Play aria-hidden="true" className="w-4 h-4" />
+                    Compute Metrics
+                  </>
+                )}
+              </button>
+
+              {computeError && (
+                <div className="mt-2 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">
+                  {computeError}
+                </div>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Right Panel: Results */}
+        {/* Results panel */}
         <div className="lg:col-span-2">
-          <SectionHeader title="Metric Results" action={
-            <button
-              onClick={() => setComputedResults([])}
-              className="text-xs text-slate-500 hover:text-slate-900"
-            >
-              Clear Results
-            </button>
-          } />
-          <div className="bg-white rounded-lg shadow border border-slate-200">
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-bold">Computed Metrics</h2>
-              <span className="text-xs text-slate-400">{computedResults.length} computations</span>
+          <SectionHeader
+            title="Computed Metrics"
+            subtitle="Resilience, deficit, and T90 recovery computed from real service curves."
+            action={
+              <button
+                onClick={() => setComputedMetrics([])}
+                className="text-xs text-slate-500 hover:text-slate-900"
+              >
+                Clear Results
+              </button>
+            }
+          />
+
+          {computedMetrics.length === 0 && selectedRunId && !isComputing ? (
+            <div className="bg-white p-6 rounded-lg shadow border border-slate-200 text-center">
+              <p className="text-slate-500 text-sm">
+                Click &ldquo;Compute Metrics&rdquo; to calculate resilience,
+                deficit, and T90 recovery from this run&rsquo;s service curves.
+              </p>
             </div>
-            {computedResults.length === 0 ? (
-              <div className="h-64 flex items-center justify-center text-slate-400">
-                Compute a metric to see results
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead>
-                    <tr className="border-b border-slate-200">
-                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">Service</th>
-                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">Type</th>
-                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">Result</th>
-                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">Recovered</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {computedResults.map((r, i) => (
-                      <tr key={i} className="border-b border-slate-100">
-                        <td className="px-4 py-3 font-mono text-sm">{r.service_id}</td>
-                        <td className="px-4 py-3 text-sm">{r.metric_type}</td>
-                        <td className="px-4 py-3 text-sm">
-                          {r.resilience_score !== undefined
-                            ? r.resilience_score.toFixed(3)
-                            : r.t90_seconds !== undefined
-                            ? r.t90_seconds.toFixed(2) + ' s'
-                            : r.cumulative_deficit?.toFixed(3) + ' service-seconds'}
+          ) : (
+            <div className="bg-white rounded-lg shadow border border-slate-200 overflow-hidden">
+              <table className="w-full text-left">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50">
+                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                      Service
+                    </th>
+                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                      Domain
+                    </th>
+                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                      Type
+                    </th>
+                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                      Result
+                    </th>
+                    <th className="px-4 py-3 text-sm font-semibold text-slate-600 text-right">
+                      Status
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {computedMetrics.map((m) => {
+                    const isResilience = m.metric_type === 'resilience';
+                    const isDeficit = m.metric_type === 'deficit';
+                    const isT90 = m.metric_type === 't90';
+                    return (
+                      <tr
+                        key={`${m.service_id}-${m.metric_type}`}
+                        className="border-b border-slate-100"
+                      >
+                        <td className="px-4 py-3 font-mono text-sm">
+                          {m.service_id}
                         </td>
-                        <td className="px-4 py-3 text-sm">
-                          {r.recovered !== undefined
-                            ? r.recovered
-                              ? <span className="text-green-600">Yes</span>
-                              : <span className="text-red-600">No</span>
-                            : '—'}
+                        <td className="px-4 py-3 text-sm text-slate-600">
+                          <span
+                            className={`font-medium capitalize ${
+                              DOMAIN_COLORS[m.domain]
+                            }`}
+                          >
+                            {m.domain}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-sm text-slate-600">
+                          {isResilience ? 'Resilience Score' : isDeficit ? 'Cumulative Deficit' : 'T90 Recovery'}
+                        </td>
+                        <td className="px-4 py-3 text-sm font-mono">
+                          {isResilience
+                            ? (m.resilience_score ?? 0).toFixed(3)
+                            : isDeficit
+                            ? (m.cumulative_deficit ?? 0).toFixed(2) +
+                              ' service-seconds'
+                            : m.t90_seconds !== null
+                            ? m.t90_seconds.toFixed(1) + ' s'
+                            : 'not recovered'}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-right">
+                          {isT90 && m.recovered === false ? (
+                            <span className="text-amber-600 font-medium">
+                              Not recovered
+                            </span>
+                          ) : (
+                            <span className="text-green-600 font-medium">OK</span>
+                          )}
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
 
-          {/* Metric Cards */}
-          <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
-                  <TrendingUp className="w-5 h-5" />
+          {/* Key metric cards */}
+          <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+            {['power', 'water', 'transport'].map((domain) => {
+              const domainMetrics = computedMetrics.filter(
+                (m) => m.domain === domain
+              );
+              const resilience = domainMetrics.find(
+                (m) => m.metric_type === 'resilience'
+              );
+              const t90 = domainMetrics.find((m) => m.metric_type === 't90');
+              const deficit = domainMetrics.find(
+                (m) => m.metric_type === 'deficit'
+              );
+              const hasData = domainMetrics.length > 0;
+              return (
+                <div
+                  key={domain}
+                  className="bg-white p-6 rounded-lg shadow border border-slate-200"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className={`p-2 rounded-lg flex-shrink-0`}>
+                      {hasData ? (
+                        <span className="text-slate-500">{domain.charAt(0).toUpperCase() + domain.slice(1)}</span>
+                      ) : (
+                        <Activity className="w-5 h-5 text-slate-400" />
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-xs text-slate-500 uppercase">
+                        {domain.charAt(0).toUpperCase() + domain.slice(1)}
+                      </p>
+                      <p className="text-2xl font-bold font-mono">
+                        {hasData
+                          ? resilience?.resilience_score !== undefined
+                            ? (resilience.resilience_score * 100).toFixed(1) + '%'
+                            : '—'
+                          : '—'}
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        resilience score
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-4 grid grid-cols-2 gap-2">
+                    {hasData ? (
+                      <>
+                        <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
+                          <p className="text-xs text-slate-500">T90</p>
+                          <p className="text-sm font-mono text-slate-600">
+                            {t90?.t90_seconds !== null
+                              ? t90.t90_seconds.toFixed(0) + ' s'
+                              : 'n/a'}
+                          </p>
+                        </div>
+                        <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
+                          <p className="text-xs text-slate-500">Deficit</p>
+                          <p className="text-sm font-mono text-slate-600">
+                            {deficit?.cumulative_deficit !== undefined
+                              ? deficit.cumulative_deficit.toFixed(0) +
+                                ' s·unit'
+                              : 'n/a'}
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="p-3 bg-slate-50 rounded-lg border border-slate-100 text-center">
+                          <p className="text-xs text-slate-400">No data</p>
+                        </div>
+                        <div className="p-3 bg-slate-50 rounded-lg border border-slate-100 text-center">
+                          <p className="text-xs text-slate-400">No data</p>
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <p className="text-sm text-slate-500">Resilience Score</p>
-                  <p className="text-2xl font-bold">
-                    {computedResults.find((r) => r.metric_type === 'resilience')?.resilience_score?.toFixed(3) || '—'}
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-green-100 text-green-600 rounded-lg">
-                  <Target className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-sm text-slate-500">T90 Recovery Time</p>
-                  <p className="text-2xl font-bold">
-                    {computedResults.find((r) => r.metric_type === 't90')?.t90_seconds !== undefined
-                      ? computedResults.find((r) => r.metric_type === 't90')?.t90_seconds.toFixed(1) + ' s'
-                      : '—'}
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-orange-100 text-orange-600 rounded-lg">
-                  <Activity className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-sm text-slate-500">Cumulative Deficit</p>
-                  <p className="text-2xl font-bold">
-                    {computedResults.find((r) => r.metric_type === 'deficit')?.cumulative_deficit?.toFixed(2) || '—'} service-seconds
-                  </p>
-                </div>
-              </div>
-            </div>
+              );
+            })}
           </div>
         </div>
       </div>
 
-      {/* Service Curve Chart */}
-      <SectionHeader title="Service Curve" subtitle="Service availability over time" />
-      <div className="card h-[400px]">
-        <ReactECharts
-          option={serviceCurveOption}
-          style={{ height: '100%', width: '100%' }}
-        />
+      {/* Service trajectory chart */}
+      <SectionHeader
+        title="Service Trajectories"
+        subtitle="Domain service availability over simulation time (real run data)"
+      />
+      <div className="card h-[420px]">
+        {serviceCurves.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-slate-400 text-sm">
+            Select a simulation run with recorded service data to view trajectories.
+          </div>
+        ) : (
+          <ReactECharts
+            option={serviceTrajectoryOption}
+            style={{ height: '100%', width: '100%' }}
+          />
+        )}
       </div>
     </div>
-  );
-}
-
-function RefreshCwIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-      />
-    </svg>
   );
 }
 
