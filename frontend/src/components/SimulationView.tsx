@@ -9,10 +9,17 @@ import {
   useSimulation,
   useSimulations,
 } from '../services/query';
+import { PageHeader } from './ui/PageHeader';
+import { SectionHeader } from './ui/SectionHeader';
+import { StatusBadge } from './ui/StatusBadge';
+import { EmptyState } from './ui/EmptyState';
+import { ErrorState } from './ui/ErrorState';
+import { Button } from './ui/Button';
 
 export function SimulationView() {
   const {
     data: simulations = [],
+    isLoading: simulationsLoading,
     refetch: refetchSimulations,
   } = useSimulations();
   const [selectedRunId, setSelectedRunId] = useState<string>('');
@@ -46,19 +53,13 @@ export function SimulationView() {
     setSelectedRunId(runId);
   };
 
-  if (loading && simulations.length === 0 && !selectedRunId) {
+  if (simulationsLoading && simulations.length === 0 && !selectedRunId) {
     return (
       <div className="page p-6 md:p-8">
-        <div className="page-header">
-          <div className="page-header-content">
-            <h1 className="page-title">Simulation Control</h1>
-            <p className="page-subtitle">
-              Execute co-simulation runs and inspect results. The coordinator
-              acts as the single time authority for all coupled domains
-              (ADR-004).
-            </p>
-          </div>
-        </div>
+        <PageHeader
+          title="Simulation Control"
+          subtitle="Execute co-simulation runs and inspect results."
+        />
         <div className="flex items-center justify-center h-[400px]">
           <div className="flex items-center gap-2 text-slate-500">
             <RefreshCw aria-hidden="true" className="w-5 h-5 animate-spin" />
@@ -71,48 +72,15 @@ export function SimulationView() {
 
   return (
     <div className="page p-6 md:p-8">
-      <div className="page-header">
-        <div className="page-header-content">
-          <h1 className="page-title">Simulation Control</h1>
-          <p className="page-subtitle">
-            Execute co-simulation runs and inspect results. The coordinator
-            acts as the single time authority for all coupled domains
-            (ADR-004).
-          </p>
-        </div>
-        <div className="page-actions">
-          <button
-            onClick={() => refetchSimulations()}
-            className="btn btn-ghost btn-sm"
-            aria-label="Refresh simulations"
-          >
-            <RefreshCw aria-hidden="true" className="w-4 h-4" /> Refresh
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Simulation Control"
+        subtitle="Execute co-simulation runs and inspect results. The coordinator acts as the single time authority for all coupled domains."
+        onRefresh={() => refetchSimulations()}
+      />
 
       {error && (
         <div className="mb-4">
-          <div className="alert alert-error">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="alert-icon text-red-600"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3"
-              />
-            </svg>
-            <div className="alert-content">
-              <p className="alert-title">Simulation error</p>
-              <p className="alert-desc">{error}</p>
-            </div>
-          </div>
+          <ErrorState title="Simulation error" description={error} />
         </div>
       )}
 
@@ -125,8 +93,7 @@ export function SimulationView() {
             </div>
             <div className="card-body">
               <p className="text-sm text-slate-600 mb-4">
-                Start a co-simulation run with the coordinator. The coordinator
-                acts as the single time authority (ADR-004).
+                Execute a co-simulation run with the coordinator. The coordinator acts as the single time authority for all coupled domains.
               </p>
               <button
                 onClick={handleRunSimulation}
@@ -382,4 +349,4 @@ function runMetricsOption(runDetail: any): any {
   };
 }
 
-
+export default SimulationView;
