@@ -329,12 +329,21 @@ class BaseAdapter:
     def service_availability(self) -> Optional[float]:
         """Return the domain-level service availability in [0, 1].
 
-        This is a scalar summary of how well the adapter's domain is
-        serving its demand at the last solved step. It is used by the
-        coordinator to build a service history. Adapters that do not
-        define a service level return None.
+        Computed as the mean availability across all service ports from the
+        last adapter result. This is a direct derivation from recorded port
+        data — never fabricated. Individual adapters may override for a more
+        accurate domain-specific calculation (for example, weighting by
+        nominal capacity or using solver-native service metrics).
+
+        Returns None when the adapter has no result or no ports, so the
+        coordinator records an empty service entry and the frontend can
+        display an explicit unavailable-data state rather than a false
+        zero-availability chart.
         """
-        return None
+        result = self.last_result()
+        if result is None or not result.ports:
+            return None
+        return sum(p.availability for p in result.ports) / len(result.ports)
 
     def checkpoint(self) -> dict[str, Any]:
         """Create a serializable checkpoint of the adapter state.
