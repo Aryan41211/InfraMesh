@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Play, List, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Play, List, RefreshCw, Map } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -158,6 +159,15 @@ export function ScenarioBuilder() {
         title="Scenario Builder"
         subtitle="Configure disruption and failure scenarios for infrastructure resilience analysis."
         onRefresh={() => refetchScenarios()}
+        actions={
+          <Link
+            to="/map"
+            className="btn btn-primary btn-sm"
+            aria-label="View Map"
+          >
+            <Map className="w-4 h-4 mr-1" /> View Map
+          </Link>
+        }
       />
 
       {scenariosError && (
