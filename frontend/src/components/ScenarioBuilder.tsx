@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Play, List, RefreshCw } from 'lucide-react';
+import { Play, List, RefreshCw, Plus, Edit2, Trash2, ChevronRight } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -15,6 +15,12 @@ import { PageHeader } from './ui/PageHeader';
 import { ErrorState } from './ui/ErrorState';
 import { EmptyState } from './ui/EmptyState';
 import { Button } from './ui/Button';
+import { ServiceCard } from './ui/ServiceCard';
+
+enum ScenarioStep {
+  BUILD = 'build',
+  REVIEW = 'review',
+}
 
 export function ScenarioBuilder() {
   const {
@@ -48,6 +54,7 @@ export function ScenarioBuilder() {
     },
   });
 
+  const [step, setStep] = useState<ScenarioStep>('build');
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>('');
   const [events, setEvents] = useState<ScenarioEvent[]>([]);
   const [loading, setLoading] = useState(false);
@@ -116,6 +123,18 @@ export function ScenarioBuilder() {
     }
   };
 
+  const deleteEvent = (eventId: string) => {
+    setEvents((prev) => events.filter((e) => e.event_id !== eventId));
+  };
+
+  const goToReview = () => {
+    setStep('review');
+  };
+
+  const goToBuild = () => {
+    setStep('build');
+  };
+
   if (scenariosLoading && scenarios.length === 0) {
     return (
       <div className="page p-6 md:p-8">
@@ -160,7 +179,7 @@ export function ScenarioBuilder() {
         {/* Create Scenario */}
         <div className="lg:col-span-2">
           <div className="card">
-            <div className="card-header">
+            <div className="card-header flex items-center justify-between">
               <h2 className="card-title">Create Scenario</h2>
             </div>
             <div className="card-body">
@@ -472,6 +491,12 @@ export function ScenarioBuilder() {
                         <span className="text-slate-500">→</span>
                         <span className="font-mono text-slate-600">
                           {e.target_asset_id}
+                        </span>
+                        <button
+                          onClick={() => deleteEvent(e.event_id)}
+                          className="ml-auto text-slate-400 hover:text-red-600 hover:bg-red-50 rounded px-2"
+                        >
+                          ✕
                         </span>
                       </div>
                     ))}
