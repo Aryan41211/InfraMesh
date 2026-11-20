@@ -1,4 +1,4 @@
-import { Search, Filter, Clear } from 'lucide-react';
+import { Search, Clear } from 'lucide-react';
 
 interface FilterBarProps {
   searchValue: string;
@@ -9,6 +9,10 @@ interface FilterBarProps {
   onClearFilters: () => void;
   filterLabel?: string;
   searchPlaceholder?: string;
+  // Optional count display — only rendered when all three are provided.
+  filteredCount?: number;
+  totalCount?: number;
+  itemLabel?: string;
 }
 
 export function FilterBar({
@@ -20,6 +24,9 @@ export function FilterBar({
   onClearFilters,
   filterLabel = 'Filter',
   searchPlaceholder = 'Search…',
+  filteredCount,
+  totalCount,
+  itemLabel,
 }: FilterBarProps) {
   return (
     <div className="bg-white border border-slate-200 rounded-xl shadow-card p-6 mb-6">
@@ -60,11 +67,13 @@ export function FilterBar({
           </button>
         </div>
       </div>
-      <div className="mt-4">
-        <p className="text-sm text-slate-500">
-          {filteredCount} of {totalCount} {itemLabel}
-        </p>
-      </div>
+      {filteredCount !== undefined && totalCount !== undefined && itemLabel !== undefined && (
+        <div className="mt-4">
+          <p className="text-sm text-slate-500">
+            {filteredCount} of {totalCount} {itemLabel}
+          </p>
+        </div>
+      )}
     </div>
   );
 }
