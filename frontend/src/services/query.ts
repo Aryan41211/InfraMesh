@@ -17,8 +17,16 @@ import {
   runSimulation,
   getSimulation,
   listConditions,
+  computeResilience,
+  computeDeficit,
+  computeT90,
 } from './api';
-import type { Asset, ScenarioEvent } from '../types';
+import type {
+  Asset,
+  ScenarioEvent,
+  ServiceCurveData,
+  SimulationDetail,
+} from '../types';
 
 // ---------------------------------------------------------------------------
 // Query keys
@@ -164,6 +172,98 @@ export function useRunSimulation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.simulations() });
     },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Metrics computation hooks (write: POST /metrics/*)
+//
+// These compute resilience, deficit, and T90 metrics from a service curve.
+// The curve points must come from real simulation run data
+// (manifest.service_history), never from hardcoded sample curves.
+// ---------------------------------------------------------------------------
+
+export function useComputeResilience() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: ServiceCurveData) =>
+      computeResilience({
+        service_id: data.service_id,
+        baseline_availability: data.baseline_availability,
+        points: data.points.map((p) => ({ time: p.time, availability: p.availability })),
+        horizon_seconds: data.horizon_seconds,
+      }).then((r) => r.data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.simulations() });
+    },
+  });
+}
+
+export function useComputeDeficit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: ServiceCurveData) =>
+      computeDeficit({
+        service_id: data.service_id,
+        baseline_availability: data.baseline_availability,
+        points: data.points.map((p) => ({ time: p.time, availability: p.availability })),
+        horizon_seconds: data.horizon_seconds,
+      }).then((r) => r.data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.simulations() });
+    },
+  });
+}
+
+export function useComputeT90() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      data,
+      threshold_fraction,
+      dwell_seconds,
+    }: {
+      data: ServiceCurveData;
+      threshold_fraction?: number;
+      dwell_seconds?: number;
+    }) =>
+      computeT90({
+        service_id: data.service_id,
+        baseline_availability: data.baseline_availability,
+        points: data.points.map((p) => ({ time: p.time, availability: p.availability })),
+        threshold_fraction,
+        dwell_seconds,
+        horizon_seconds: data.horizon_seconds,
+      }).then((r) => r.data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.simulations() });
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Simulation detail query (read: GET /simulations/{run_id})
+//
+// Returns the full manifest including service_history, which provides
+// direct simulation output: domain service availability over time.
+// ---------------------------------------------------------------------------
+
+export function useSimulationDetail(runId: string) {
+  return useQuery({
+    queryKey: [...queryKeys.simulation(runId), 'detail'],
+    queryFn: async () => {
+      const res = await getSimulation(runId);
+      const data = res.data as any;
+      return {
+        run_id: data.run_id,
+        status: data.status,
+        simulation_end_time: data.simulation_end_time,
+        events_processed: data.events_processed,
+        manifest_hash: data.manifest_hash,
+        service_history: data.manifest?.service_history || [],
+      } as SimulationDetail;
+    },
+    enabled: !!runId,
   });
 }
 
