@@ -30,7 +30,7 @@ async def compute_resilience(metric_data: dict[str, Any]) -> dict[str, Any]:
         )
         for p in metric_data.get("points", []):
             curve.add_point(p["time"], p["availability"])
-    except (ValueError, KeyError) as exc:
+    except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
     horizon = metric_data.get("horizon_seconds", 3600.0)
@@ -59,7 +59,7 @@ async def compute_deficit(metric_data: dict[str, Any]) -> dict[str, Any]:
         )
         for p in metric_data.get("points", []):
             curve.add_point(p["time"], p["availability"])
-    except (ValueError, KeyError) as exc:
+    except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
     horizon = metric_data.get("horizon_seconds", 3600.0)
@@ -86,7 +86,7 @@ async def compute_t90_endpoint(metric_data: dict[str, Any]) -> dict[str, Any]:
         )
         for p in metric_data.get("points", []):
             curve.add_point(p["time"], p["availability"])
-    except (ValueError, KeyError) as exc:
+    except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
     threshold = metric_data.get("threshold_fraction", 0.9)

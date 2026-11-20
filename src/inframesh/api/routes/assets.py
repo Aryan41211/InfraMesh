@@ -82,8 +82,6 @@ async def get_asset(asset_id: str) -> dict[str, Any]:
 @router.post("/", response_model=dict[str, Any], status_code=201)
 async def create_asset(asset_data: dict[str, Any]) -> dict[str, Any]:
     """Create a new asset."""
-    from inframesh.domain.provenance import Provenance
-
     # Validate required fields
     if not asset_data.get("asset_id", "").strip():
         raise HTTPException(status_code=400, detail="asset_id must not be empty")
