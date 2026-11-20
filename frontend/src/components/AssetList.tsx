@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Search, Filter, List, RefreshCw } from 'lucide-react';
+import { Search, Filter, List, RefreshCw, Plus } from 'lucide-react';
 import {
   useAssets,
   useCreateAsset,
@@ -135,6 +135,16 @@ export function AssetList() {
         title="Infrastructure Assets"
         subtitle="Browse and manage power, water, and transport infrastructure assets across all domains."
         onRefresh={() => refetchAssets()}
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => setOpen(true)}
+            aria-label="Create new asset"
+          >
+            <Plus className="w-4 h-4" /> Create new asset
+          </Button>
+        }
       />
 
       {error && (
