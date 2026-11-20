@@ -17,6 +17,13 @@ import type {
   ConditionResult,
   ConditionSummary,
 } from '../types';
+import { PageHeader } from './ui/PageHeader';
+import { SectionHeader } from './ui/SectionHeader';
+import { StatusBadge } from './ui/StatusBadge';
+import { Button } from './ui/Button';
+import { EmptyState } from './ui/EmptyState';
+import { ErrorState } from './ui/ErrorState';
+import { LoadingSkeleton } from './ui/LoadingSkeleton';
 
 type VerificationBadgeVariant =
   | 'verified'
@@ -176,25 +183,14 @@ export function ConditionObservability() {
 
   const handleCloseDetail = () => setDetail(null);
 
-  const stat = (label: string, value: number, accent: string) => (
-    <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
-      <div className="flex items-center gap-3">
-        <div className={`p-2 rounded-lg ${accent}`}>
-          <List aria-hidden="true" className="w-5 h-5" />
-        </div>
-        <div>
-          <p className="text-xs text-slate-500">{label}</p>
-          <p className="text-2xl font-bold">{value}</p>
-        </div>
-      </div>
-    </div>
-  );
-
   return (
-    <div className="p-8">
+    <div className="page p-6 md:p-8">
       {!selectedRunId ? (
         <div className="max-w-xl mx-auto">
-          <h1 className="text-2xl font-bold mb-6">Condition Observability</h1>
+          <PageHeader
+            title="Condition Observability"
+            subtitle="Select a simulation run to inspect whether its cross-domain operating conditions were applied and verified against solver results."
+          />
           <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
             <h2 className="text-lg font-bold mb-4">Select a simulation run</h2>
             <p className="text-sm text-slate-600 mb-4">
@@ -240,11 +236,10 @@ export function ConditionObservability() {
         <>
           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6 mb-6">
             <div>
-              <h1 className="text-2xl font-bold mb-2">Condition Observability</h1>
-              <p className="text-sm text-slate-600">
-                Run <span className="font-mono">{selectedRunId}</span> — whether
-                cross-domain operating conditions reached solver results.
-              </p>
+              <PageHeader
+                title="Condition Observability"
+                subtitle={`Run ${selectedRunId} — whether cross-domain operating conditions were applied and verified against solver results.`}
+              />
             </div>
             <div className="flex gap-2">
               <button
@@ -276,38 +271,77 @@ export function ConditionObservability() {
           )}
 
           {/* Overview */}
+          <SectionHeader title="Overview" subtitle="Condition distribution across verification levels" />
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-            {stat('Total conditions', summary.total, 'bg-blue-100 text-blue-600')}
-            {stat('Received', summary.received, 'bg-indigo-100 text-indigo-600')}
-            {stat('Applied', summary.applied, 'bg-blue-100 text-blue-600')}
-            {stat(
-              'Solver-verified',
-              summary.solver_verified,
-              'bg-green-100 text-green-600'
-            )}
-            {stat(
-              'Effect assessed',
-              summary.effect_assessed,
-              'bg-purple-100 text-purple-600'
-            )}
-            {stat(
-              'Rejected',
-              summary.rejected,
-              'bg-red-100 text-red-600'
-            )}
-            {stat(
-              'Unresolved',
-              summary.unresolved,
-              'bg-slate-100 text-slate-600'
-            )}
-            {stat(
-              'Result unavailable',
-              summary.result_unavailable,
-              'bg-slate-100 text-slate-600'
-            )}
+            <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-blue-100 text-blue-600">
+                  <List aria-hidden="true" className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Total conditions
+                  </p>
+                  <p className="text-2xl font-bold">{summary.total}</p>
+                </div>
+              </div>
+            </div>
+            <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-indigo-100 text-indigo-600">
+                  <List aria-hidden="true" className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Received
+                  </p>
+                  <p className="text-2xl font-bold">{summary.received}</p>
+                </div>
+              </div>
+            </div>
+            <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-blue-100 text-blue-600">
+                  <List aria-hidden="true" className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Applied
+                  </p>
+                  <p className="text-2xl font-bold">{summary.applied}</p>
+                </div>
+              </div>
+            </div>
+            <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-green-100 text-green-600">
+                  <CheckCircle aria-hidden="true" className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Solver-verified
+                  </p>
+                  <p className="text-2xl font-bold">{summary.solver_verified}</p>
+                </div>
+              </div>
+            </div>
+            <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-purple-100 text-purple-600">
+                  <Activity aria-hidden="true" className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Effect assessed
+                  </p>
+                  <p className="text-2xl font-bold">{summary.effect_assessed}</p>
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Filters & search */}
+          <SectionHeader title="Filters & Search" subtitle="Filter conditions by threshold level and lifecycle state" />
           <div className="bg-white p-5 rounded-lg shadow border border-slate-200 mb-6">
             <div className="flex flex-wrap gap-4 items-end">
               <div className="flex-1 min-w-[200px]">
@@ -376,6 +410,7 @@ export function ConditionObservability() {
           </div>
 
           {/* Results table */}
+          <SectionHeader title="Condition Results" subtitle={`${sorted.length} of ${summary.total} conditions`} />
           <div className="bg-white rounded-lg shadow border border-slate-200 overflow-hidden">
             <div className="flex justify-between items-center border-b border-slate-200 px-4 py-3">
               <h2 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
@@ -493,7 +528,7 @@ export function ConditionObservability() {
           {detail && (
             <div className="mt-6 bg-white p-6 rounded-lg shadow border border-slate-200">
               <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-bold">Condition detail</h2>
+                <h2 className="text-lg font-bold">Condition Detail</h2>
                 <button onClick={handleCloseDetail} className="text-xs text-slate-500 hover:text-slate-900">
                   Close
                 </button>
@@ -566,7 +601,7 @@ export function ConditionObservability() {
               {detail.failure_reason || detail.effect_measure || detail.solver_error_code !== null || detail.solver_executed !== undefined ? (
                 <div className="mt-6 border-t border-slate-200 pt-4">
                   <h3 className="text-sm font-semibold text-slate-600 mb-3">
-                    Verification evidence
+                    Verification Evidence
                   </h3>
                   <div className="space-y-2 text-sm">
                     {detail.solver_executed !== undefined && (
@@ -641,4 +676,23 @@ export function ConditionObservability() {
   );
 }
 
+function RefreshCw({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+      />
+    </svg>
+  );
+}
 
+export default ConditionObservability;
