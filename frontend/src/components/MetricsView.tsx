@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Play, TrendingUp, Target, Activity, RefreshCw } from 'lucide-react';
+import { Play, Activity, RefreshCw } from 'lucide-react';
 import ReactECharts from 'echarts-for-react';
 import 'echarts/lib/chart/line';
 import 'echarts/lib/chart/bar';
@@ -13,12 +13,11 @@ import {
   useComputeDeficit,
   useComputeT90,
 } from '../services/query';
-import type { ServiceCurveData, SimulationDetail } from '../types';
+import type { ServiceCurveData } from '../types';
 import { PageHeader } from './ui/PageHeader';
 import { SectionHeader } from './ui/SectionHeader';
 import { EmptyState } from './ui/EmptyState';
 import { ErrorState } from './ui/ErrorState';
-import { LoadingSkeleton } from './ui/LoadingSkeleton';
 
 interface ComputedMetric {
   service_id: string;
@@ -131,7 +130,10 @@ export function MetricsView() {
           service_id: curve.service_id,
           domain: curve.domain,
           metric_type: 't90',
-          t90_seconds: (t90 as any).t90_seconds as number | null,
+          t90_seconds:
+            (t90 as any).t90_seconds !== null
+              ? ((t90 as any).t90_seconds as number)
+              : undefined,
           recovered: (t90 as any).recovered as boolean,
         });
       } catch (err: any) {
@@ -494,7 +496,7 @@ export function MetricsView() {
                             : isDeficit
                             ? (m.cumulative_deficit ?? 0).toFixed(2) +
                               ' service-seconds'
-                            : m.t90_seconds !== null
+                            : m.t90_seconds !== undefined
                             ? m.t90_seconds.toFixed(1) + ' s'
                             : 'not recovered'}
                         </td>
@@ -564,7 +566,7 @@ export function MetricsView() {
                         <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
                           <p className="text-xs text-slate-500">T90</p>
                           <p className="text-sm font-mono text-slate-600">
-                            {t90?.t90_seconds !== null
+                            {t90?.t90_seconds !== undefined
                               ? t90.t90_seconds.toFixed(0) + ' s'
                               : 'n/a'}
                           </p>
