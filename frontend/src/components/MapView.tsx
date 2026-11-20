@@ -72,7 +72,25 @@ export function MapView() {
         mapInstanceRef.current = map;
         setLoaded(true);
         setMapError(null);
-        fitToAssets(map);
+        const mappableAssetsFiltered = assets.filter(
+          (a) =>
+            a.properties &&
+            typeof a.properties === 'object' &&
+            'latitude' in a.properties &&
+            'longitude' in a.properties &&
+            typeof (a.properties as Record<string, unknown>).latitude ===
+              'number' &&
+            typeof (a.properties as Record<string, unknown>).longitude ===
+              'number'
+        );
+        if (domainFiltered.length > 0) {
+          const bounds = new maplibregl.LngLatBounds();
+          domainFiltered.forEach((a) => {
+            const props = a.properties as Record<string, unknown>;
+            bounds.extend([props.longitude as number, props.latitude as number]);
+          });
+          map.fitBounds(bounds, { padding: 50, duration: 0 });
+        }
       });
 
       map.on('error', (event) => {
