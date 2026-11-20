@@ -44,6 +44,10 @@ from inframesh.adapters.power.flow_assessment import (
     PowerFlowAssessment,
     assess_power_flow as _assess_power_flow,
 )
+from inframesh.simulation.subprocess_isolation import (
+    SubprocessTimeoutError,
+    run_solver_in_subprocess,
+)
 
 try:  # pandapower is an optional solver dependency
     import pandapower as pp  # type: ignore
@@ -54,6 +58,16 @@ except ImportError:  # pragma: no cover - depends on environment
     pp = None  # type: ignore[assignment]
     PANDAPOWER_AVAILABLE = False
     PANDAPOWER_VERSION = None
+
+
+def _run_power_flow_in_subprocess(net: Any) -> Any:
+    """Run pandapower power flow on ``net`` inside a subprocess.
+
+    Returns the solved network so the caller can replace its local
+    reference with the solver-updated object.
+    """
+    pp.runpp(net)
+    return net
 
 
 def _element_key(name: Any, index: int) -> str:
@@ -726,7 +740,13 @@ class PowerAdapter(BaseAdapter):
                 "run_power_flow(net) first."
             )
         try:
-            pp.runpp(self._last_net)
+            self._last_net = run_solver_in_subprocess(
+                _run_power_flow_in_subprocess, self._last_net, timeout=120.0
+            )
+        except SubprocessTimeoutError:
+            raise AdapterValidationError(
+                f"pandapower power flow timed out at t={simulation_time}"
+            )
         except Exception as exc:
             raise AdapterValidationError(
                 f"pandapower power flow failed at t={simulation_time}: {exc}"
