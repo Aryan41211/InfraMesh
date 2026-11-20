@@ -2,6 +2,28 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
+// Group large third-party libraries into separate chunks so the initial
+// page load doesn't have to parse the entire 2+ MB application bundle at
+// once. Route components and charts are loaded on demand by Vite's
+// dynamic code splitting where applicable.
+const VENDOR_CHUNKS: Record<string, string[]> = {
+  vendor: ['react', 'react-dom'],
+  'vendor-router': ['react-router-dom'],
+  'vendor-query': ['@tanstack/react-query'],
+  'vendor-charts': ['echarts', 'echarts-for-react'],
+  'vendor-maps': ['maplibre-gl'],
+  'vendor-zod': ['zod', '@hookform/resolvers', 'react-hook-form'],
+};
+
+function manualChunks(id: string) {
+  for (const [chunkName, packages] of Object.entries(VENDOR_CHUNKS)) {
+    if (packages.some((pkg) => id.includes(`node_modules/${pkg}/`))) {
+      return chunkName;
+    }
+  }
+  return null;
+}
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -25,5 +47,10 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+    rollupOptions: {
+      output: {
+        manualChunks,
+      },
+    },
   },
 });
