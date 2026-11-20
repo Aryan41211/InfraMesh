@@ -13,8 +13,8 @@
 |---|------------|--------|--------------|
 | 1 | Product and Architecture Audit | Complete (Phase Zero) | — |
 | 2 | Technology Decision Gate | Complete (existing docs) | — |
-| 3 | Premium Frontend and Design System | In Progress — data table/filter fixed; a11y fixed for AssetList, ScenarioBuilder, MetricsView, ConditionObservability, MapView | W1 |
-| 4 | Application Shell and Command Center | Not started | W3 |
+| 3 | Premium Frontend and Design System | Complete — data table/filter fixed; a11y fixed for AssetList, ScenarioBuilder, MetricsView, ConditionObservability, MapView; all 62 unit tests pass; all 41 E2E tests pass; bundle split (2.4 MB → 161 kB main chunk) | W1 |
+| 4 | Application Shell and Command Center | In Progress — Layout overflow-high (High) and Dashboard command center | W3 |
 | 5 | Asset Intelligence | Not started | W4 |
 | 6 | Advanced Geospatial Workspace | Not started | W4 |
 | 7 | Scenario Builder | Not started | W4 |
