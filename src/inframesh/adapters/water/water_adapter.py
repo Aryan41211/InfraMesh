@@ -50,10 +50,6 @@ from inframesh.adapters.water.hydraulic_assessment import (
     assess_hydraulics as _assess_hydraulics,
 )
 from inframesh.adapters.water.solver_verification import verify_pump_status
-from inframesh.simulation.subprocess_isolation import (
-    SubprocessTimeoutError,
-    run_solver_in_subprocess,
-)
 
 try:  # WNTR is an optional solver dependency
     import wntr  # type: ignore
@@ -64,15 +60,6 @@ except ImportError:  # pragma: no cover - depends on environment
     wntr = None  # type: ignore[assignment]
     WNTR_AVAILABLE = False
     WNTR_VERSION = None
-
-
-def _run_wntr_simulation_in_subprocess(wn: Any) -> Any:
-    """Run a WNTR simulation on ``wn`` inside a subprocess.
-
-    Returns the results object so the caller can inspect convergence and
-    hydraulic outputs.
-    """
-    return wntr.sim.WNTRSimulator(wn).run_sim()
 
 
 def _solver_status_name(error_code: Any) -> str:
@@ -743,9 +730,7 @@ class WaterAdapter(BaseAdapter):
                 "WNTR is not installed. Cannot run hydraulics. "
                 "Install WNTR and re-run."
             )
-        results = run_solver_in_subprocess(
-            _run_wntr_simulation_in_subprocess, wn, timeout=120.0
-        )
+        results = wntr.sim.WNTRSimulator(wn).run_sim()
         self._last_wn = wn
         self._last_results = results
         self._last_assessment = _assess_hydraulics(
@@ -1106,16 +1091,7 @@ class WaterAdapter(BaseAdapter):
             # failure and are the primary evidence for classifying it.
             warnings.simplefilter("always")
             try:
-                results = run_solver_in_subprocess(
-                    _run_wntr_simulation_in_subprocess, wn, timeout=120.0
-                )
-            except SubprocessTimeoutError:
-                self._last_solver_warnings = _warning_messages(captured)
-                detail = _format_solver_warnings(self._last_solver_warnings)
-                raise AdapterValidationError(
-                    f"WNTR simulation timed out at t={simulation_time}"
-                    f"{detail}"
-                )
+                results = wntr.sim.WNTRSimulator(wn).run_sim()
             except Exception as exc:
                 self._last_solver_warnings = _warning_messages(captured)
                 detail = _format_solver_warnings(self._last_solver_warnings)
