@@ -429,7 +429,7 @@ export function MapView() {
             <div className="flex items-center gap-2 mb-1">
               <span className="text-xs font-semibold text-slate-600">Layers</span>
             </div>
-            {DOMAIN_COLORS.map((color, domain) => (
+            {Object.entries(DOMAIN_COLORS).map(([domain, color]) => (
               <div
                 key={domain}
                 className="flex items-center gap-2 cursor-pointer hover:bg-slate-50 rounded p-1"

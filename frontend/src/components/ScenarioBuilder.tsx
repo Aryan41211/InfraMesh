@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Play, List, RefreshCw, Plus, Edit2, Trash2, ChevronRight } from 'lucide-react';
+import { Play, List, RefreshCw } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -497,7 +497,7 @@ export function ScenarioBuilder() {
                           className="ml-auto text-slate-400 hover:text-red-600 hover:bg-red-50 rounded px-2"
                         >
                           ✕
-                        </span>
+                        </button>
                       </div>
                     ))}
                     {events.length === 0 && (
@@ -536,37 +536,3 @@ export function ScenarioBuilder() {
 }
 
 export default ScenarioBuilder;
-
-function RefreshCw({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-      />
-    </svg>
-  );
-}
-
-function List({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m18 6v12c0 .552-.45 1-1 1h-22c-.552 0-1-.448-1-1V7c0-.552.448-1 1-1h12c.552 0 1 .45 1 1z" />
-    </svg>
-  );
-}

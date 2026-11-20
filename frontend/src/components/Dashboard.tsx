@@ -21,6 +21,7 @@ import { DomainBadge } from './ui/DomainBadge';
 import { EmptyState } from './ui/EmptyState';
 import { ServiceCard } from './ui/ServiceCard';
 import { DomainServiceCard } from './ui/DomainServiceCard';
+import { MetricCard } from './ui/MetricCard';
 
 export function Dashboard() {
   const {
@@ -257,40 +258,6 @@ export function Dashboard() {
   );
 }
 
-function DomainServiceCard({ domain, count, label }: { domain: string; count: number; label: string }) {
-  const domainColors: Record<string, string> = {
-    power: 'bg-amber-50 text-amber-600',
-    water: 'bg-sky-50 text-sky-700 border-sky-200',
-    transport: 'bg-cyan-50 text-cyan-700 border-cyan-200',
-    facility: 'bg-amber-100 text-amber-800',
-  };
-
-  return (
-    <div className="bg-white border border-slate-200 rounded-xl shadow-card p-6 flex items-center gap-3">
-      <div className={`p-2.5 rounded-lg flex-shrink-0 ${domainColors[domain] || 'bg-slate-50 text-slate-600'}`}>
-        <DomainIcon domain={domain} />
-      </div>
-      <div>
-        <p className="metric-label text-xs font-medium text-slate-500 uppercase tracking-wider">
-          {label}
-        </p>
-        <p className="metric-value text-2xl font-semibold text-slate-900 tabular-nums">
-          {count}
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function DomainIcon({ domain }: { domain: string }) {
-  const icons: Record<string, React.ReactNode> = {
-    power: <PanelLeft className="w-5 h-5" />,
-    water: <Map className="w-5 h-5" />,
-    transport: <Settings className="w-5 h-5" />,
-    facility: <List className="w-5 h-5" />,
-  };
-  return icons[domain] || <List className="w-5 h-5" />;
-}
 
 function QuickAction({
   to,
