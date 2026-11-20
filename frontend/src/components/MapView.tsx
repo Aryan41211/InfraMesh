@@ -6,7 +6,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 const DOMAIN_COLORS: Record<string, string> = {
-  power: '#ea580c',
+  power: '#d97706',
   water: '#0ea5e9',
   transport: '#0891b2',
   facility: '#b45309',
@@ -118,12 +118,50 @@ export function MapView() {
     initMap();
   }, [initMap]);
 
+  // Resize map on viewport/container changes (sidebar toggle, rotation, etc.)
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const handleResize = () => map.resize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [mapInstanceRef.current]);
+
+  // Memoized click handler so the layer effect can add/remove it cleanly.
+  // Without this, every effect re-run would stack another `map.on('click')`
+  // listener without ever removing the previous one (listener leak).
+  const handleAssetClick = useCallback(
+    (e: maplibregl.MapMouseEvent & { features?: maplibregl.GeoJSONFeature[] }) => {
+      const map = mapInstanceRef.current;
+      if (!map) return;
+      const feature = e.features?.[0];
+      if (feature && feature.geometry && feature.geometry.type === 'Point') {
+        const geometry = feature.geometry as {
+          type: 'Point';
+          coordinates: [number, number];
+        };
+        const coords = geometry.coordinates;
+        const assetId = feature.properties.id as string;
+        const asset = assets.find((a) => a.asset_id === assetId);
+        if (asset) {
+          setSelectedAsset(asset);
+          map.flyTo({
+            center: coords as [number, number],
+            zoom: 15,
+          });
+        }
+      }
+    },
+    [assets]
+  );
+
   // Render assets when map is loaded
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!loaded || !map || assetsLoading) return;
 
-    // Remove existing layer
+    // Remove existing layer and any stale click listeners first
+    map.off('click', 'assets-layer', handleAssetClick);
     if (map.getLayer('assets-layer')) {
       map.removeLayer('assets-layer');
     }
@@ -183,23 +221,18 @@ export function MapView() {
     });
 
     // Click handler for asset selection
-    map.on('click', 'assets-layer', (e) => {
-      const feature = e.features?.[0];
-      if (feature && feature.geometry && feature.geometry.type === 'Point') {
-        const geometry = feature.geometry as { type: 'Point'; coordinates: [number, number] };
-        const coords = geometry.coordinates;
-        const assetId = feature.properties.id as string;
-        const asset = assets.find((a) => a.asset_id === assetId);
-        if (asset) {
-          setSelectedAsset(asset);
-          map.flyTo({
-            center: coords as [number, number],
-            zoom: 15,
-          });
-        }
+    map.on('click', 'assets-layer', handleAssetClick);
+
+    return () => {
+      map.off('click', 'assets-layer', handleAssetClick);
+      if (map.getLayer('assets-layer')) {
+        map.removeLayer('assets-layer');
       }
-    });
-  }, [loaded, assets, assetsLoading, selectedDomain, mapInstanceRef.current]);
+      if (map.getSource('assets')) {
+        map.removeSource('assets');
+      }
+    };
+  }, [loaded, assets, assetsLoading, selectedDomain, handleAssetClick]);
 
   const mappableCount = assets.filter(
     (a) =>
