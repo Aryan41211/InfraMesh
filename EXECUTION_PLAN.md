@@ -13,7 +13,7 @@
 |---|------------|--------|--------------|
 | 1 | Product and Architecture Audit | Complete (Phase Zero) | — |
 | 2 | Technology Decision Gate | Complete (existing docs) | — |
-| 3 | Premium Frontend and Design System | Not started | W1 |
+| 3 | Premium Frontend and Design System | In Progress — data table/filter fixed; a11y fixed for AssetList, ScenarioBuilder, MetricsView, ConditionObservability, MapView | W1 |
 | 4 | Application Shell and Command Center | Not started | W3 |
 | 5 | Asset Intelligence | Not started | W4 |
 | 6 | Advanced Geospatial Workspace | Not started | W4 |
