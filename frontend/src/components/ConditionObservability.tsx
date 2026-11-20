@@ -277,7 +277,10 @@ export function ConditionObservability() {
             </div>
           )}
           {error && !conditionsLoadingOrSimulationsLoading && (
-            <div className="bg-red-50 border border-red-200 p-4 rounded-lg text-sm text-red-800 mb-4">
+            <div
+              role="alert"
+              className="bg-red-50 border border-red-200 p-4 rounded-lg text-sm text-red-800 mb-4"
+            >
               {error}
             </div>
           )}
@@ -320,12 +323,13 @@ export function ConditionObservability() {
           <div className="bg-white p-5 rounded-lg shadow border border-slate-200 mb-6">
             <div className="flex flex-wrap gap-4 items-end">
               <div className="flex-1 min-w-[200px]">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="condition-search" className="block text-xs font-medium text-slate-600 mb-1">
                   Search
                 </label>
                 <div className="relative">
                   <Search aria-hidden="true" className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                   <input
+                    id="condition-search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="condition, asset, type, reason…"
@@ -415,28 +419,28 @@ export function ConditionObservability() {
                 <table className="w-full text-left">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50">
-                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600" scope="col">
                         Condition
                       </th>
-                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600" scope="col">
                         Target asset
                       </th>
-                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600" scope="col">
                         Expected
                       </th>
-                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600" scope="col">
                         Configured
                       </th>
-                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600" scope="col">
                         Solver state
                       </th>
-                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600" scope="col">
                         Verification
                       </th>
-                      <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600" scope="col">
                         Sim time (s)
                       </th>
-                      <th className="px-4 py-3 text-sm font-semibold text-slate-600 text-right">
+                      <th className="px-4 py-3 text-sm font-semibold text-slate-600 text-right" scope="col">
                         Detail
                       </th>
                     </tr>
@@ -447,8 +451,16 @@ export function ConditionObservability() {
                       return (
                         <tr
                           key={`${c.condition_key}-${c.simulation_time}-${c.timestep}`}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => handleSelectCondition(c)}
-                          className={`border-b border-slate-100 hover:bg-slate-50 cursor-pointer transition-colors ${
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleSelectCondition(c);
+                            }
+                          }}
+                          className={`border-b border-slate-100 hover:bg-slate-50 focus-visible:bg-blue-50 focus-visible:text-white transition-colors ${
                             variant === 'failed' ? 'bg-red-50' : ''
                           }`}
                         >
