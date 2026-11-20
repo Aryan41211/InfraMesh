@@ -83,9 +83,9 @@ export function MapView() {
             typeof (a.properties as Record<string, unknown>).longitude ===
               'number'
         );
-        if (domainFiltered.length > 0) {
+        if (mappableAssetsFiltered.length > 0) {
           const bounds = new maplibregl.LngLatBounds();
-          domainFiltered.forEach((a) => {
+          mappableAssetsFiltered.forEach((a) => {
             const props = a.properties as Record<string, unknown>;
             bounds.extend([props.longitude as number, props.latitude as number]);
           });
