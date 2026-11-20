@@ -12,11 +12,9 @@ import { scenarioSchema, scenarioEventSchema } from '../services/validation';
 import type { ScenarioFormData, ScenarioEventFormData } from '../services/validation';
 import type { ScenarioEvent } from '../types';
 import { PageHeader } from './ui/PageHeader';
-import { SectionHeader } from './ui/SectionHeader';
-import { StatusBadge } from './ui/StatusBadge';
-import { Button } from './ui/Button';
 import { ErrorState } from './ui/ErrorState';
 import { EmptyState } from './ui/EmptyState';
+import { Button } from './ui/Button';
 
 export function ScenarioBuilder() {
   const {
@@ -154,10 +152,7 @@ export function ScenarioBuilder() {
 
       {error && (
         <div className="mb-4">
-          <ErrorState
-            title="Scenario error"
-            description={error}
-          />
+          <ErrorState title="Scenario error" description={error} />
         </div>
       )}
 

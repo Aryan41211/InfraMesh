@@ -1,17 +1,15 @@
 import { useState, useMemo } from 'react';
-import { Search, Plus, Filter, List, RefreshCw } from 'lucide-react';
+import { Search, Filter, List, RefreshCw } from 'lucide-react';
 import {
   useAssets,
   useCreateAsset,
   useDomains,
 } from '../services/query';
 import { PageHeader } from './ui/PageHeader';
-import { SectionHeader } from './ui/SectionHeader';
 import { StatusBadge } from './ui/StatusBadge';
 import { DomainBadge } from './ui/DomainBadge';
 import { EmptyState } from './ui/EmptyState';
 import { ErrorState } from './ui/ErrorState';
-import { DataTable } from './ui/DataTable';
 import { Button } from './ui/Button';
 
 export function AssetList() {
@@ -24,6 +22,7 @@ export function AssetList() {
   const {
     data: domains = [],
     isLoading: domainsLoading,
+    error: domainsError,
   } = useDomains();
   const createAssetMutation = useCreateAsset();
 
@@ -63,14 +62,6 @@ export function AssetList() {
           a.asset_type.toLowerCase().includes(search.toLowerCase()))
     );
   }, [assets, filterDomain, search]);
-
-  const columns = [
-    { key: 'label', label: 'Label' },
-    { key: 'domain', label: 'Domain' },
-    { key: 'asset_type', label: 'Type' },
-    { key: 'status', label: 'Status' },
-    { key: 'provenance', label: 'Provenance' },
-  ];
 
   const handleCreateAsset = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -35,7 +35,7 @@ test.describe('Assets', () => {
 
   test('should display search and filter controls', async ({ page }) => {
     await expect(page.getByPlaceholder(/search assets/i)).toBeVisible();
-    await expect(page.locator('select')).toBeVisible();
+    await expect(page.getByRole('combobox', { name: /domain/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /clear filters/i })).toBeVisible();
   });
 

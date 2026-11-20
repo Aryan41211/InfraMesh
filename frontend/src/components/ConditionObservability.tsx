@@ -10,7 +10,6 @@ import {
   X,
   CheckCircle,
   CircleOff,
-  RefreshCw,
 } from 'lucide-react';
 import { useConditions, useSimulations } from '../services/query';
 import type {
@@ -19,7 +18,6 @@ import type {
 } from '../types';
 import { PageHeader } from './ui/PageHeader';
 import { SectionHeader } from './ui/SectionHeader';
-import { StatusBadge } from './ui/StatusBadge';
 import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { ErrorState } from './ui/ErrorState';
@@ -79,7 +77,7 @@ function verificationIcon(variant: VerificationBadgeVariant) {
     case 'partial':
       return <AlertTriangle aria-hidden="true" className="w-4 h-4" />;
     case 'applied':
-      return <List aria-hidden="true" className="w-4 h-4" />;
+      return <List aria-hidden="true" className="w-5 h-5" />;
     case 'failed':
       return <CircleOff aria-hidden="true" className="w-4 h-4" />;
     default:
@@ -183,6 +181,20 @@ export function ConditionObservability() {
 
   const handleCloseDetail = () => setDetail(null);
 
+  const stat = (label: string, value: number, accent: string) => (
+    <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
+      <div className="flex items-center gap-3">
+        <div className={`p-2 rounded-lg ${accent}`}>
+          <List aria-hidden="true" className="w-5 h-5" />
+        </div>
+        <div>
+          <p className="text-xs text-slate-500">{label}</p>
+          <p className="text-2xl font-bold">{value}</p>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="page p-6 md:p-8">
       {!selectedRunId ? (
@@ -273,71 +285,34 @@ export function ConditionObservability() {
           {/* Overview */}
           <SectionHeader title="Overview" subtitle="Condition distribution across verification levels" />
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-            <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-blue-100 text-blue-600">
-                  <List aria-hidden="true" className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    Total conditions
-                  </p>
-                  <p className="text-2xl font-bold">{summary.total}</p>
-                </div>
-              </div>
-            </div>
-            <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-indigo-100 text-indigo-600">
-                  <List aria-hidden="true" className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    Received
-                  </p>
-                  <p className="text-2xl font-bold">{summary.received}</p>
-                </div>
-              </div>
-            </div>
-            <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-blue-100 text-blue-600">
-                  <List aria-hidden="true" className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    Applied
-                  </p>
-                  <p className="text-2xl font-bold">{summary.applied}</p>
-                </div>
-              </div>
-            </div>
-            <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-green-100 text-green-600">
-                  <CheckCircle aria-hidden="true" className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    Solver-verified
-                  </p>
-                  <p className="text-2xl font-bold">{summary.solver_verified}</p>
-                </div>
-              </div>
-            </div>
-            <div className="bg-white p-5 rounded-lg shadow border border-slate-200">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-purple-100 text-purple-600">
-                  <Activity aria-hidden="true" className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    Effect assessed
-                  </p>
-                  <p className="text-2xl font-bold">{summary.effect_assessed}</p>
-                </div>
-              </div>
-            </div>
+            {stat('Total conditions', summary.total, 'bg-blue-100 text-blue-600')}
+            {stat('Received', summary.received, 'bg-indigo-100 text-indigo-600')}
+            {stat('Applied', summary.applied, 'bg-blue-100 text-blue-600')}
+            {stat(
+              'Solver-verified',
+              summary.solver_verified,
+              'bg-green-100 text-green-600'
+            )}
+            {stat(
+              'Effect assessed',
+              summary.effect_assessed,
+              'bg-purple-100 text-purple-600'
+            )}
+            {stat(
+              'Rejected',
+              summary.rejected,
+              'bg-red-100 text-red-600'
+            )}
+            {stat(
+              'Unresolved',
+              summary.unresolved,
+              'bg-slate-100 text-slate-600'
+            )}
+            {stat(
+              'Result unavailable',
+              summary.result_unavailable,
+              'bg-slate-100 text-slate-600'
+            )}
           </div>
 
           {/* Filters & search */}

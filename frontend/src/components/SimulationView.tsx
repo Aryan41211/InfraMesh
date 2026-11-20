@@ -12,9 +12,10 @@ import {
 import { PageHeader } from './ui/PageHeader';
 import { SectionHeader } from './ui/SectionHeader';
 import { StatusBadge } from './ui/StatusBadge';
+import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { ErrorState } from './ui/ErrorState';
-import { Button } from './ui/Button';
+import { LoadingSkeleton } from './ui/LoadingSkeleton';
 
 export function SimulationView() {
   const {
@@ -58,7 +59,7 @@ export function SimulationView() {
       <div className="page p-6 md:p-8">
         <PageHeader
           title="Simulation Control"
-          subtitle="Execute co-simulation runs and inspect results."
+          subtitle="Execute co-simulation runs and inspect results. The coordinator acts as the single time authority for all coupled domains."
         />
         <div className="flex items-center justify-center h-[400px]">
           <div className="flex items-center gap-2 text-slate-500">

@@ -24,7 +24,6 @@ test.describe('Simulations', () => {
     });
     await page.goto('/simulations');
     await page.waitForLoadState('networkidle');
-    // Wait for page content to render
     await page.waitForSelector('text=Simulation Control', { state: 'visible', timeout: 10000 });
   });
 
@@ -36,9 +35,8 @@ test.describe('Simulations', () => {
     await expect(page.getByRole('button', { name: 'Run Simulation' })).toBeVisible();
   });
 
-  test('should show simulation runs list when runs exist', async ({ page }) => {
+  test('should show simulation runs list', async ({ page }) => {
     await expect(page.getByRole('table')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Run Simulation' })).toBeVisible();
   });
 
   test('should run a simulation', async ({ page }) => {

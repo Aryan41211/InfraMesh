@@ -2,7 +2,6 @@ import { Link } from 'react-router-dom';
 import {
   List,
   AlertTriangle,
-  TrendingUp,
   Clock,
   RefreshCw,
   Map,
@@ -16,12 +15,12 @@ import {
   useSimulations,
 } from '../services/query';
 import { PageHeader } from './ui/PageHeader';
-import { MetricCard } from './ui/MetricCard';
-import { ServiceCard } from './ui/ServiceCard';
+import { SectionHeader } from './ui/SectionHeader';
 import { StatusBadge } from './ui/StatusBadge';
 import { DomainBadge } from './ui/DomainBadge';
 import { EmptyState } from './ui/EmptyState';
-import { ServiceCard as DomainServiceCard } from './ui/DomainServiceCard';
+import { ServiceCard } from './ui/ServiceCard';
+import { DomainServiceCard } from './ui/DomainServiceCard';
 
 export function Dashboard() {
   const {
@@ -172,10 +171,10 @@ export function Dashboard() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th className="data-table th">Label</th>
-                  <th className="data-table th">Domain</th>
-                  <th className="data-table th">Type</th>
-                  <th className="data-table th">Status</th>
+                  <th>Label</th>
+                  <th>Domain</th>
+                  <th>Type</th>
+                  <th>Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -215,9 +214,9 @@ export function Dashboard() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th className="data-table th">Run ID</th>
-                  <th className="data-table th">Status</th>
-                  <th className="data-table th">Events</th>
+                  <th>Run ID</th>
+                  <th>Status</th>
+                  <th>Events</th>
                 </tr>
               </thead>
               <tbody>
@@ -261,8 +260,8 @@ export function Dashboard() {
 function DomainServiceCard({ domain, count, label }: { domain: string; count: number; label: string }) {
   const domainColors: Record<string, string> = {
     power: 'bg-amber-50 text-amber-600',
-    water: 'bg-sky-50 text-sky-600',
-    transport: 'bg-cyan-50 text-cyan-600',
+    water: 'bg-sky-50 text-sky-700 border-sky-200',
+    transport: 'bg-cyan-50 text-cyan-700 border-cyan-200',
     facility: 'bg-amber-100 text-amber-800',
   };
 

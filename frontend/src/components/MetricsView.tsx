@@ -5,7 +5,6 @@ import {
   Target,
   RefreshCw,
   Play,
-  AlertTriangle,
 } from 'lucide-react';
 import ReactECharts from 'echarts-for-react';
 import 'echarts/lib/chart/line';
@@ -53,36 +52,15 @@ export function MetricsView() {
   ]);
   const [horizonSeconds, setHorizonSeconds] = useState<number>(18000);
   const [baselineAvailability, setBaselineAvailability] = useState<number>(1);
-  const [results, setResults] = useState<MetricResult[]>([]);
+  const [computedResults, setComputedResults] = useState<MetricResult[]>([]);
   const [isComputing, setIsComputing] = useState(false);
   const [computeError, setComputeError] = useState<string | null>(null);
-  const [computedResults, setComputedResults] = useState<MetricResult[]>([]);
-
-  const handleAddPoint = () => {
-    const lastPoint = servicePoints[servicePoints.length - 1];
-    setServicePoints([
-      ...servicePoints,
-      { time: lastPoint.time + 3600, availability: lastPoint.availability },
-    ]);
-  };
-
-  const handleRemovePoint = () => {
-    if (servicePoints.length > 1) {
-      setServicePoints(servicePoints.slice(0, -1));
-    }
-  };
-
-  const handleUpdatePoint = (index: number, field: 'time' | 'availability', value: number) => {
-    const newPoints = [...servicePoints];
-    newPoints[index] = { ...newPoints[index], [field]: value };
-    setServicePoints(newPoints.sort((a, b) => a.time - b.time));
-  };
 
   const handleComputeMetric = async () => {
     setIsComputing(true);
     setComputeError(null);
     try {
-      let result;
+      let result: MetricResult;
       if (computeMode === 'resilience') {
         result = await computeResilience({
           service_id: 'service:1',
@@ -107,8 +85,7 @@ export function MetricsView() {
           horizon_seconds: horizonSeconds,
         });
       }
-      setComputedResults([...computedResults, result.data]);
-      setResults([...computedResults, result.data]);
+      setComputedResults([...computedResults, result]);
     } catch (err: any) {
       setComputeError(
         err.response?.data?.detail || 'Failed to compute metric. Please try again.'
@@ -297,7 +274,7 @@ export function MetricsView() {
                 <div>
                   <p className="text-sm text-slate-500">Resilience Score</p>
                   <p className="text-2xl font-bold">
-                    {results.find((r) => r.metric_type === 'resilience')?.resilience_score?.toFixed(3) || '—'}
+                    {computedResults.find((r) => r.metric_type === 'resilience')?.resilience_score?.toFixed(3) || '—'}
                   </p>
                 </div>
               </div>
@@ -310,8 +287,8 @@ export function MetricsView() {
                 <div>
                   <p className="text-sm text-slate-500">T90 Recovery Time</p>
                   <p className="text-2xl font-bold">
-                    {results.find((r) => r.metric_type === 't90')?.t90_seconds !== undefined
-                      ? results.find((r) => r.metric_type === 't90')?.t90_seconds.toFixed(1) + ' s'
+                    {computedResults.find((r) => r.metric_type === 't90')?.t90_seconds !== undefined
+                      ? computedResults.find((r) => r.metric_type === 't90')?.t90_seconds.toFixed(1) + ' s'
                       : '—'}
                   </p>
                 </div>
@@ -325,7 +302,7 @@ export function MetricsView() {
                 <div>
                   <p className="text-sm text-slate-500">Cumulative Deficit</p>
                   <p className="text-2xl font-bold">
-                    {results.find((r) => r.metric_type === 'deficit')?.cumulative_deficit?.toFixed(2) || '—'} service-seconds
+                    {computedResults.find((r) => r.metric_type === 'deficit')?.cumulative_deficit?.toFixed(2) || '—'} service-seconds
                   </p>
                 </div>
               </div>
