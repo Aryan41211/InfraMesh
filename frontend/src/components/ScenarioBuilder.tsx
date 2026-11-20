@@ -188,8 +188,11 @@ export function ScenarioBuilder() {
                 className="space-y-4"
               >
                 <div className="form-field">
-                  <label className="form-label">Scenario ID</label>
+                  <label htmlFor="scenario-id" className="form-label">
+                    Scenario ID
+                  </label>
                   <input
+                    id="scenario-id"
                     {...scenarioForm.register('scenario_id')}
                     type="text"
                     className={`form-input ${
@@ -204,8 +207,11 @@ export function ScenarioBuilder() {
                   )}
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Title</label>
+                  <label htmlFor="scenario-title" className="form-label">
+                    Title
+                  </label>
                   <input
+                    id="scenario-title"
                     {...scenarioForm.register('title')}
                     type="text"
                     className={`form-input ${
@@ -219,8 +225,11 @@ export function ScenarioBuilder() {
                   )}
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Description</label>
+                  <label htmlFor="scenario-description" className="form-label">
+                    Description
+                  </label>
                   <textarea
+                    id="scenario-description"
                     {...scenarioForm.register('description')}
                     className={`form-textarea ${
                       scenarioForm.formState.errors.description
@@ -241,8 +250,11 @@ export function ScenarioBuilder() {
                   </p>
                   <div className="grid grid-cols-2 gap-4 mt-2">
                     <div className="form-field">
-                      <label className="form-label">Horizon (seconds)</label>
+                      <label htmlFor="scenario-horizon" className="form-label">
+                        Horizon (seconds)
+                      </label>
                       <input
+                        id="scenario-horizon"
                         {...scenarioForm.register('horizon_seconds')}
                         type="number"
                         className={`form-input ${
@@ -256,8 +268,11 @@ export function ScenarioBuilder() {
                       )}
                     </div>
                     <div className="form-field">
-                      <label className="form-label">Macro Step (seconds)</label>
+                      <label htmlFor="scenario-macro-step" className="form-label">
+                        Macro Step (seconds)
+                      </label>
                       <input
+                        id="scenario-macro-step"
                         {...scenarioForm.register('macro_step_seconds')}
                         type="number"
                         className={`form-input ${
@@ -305,8 +320,11 @@ export function ScenarioBuilder() {
               >
                 <div className="grid grid-cols-2 gap-4">
                   <div className="form-field">
-                    <label className="form-label">Event ID</label>
+                    <label htmlFor="event-id" className="form-label">
+                      Event ID
+                    </label>
                     <input
+                      id="event-id"
                       {...eventForm.register('event_id')}
                       type="text"
                       className={`form-input ${
@@ -321,8 +339,11 @@ export function ScenarioBuilder() {
                     )}
                   </div>
                   <div className="form-field">
-                    <label className="form-label">Time (seconds)</label>
+                    <label htmlFor="event-time" className="form-label">
+                      Time (seconds)
+                    </label>
                     <input
+                      id="event-time"
                       {...eventForm.register('simulation_time')}
                       type="number"
                       className={`form-input ${
@@ -338,8 +359,11 @@ export function ScenarioBuilder() {
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="form-field">
-                    <label className="form-label">Event Type</label>
+                    <label htmlFor="event-type" className="form-label">
+                      Event Type
+                    </label>
                     <select
+                      id="event-type"
                       {...eventForm.register('event_type')}
                       className={`form-select ${
                         eventForm.formState.errors.event_type
@@ -363,8 +387,11 @@ export function ScenarioBuilder() {
                     )}
                   </div>
                   <div className="form-field">
-                    <label className="form-label">Target Asset</label>
+                    <label htmlFor="event-target-asset" className="form-label">
+                      Target Asset
+                    </label>
                     <input
+                      id="event-target-asset"
                       {...eventForm.register('target_asset_id')}
                       type="text"
                       className={`form-input ${
@@ -495,6 +522,7 @@ export function ScenarioBuilder() {
                         <button
                           onClick={() => deleteEvent(e.event_id)}
                           className="ml-auto text-slate-400 hover:text-red-600 hover:bg-red-50 rounded px-2"
+                          aria-label="Delete event"
                         >
                           ✕
                         </button>
