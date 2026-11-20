@@ -213,6 +213,9 @@ export function MetricsView() {
     };
   }, [serviceCurves]);
 
+  const resilienceChartOption = useMemo(() => buildResilienceChartOption(computedMetrics), [computedMetrics]);
+  const deficitChartOption = useMemo(() => buildDeficitChartOption(computedMetrics), [computedMetrics]);
+
   if (loading && simulations.length === 0 && !selectedRunId) {
     return (
       <div className="page p-6 md:p-8">
@@ -616,8 +619,118 @@ export function MetricsView() {
           />
         )}
       </div>
+
+      {/* Resilience and deficit charts */}
+      {computedMetrics.length > 0 && (
+        <>
+          <SectionHeader
+            title="Resilience & Deficit by Domain"
+            subtitle="Computed metrics from real service curves (resilience score, cumulative deficit)"
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="card h-[320px]">
+              <ReactECharts
+                option={resilienceChartOption}
+                style={{ height: '100%', width: '100%' }}
+              />
+            </div>
+            <div className="card h-[320px]">
+              <ReactECharts
+                option={deficitChartOption}
+                style={{ height: '100%', width: '100%' }}
+              />
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
+}
+
+function buildResilienceChartOption(metrics: ComputedMetric[]): any {
+  const domainMetrics = metrics.filter((m) => m.metric_type === 'resilience');
+  return {
+    title: {
+      text: 'Resilience Score by Domain',
+      left: 'center',
+      textStyle: { fontSize: 14, fontWeight: 600 },
+    },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: '{b}: {c}',
+    },
+    xAxis: {
+      type: 'category',
+      data: domainMetrics.map((m) => m.domain.charAt(0).toUpperCase() + m.domain.slice(1)),
+      axisLabel: { fontSize: 12 },
+    },
+    yAxis: {
+      type: 'value',
+      name: 'Resilience Score (0–1)',
+      min: 0,
+      max: 1,
+      axisLabel: { fontSize: 12, formatter: '{value}' },
+    },
+    grid: { left: '8%', right: '8%', bottom: '15%', top: 50 },
+    series: [
+      {
+        name: 'Resilience Score',
+        type: 'bar',
+        data: domainMetrics.map((m) => m.resilience_score ?? 0),
+        itemStyle: {
+          color: (params: any) => {
+            const domain = domainMetrics[params.dataIndex]?.domain;
+            return DOMAIN_COLORS[domain] || '#64748b';
+          },
+        },
+        barWidth: '40%',
+        label: { show: true, position: 'top', fontSize: 12, formatter: '{c}' },
+      },
+    ],
+  };
+}
+
+function buildDeficitChartOption(metrics: ComputedMetric[]): any {
+  const domainMetrics = metrics.filter((m) => m.metric_type === 'deficit');
+  return {
+    title: {
+      text: 'Cumulative Service Deficit by Domain',
+      left: 'center',
+      textStyle: { fontSize: 14, fontWeight: 600 },
+    },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: '{b}: {c} service-seconds',
+    },
+    xAxis: {
+      type: 'category',
+      data: domainMetrics.map((m) => m.domain.charAt(0).toUpperCase() + m.domain.slice(1)),
+      axisLabel: { fontSize: 12 },
+    },
+    yAxis: {
+      type: 'value',
+      name: 'Cumulative Deficit (service-seconds)',
+      axisLabel: { fontSize: 12 },
+    },
+    grid: { left: '8%', right: '8%', bottom: '15%', top: 50 },
+    series: [
+      {
+        name: 'Cumulative Deficit',
+        type: 'bar',
+        data: domainMetrics.map((m) => m.cumulative_deficit ?? 0),
+        itemStyle: {
+          color: (params: any) => {
+            const domain = domainMetrics[params.dataIndex]?.domain;
+            return DOMAIN_COLORS[domain] || '#64748b';
+          },
+        },
+        barWidth: '40%',
+        label: { show: true, position: 'top', fontSize: 12, formatter: '{c}' },
+      },
+    ],
+  };
 }
 
 export default MetricsView;
