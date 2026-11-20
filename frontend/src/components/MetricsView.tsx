@@ -483,9 +483,8 @@ export function MetricsView() {
                         </td>
                         <td className="px-4 py-3 text-sm text-slate-600">
                           <span
-                            className={`font-medium capitalize ${
-                              DOMAIN_COLORS[m.domain]
-                            }`}
+                            className="font-medium capitalize"
+                            style={{ color: DOMAIN_COLORS[m.domain] || '#64748b' }}
                           >
                             {m.domain}
                           </span>
