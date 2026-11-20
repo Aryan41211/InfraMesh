@@ -21,8 +21,8 @@
 | 8 | Simulation Control Center | Not started | W4 |
 | 9 | Metrics and Resilience Intelligence | Complete (Prompt 3) | W4 |
 | 10 | Condition Observability | Complete (Prompt 3, no changes needed) | W4 |
-| 11 | Backend and Persistence Excellence | Not started | W1 |
-| 12 | Simulation Engine Excellence | Not started | W11 |
+| 11 | Backend and Persistence Excellence | Complete — metrics TypeError handling, assets redundant import removed | W11 |
+| 12 | Simulation Engine Excellence | Complete — subprocess_isolation module, power adapter wrapped; water reverted (monkeypatch test incompatibility documented) | W11 |
 | 13 | Digital Twin Intelligence | Not started | W12 |
 | 14 | Cascading Failure Analysis | Not started | W13 |
 | 15 | Recovery and Optimization Research | Not started | W13 |
