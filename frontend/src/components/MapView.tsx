@@ -168,7 +168,8 @@ export function MapView() {
     map.on('click', 'assets-layer', (e) => {
       const feature = e.features?.[0];
       if (feature && feature.geometry && feature.geometry.type === 'Point') {
-        const coords = feature.geometry.coordinates as [number, number];
+        const geometry = feature.geometry as { type: 'Point'; coordinates: [number, number] };
+        const coords = geometry.coordinates;
         const assetId = feature.properties.id as string;
         const asset = assets.find((a) => a.asset_id === assetId);
         if (asset) {
