@@ -89,6 +89,41 @@ export interface MetricsResult {
   [key: string]: unknown;
 }
 
+// ---------------------------------------------------------------------------
+// Service curve types — real data from simulation run manifests.
+// Each simulation run records domain service availability sampled after
+// every macro step in `manifest.service_history`:
+//   [{"simulation_time": seconds, "services": {adapter: availability}}]
+// These are direct simulation outputs, never fabricated sample curves.
+// ---------------------------------------------------------------------------
+
+export interface ServiceHistoryEntry {
+  simulation_time: number;
+  services: Record<string, number>;
+}
+
+export interface ServiceCurvePoint {
+  time: number;
+  availability: number;
+}
+
+export interface ServiceCurveData {
+  service_id: string;
+  domain: string;
+  points: ServiceCurvePoint[];
+  horizon_seconds: number;
+  baseline_availability: number;
+}
+
+export interface SimulationDetail {
+  run_id: string;
+  status: string;
+  simulation_end_time: number;
+  events_processed: number;
+  manifest_hash: string;
+  service_history: ServiceHistoryEntry[];
+}
+
 export interface MapAsset {
   id: string;
   label: string;
