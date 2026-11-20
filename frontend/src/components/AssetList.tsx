@@ -156,16 +156,21 @@ export function AssetList() {
           <div className="relative">
             <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
+              id="asset-search"
               type="text"
               placeholder="Search assets by label, ID, or type…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search assets by label, ID, or type"
               className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
             />
           </div>
           <div>
-            <label className="form-label">Domain</label>
+            <label htmlFor="asset-domain-filter" className="form-label">
+              Domain
+            </label>
             <select
+              id="asset-domain-filter"
               value={filterDomain}
               onChange={(e) => setFilterDomain(e.target.value)}
               className="form-select"
@@ -203,11 +208,11 @@ export function AssetList() {
           <table className="data-table">
             <thead>
               <tr>
-                <th className="data-table th">Label</th>
-                <th className="data-table th">Domain</th>
-                <th className="data-table th">Type</th>
-                <th className="data-table th">Status</th>
-                <th className="data-table th">Provenance</th>
+                <th className="data-table th" scope="col">Label</th>
+                <th className="data-table th" scope="col">Domain</th>
+                <th className="data-table th" scope="col">Type</th>
+                <th className="data-table th" scope="col">Status</th>
+                <th className="data-table th" scope="col">Provenance</th>
               </tr>
             </thead>
             <tbody>
@@ -266,6 +271,7 @@ export function AssetList() {
                   viewBox="0 0 24 24"
                   stroke="currentColor"
                   strokeWidth={2}
+                  aria-hidden="true"
                 >
                   <path
                     strokeLinecap="round"
@@ -277,8 +283,11 @@ export function AssetList() {
             </div>
             <form onSubmit={handleCreateAsset} className="space-y-4">
               <div className="form-field">
-                <label className="form-label">Asset ID</label>
+                <label htmlFor="asset-modal-asset-id" className="form-label">
+                  Asset ID
+                </label>
                 <input
+                  id="asset-modal-asset-id"
                   type="text"
                   value={newAsset.asset_id}
                   onChange={(e) =>
@@ -289,8 +298,11 @@ export function AssetList() {
                 />
               </div>
               <div className="form-field">
-                <label className="form-label">Label</label>
+                <label htmlFor="asset-modal-label" className="form-label">
+                  Label
+                </label>
                 <input
+                  id="asset-modal-label"
                   type="text"
                   value={newAsset.label}
                   onChange={(e) =>
@@ -301,8 +313,11 @@ export function AssetList() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="form-field">
-                  <label className="form-label">Domain</label>
+                  <label htmlFor="asset-modal-domain" className="form-label">
+                    Domain
+                  </label>
                   <select
+                    id="asset-modal-domain"
                     value={newAsset.domain}
                     onChange={(e) =>
                       setNewAsset({ ...newAsset, domain: e.target.value as any })
@@ -317,8 +332,11 @@ export function AssetList() {
                   </select>
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Status</label>
+                  <label htmlFor="asset-modal-status" className="form-label">
+                    Status
+                  </label>
                   <select
+                    id="asset-modal-status"
                     value={newAsset.status}
                     onChange={(e) =>
                       setNewAsset({ ...newAsset, status: e.target.value as any })
@@ -332,8 +350,11 @@ export function AssetList() {
                 </div>
               </div>
               <div className="form-field">
-                <label className="form-label">Provenance</label>
+                <label htmlFor="asset-modal-provenance" className="form-label">
+                  Provenance
+                </label>
                 <select
+                  id="asset-modal-provenance"
                   value={newAsset.provenance}
                   onChange={(e) =>
                     setNewAsset({
@@ -351,8 +372,11 @@ export function AssetList() {
                 </select>
               </div>
               <div className="form-field">
-                <label className="form-label">Properties (JSON)</label>
+                <label htmlFor="asset-modal-properties" className="form-label">
+                  Properties (JSON)
+                </label>
                 <textarea
+                  id="asset-modal-properties"
                   value={newAsset.properties}
                   onChange={(e) =>
                     setNewAsset({ ...newAsset, properties: e.target.value })
