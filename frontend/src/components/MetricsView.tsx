@@ -30,12 +30,21 @@ interface ComputedMetric {
 }
 
 // Domain colors consistent with the design system (FRONTEND_DOCS.md).
-// These are used for both charts and status indicators.
+// Used for chart marks (lines, bars, areas). Text labels use DOMAIN_TEXT_COLORS
+// for sufficient contrast against white backgrounds.
 const DOMAIN_COLORS: Record<string, string> = {
   power: '#d97706',
   water: '#0ea5e9',
   transport: '#0891b2',
   facility: '#b45309',
+};
+
+// Darker, contrast-safe variants for domain name text (WCAG AA >= 4.5:1 on white).
+const DOMAIN_TEXT_COLORS: Record<string, string> = {
+  power: '#b45309',
+  water: '#0369a1',
+  transport: '#0e7490',
+  facility: '#92400e',
 };
 
 export function MetricsView() {
@@ -318,8 +327,11 @@ export function MetricsView() {
               <h2 className="card-title">Simulation Run</h2>
             </div>
             <div className="card-body space-y-4">
-              <label className="form-label">Select run</label>
+              <label htmlFor="metrics-run-select" className="form-label">
+                Select run
+              </label>
               <select
+                id="metrics-run-select"
                 value={selectedRunId}
                 onChange={(e) => {
                   setSelectedRunId(e.target.value);
@@ -375,8 +387,11 @@ export function MetricsView() {
               )}
 
               <div className="form-field">
-                <label className="form-label">Baseline availability</label>
+                <label htmlFor="metrics-baseline-availability" className="form-label">
+                  Baseline availability
+                </label>
                 <input
+                  id="metrics-baseline-availability"
                   type="number"
                   value={baselineAvailability}
                   onChange={(e) =>
@@ -451,19 +466,19 @@ export function MetricsView() {
               <table className="w-full text-left">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50">
-                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                    <th className="px-4 py-3 text-sm font-semibold text-slate-600" scope="col">
                       Service
                     </th>
-                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                    <th className="px-4 py-3 text-sm font-semibold text-slate-600" scope="col">
                       Domain
                     </th>
-                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                    <th className="px-4 py-3 text-sm font-semibold text-slate-600" scope="col">
                       Type
                     </th>
-                    <th className="px-4 py-3 text-sm font-semibold text-slate-600">
+                    <th className="px-4 py-3 text-sm font-semibold text-slate-600" scope="col">
                       Result
                     </th>
-                    <th className="px-4 py-3 text-sm font-semibold text-slate-600 text-right">
+                    <th className="px-4 py-3 text-sm font-semibold text-slate-600 text-right" scope="col">
                       Status
                     </th>
                   </tr>
@@ -484,7 +499,7 @@ export function MetricsView() {
                         <td className="px-4 py-3 text-sm text-slate-600">
                           <span
                             className="font-medium capitalize"
-                            style={{ color: DOMAIN_COLORS[m.domain] || '#64748b' }}
+                            style={{ color: DOMAIN_TEXT_COLORS[m.domain] || '#475569' }}
                           >
                             {m.domain}
                           </span>
