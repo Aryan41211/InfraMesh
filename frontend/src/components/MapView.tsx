@@ -422,6 +422,39 @@ export function MapView() {
             </select>
           </div>
         </div>
+
+        {/* Layer legend */}
+        <div className="absolute bottom-4 left-4 z-20">
+          <div className="bg-white rounded-lg shadow border border-slate-200 p-3">
+            <div className="flex items-center gap-2 mb-1">
+              <span className="text-xs font-semibold text-slate-600">Layers</span>
+            </div>
+            {DOMAIN_COLORS.map((color, domain) => (
+              <div
+                key={domain}
+                className="flex items-center gap-2 cursor-pointer hover:bg-slate-50 rounded p-1"
+                onClick={() => setSelectedDomain(selectedDomain === domain ? 'all' : domain)}
+              >
+                <div className="w-4 h-4 rounded-full border border-slate-300" style={{ backgroundColor: color }} />
+                <span className="text-xs text-slate-700 font-medium">
+                  {domain.charAt(0).toUpperCase() + domain.slice(1)}
+                </span>
+              </div>
+            ))}
+            <div className="mt-1 pt-1 border-t border-slate-200 flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-600">Hidden</span>
+              <div className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={selectedDomain === 'hidden'}
+                  onChange={(e) => setSelectedDomain(e.target.checked ? 'hidden' : 'all')}
+                  className="w-4 h-4 text-blue-600 rounded border-slate-300"
+                />
+                <span className="text-xs text-slate-600">Hide all</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Asset count summary below map */}
