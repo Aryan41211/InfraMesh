@@ -201,7 +201,7 @@ export function ConditionObservability() {
         <div className="max-w-xl mx-auto">
           <PageHeader
             title="Condition Observability"
-            subtitle="Select a simulation run to inspect whether its cross-domain operating conditions were applied and verified against solver results."
+            subtitle="Inspect whether cross-domain operating conditions were applied and verified against solver results."
           />
           <div className="bg-white p-6 rounded-lg shadow border border-slate-200">
             <h2 className="text-lg font-bold mb-4">Select a simulation run</h2>
