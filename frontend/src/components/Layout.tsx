@@ -39,8 +39,21 @@ export function Layout() {
 
   const isActive = (path: string) => location.pathname === path;
 
+  // Lock body scroll when the mobile sidebar is open so the backdrop
+  // doesn't scroll behind the overlay.
+  useEffect(() => {
+    if (sidebarOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [sidebarOpen]);
+
   return (
-    <div className="page relative h-screen overflow-hidden">
+    <div className="page relative h-screen overflow-y-auto">
       {/* Mobile topbar - only visible on mobile */}
       <div className="mobile-topbar">
         <button
