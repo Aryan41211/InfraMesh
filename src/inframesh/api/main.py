@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import Response
 
 from inframesh.api.routes import assets, conditions, scenarios, simulations, metrics, recovery
 
@@ -26,6 +28,34 @@ DEFAULT_CORS_ORIGINS = (
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 )
+
+# Security headers applied to every response. These are defensive headers
+# that reduce the attack surface: they prevent MIME sniffing, clickjacking
+# via frames, and control referrer information. HSTS is only sent when the
+# request is over HTTPS (or behind a TLS-terminating proxy).
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "X-XSS-Protection": "0",  # legacy; CSP is the modern control
+}
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Add security headers to every HTTP response."""
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        response = await call_next(request)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers[name] = value
+        # Only advertise HSTS over HTTPS (or behind a TLS-terminating proxy).
+        if request.url.scheme == "https" or request.headers.get(
+            "x-forwarded-proto"
+        ) == "https":
+            response.headers["Strict-Transport-Security"] = (
+                "max-age=31536000; includeSubDomains"
+            )
+        return response
 
 
 def cors_origins() -> list[str]:
@@ -52,6 +82,9 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+# Security headers middleware (defense in depth)
+app.add_middleware(SecurityHeadersMiddleware)
 
 # Include route routers
 app.include_router(assets.router, prefix="/api/v1/assets", tags=["assets"])
