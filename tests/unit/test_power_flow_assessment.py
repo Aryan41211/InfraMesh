@@ -434,8 +434,10 @@ def test_islanded_bus_is_deenergized_not_malformed():
     adapter = PowerAdapter()
     adapter.build(net)
 
-    assessment = adapter.run_power_flow(net)
+    adapter.step(0.0, 3600)
+    assessment = adapter.get_power_flow_assessment()
 
+    assert assessment is not None
     assert assessment.result_verified is True
     assert 10 in assessment.deenergized_buses
     port_id = adapter.bus_power_port(10)
