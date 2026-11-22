@@ -1265,7 +1265,7 @@ class SimulationCoordinator:
             A dictionary containing the serializable coordinator state.
         """
         clock_record: Optional[dict[str, int]] = self.clock.checkpoint()
-        if (
+        if clock_record is not None and (
             abs(
                 microseconds_to_seconds(clock_record["current_time_us"])
                 - float(self.simulation_time)
