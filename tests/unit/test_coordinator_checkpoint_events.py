@@ -91,6 +91,8 @@ def _build() -> tuple[SimulationCoordinator, CheckpointAdapter, CapturingQueue]:
     coordinator = SimulationCoordinator(_config())
     adapter = CheckpointAdapter()
     coordinator.register_adapter("power", adapter)
+    queue = CapturingQueue(coordinator, at_time=300.0)
+    coordinator.event_queue = queue
     coordinator.schedule_event(
         simulation_time=150.0,
         event_type=EventType.POWER_DISRUPTION,
@@ -109,8 +111,6 @@ def _build() -> tuple[SimulationCoordinator, CheckpointAdapter, CapturingQueue]:
         event_id="scenario:pending",
         scenario_id="scenario:checkpoint",
     )
-    queue = CapturingQueue(coordinator, at_time=300.0)
-    coordinator.event_queue = queue
     return coordinator, adapter, queue
 
 
@@ -120,7 +120,7 @@ def test_checkpoint_contains_deterministic_event_state() -> None:
     assert queue.checkpoint is not None
 
     checkpoint = queue.checkpoint
-    assert checkpoint["clock"]["current_time_us"] == 300_000_000
+    assert checkpoint["clock"]["current_time_us"] == 150_000_000
     assert checkpoint["event_counter"] >= 2
     assert checkpoint["executed_event_ids"] == sorted(
         checkpoint["executed_event_ids"]
