@@ -133,3 +133,19 @@ def test_repair_schedule_with_unknown_task_is_rejected() -> None:
 
     with pytest.raises(ValueError, match="unknown task"):
         schedule_repair_schedules(coordinator, [schedule], {})
+
+
+def test_repair_schedule_with_reversed_times_is_rejected() -> None:
+    coordinator, _ = _coordinator()
+    schedule = RepairSchedule("task:1", "crew:1", 1.5, 1.0)
+
+    with pytest.raises(ValueError, match="completion_time_hours"):
+        schedule_repair_schedules(coordinator, [schedule], {"task:1": _task()})
+
+
+def test_repair_schedule_start_beyond_horizon_is_rejected() -> None:
+    coordinator, _ = _coordinator()
+    schedule = RepairSchedule("task:1", "crew:1", 3.0, 3.5)
+
+    with pytest.raises(ValueError, match="outside simulation horizon"):
+        schedule_repair_schedules(coordinator, [schedule], {"task:1": _task()})
