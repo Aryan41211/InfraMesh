@@ -364,13 +364,35 @@ def test_run_without_dependency_cycle_succeeds():
 
     aid_a = AssetId("asset:a")
     aid_b = AssetId("asset:b")
+    supplier_port = ServicePort(
+        port_id=PortId("port:a"),
+        asset_id=aid_a,
+        direction=PortDirection.PROVIDES,
+        service_type="power",
+        unit=KILOWATT,
+        availability=1.0,
+        provenance=Provenance.BENCHMARK,
+    )
+    consumer_port = ServicePort(
+        port_id=PortId("port:b"),
+        asset_id=aid_b,
+        direction=PortDirection.CONSUMES,
+        service_type="power",
+        unit=KILOWATT,
+        availability=1.0,
+        provenance=Provenance.BENCHMARK,
+    )
+    coordinator.register_adapter(
+        "power",
+        _SteppingMockAdapter("power", [], [supplier_port, consumer_port]),
+    )
 
     dep_ab = Dependency(
         dependency_id=DependencyId("dep:ab"),
         supplier_asset_id=aid_a,
         consumer_asset_id=aid_b,
-        supplier_port_id=PortId("port:a"),
-        consumer_port_id=PortId("port:b"),
+        supplier_port_id=supplier_port.port_id,
+        consumer_port_id=consumer_port.port_id,
         service_type="power",
         unit=KILOWATT,
         response_function=DependencyResponse.PROPORTIONAL,
