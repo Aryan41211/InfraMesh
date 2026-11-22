@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
+from .clock import microseconds_to_seconds, seconds_to_microseconds
+
 
 class EventType(str, Enum):
     """Types of simulation events."""
@@ -25,15 +27,28 @@ class EventType(str, Enum):
     POWER_DISRUPTION = "power_disruption"  # Power network element fails
     WATER_DISRUPTION = "water_disruption"  # Water network element fails
     REPAIR_COMPLETE = "repair_complete"  # Failed element returns to service
-    STOP = "stop"                   # Stop the simulation
+    STOP = "stop"                   # End of the simulation horizon
 
 
-@dataclass(frozen=True)
+class EventStatus(str, Enum):
+    """Observable lifecycle of one scheduled simulation event."""
+
+    SCHEDULED = "scheduled"
+    DUE = "due"
+    EXECUTING = "executing"
+    APPLIED = "applied"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+@dataclass
 class SimulationEvent:
     """A discrete event in the simulation timeline.
 
     Events are ordered by simulation time, then by priority, then by
-    insertion order for deterministic tie-breaking.
+    insertion order for deterministic tie-breaking. ``scheduled_time_us``
+    is the authoritative ordering key; ``simulation_time`` remains the
+    seconds-based public representation used by adapters.
     """
 
     event_id: str
@@ -45,11 +60,82 @@ class SimulationEvent:
     parameters: dict[str, Any] = field(default_factory=dict)
     provenance: str = "simulated"
     inserted_at: int = field(default_factory=lambda: 0)  # insertion sequence
+    scenario_id: Optional[str] = None
+    status: EventStatus = EventStatus.SCHEDULED
+    scheduled_time_us: Optional[int] = None
+    executed_time_us: Optional[int] = None
+    result: dict[str, Any] = field(default_factory=dict)
+    failure: Optional[dict[str, Any]] = None
+
+    def __post_init__(self) -> None:
+        if self.scheduled_time_us is None:
+            self.scheduled_time_us = seconds_to_microseconds(
+                self.simulation_time, field="event.simulation_time"
+            )
+        self.simulation_time = microseconds_to_seconds(self.scheduled_time_us)
+        if not isinstance(self.status, EventStatus):
+            self.status = EventStatus(self.status)
+        if not isinstance(self.event_type, EventType):
+            self.event_type = EventType(self.event_type)
+
+    @property
+    def ordering_key(self) -> tuple[int, int, int]:
+        """Stable queue key: time, priority, insertion sequence."""
+        return (
+            int(self.scheduled_time_us or 0),
+            int(self.priority),
+            int(self.inserted_at),
+        )
 
     def __lt__(self, other: "SimulationEvent") -> bool:
         """Order events: time ascending, priority ascending, insertion order."""
-        if self.simulation_time != other.simulation_time:
-            return self.simulation_time < other.simulation_time
-        if self.priority != other.priority:
-            return self.priority < other.priority
-        return self.inserted_at < other.inserted_at
+        return self.ordering_key < other.ordering_key
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-compatible event record for checkpointing."""
+        return {
+            "event_id": self.event_id,
+            "simulation_time": self.simulation_time,
+            "event_type": self.event_type.value,
+            "priority": self.priority,
+            "target_adapter": self.target_adapter,
+            "target_asset": self.target_asset,
+            "parameters": dict(self.parameters),
+            "provenance": self.provenance,
+            "inserted_at": self.inserted_at,
+            "scenario_id": self.scenario_id,
+            "status": self.status.value,
+            "scheduled_time_us": self.scheduled_time_us,
+            "executed_time_us": self.executed_time_us,
+            "result": dict(self.result),
+            "failure": dict(self.failure) if self.failure else None,
+        }
+
+    @classmethod
+    def from_dict(cls, record: dict[str, Any]) -> SimulationEvent:
+        """Restore an event from a checkpoint record."""
+        return cls(
+            event_id=str(record["event_id"]),
+            simulation_time=float(record["simulation_time"]),
+            event_type=EventType(record["event_type"]),
+            priority=int(record.get("priority", 0)),
+            target_adapter=record.get("target_adapter"),
+            target_asset=record.get("target_asset"),
+            parameters=dict(record.get("parameters") or {}),
+            provenance=str(record.get("provenance", "simulated")),
+            inserted_at=int(record.get("inserted_at", 0)),
+            scenario_id=record.get("scenario_id"),
+            status=EventStatus(record.get("status", EventStatus.SCHEDULED.value)),
+            scheduled_time_us=(
+                int(record["scheduled_time_us"])
+                if record.get("scheduled_time_us") is not None
+                else None
+            ),
+            executed_time_us=(
+                int(record["executed_time_us"])
+                if record.get("executed_time_us") is not None
+                else None
+            ),
+            result=dict(record.get("result") or {}),
+            failure=dict(record["failure"]) if record.get("failure") else None,
+        )
