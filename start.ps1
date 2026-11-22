@@ -32,7 +32,8 @@ $FRONTEND_PORT = 5173
 $BACKEND_URL = "http://127.0.0.1:$BACKEND_PORT"
 $FRONTEND_URL = "http://127.0.0.1:$FRONTEND_PORT"
 $API_URL = "$BACKEND_URL/api/v1"
-$HEALTH_ENDPOINT = "$BACKEND_URL/health"
+# Wait on /ready rather than /health so schema bootstrap completes first.
+$READY_ENDPOINT = "$BACKEND_URL/ready"
 
 $BACKEND_LOG = Join-Path $LOG_DIR "backend.log"
 $BACKEND_ERR_LOG = Join-Path $LOG_DIR "backend.err.log"
@@ -166,7 +167,7 @@ function Start-Backend {
     $script:backendProcess = Start-Process -FilePath $BACKEND_CMD -ArgumentList $BACKEND_ARGS -WorkingDirectory $BACKEND_DIR -RedirectStandardOutput $BACKEND_LOG -RedirectStandardError $BACKEND_ERR_LOG -PassThru
 
     # Wait for backend to be ready
-    $backendReady = Wait-For-Port -Url $HEALTH_ENDPOINT -TimeoutSeconds 90 -Label "Backend"
+    $backendReady = Wait-For-Port -Url $READY_ENDPOINT -TimeoutSeconds 90 -Label "Backend"
     if (-not $backendReady) {
         Write-Error-Msg "Backend failed to start. Check logs at $BACKEND_LOG and $BACKEND_ERR_LOG"
         return $false
