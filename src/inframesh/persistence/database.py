@@ -7,6 +7,10 @@ default is a file-based SQLite database next to the repository root.
 Run metadata and manifest hashes are persisted so that a simulation run
 survives an API restart. Large solver output files remain in the existing
 file-based artifact structure; the database stores references only.
+
+Schema changes are applied exclusively by Alembic through
+``inframesh.persistence.bootstrap``; this module intentionally does not call
+``Base.metadata.create_all``.
 """
 
 from __future__ import annotations
@@ -38,8 +42,3 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
-
-
-def init_db() -> None:
-    """Create all tables defined on the Base metadata."""
-    Base.metadata.create_all(bind=engine)
