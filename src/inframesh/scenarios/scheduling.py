@@ -132,9 +132,21 @@ def schedule_repair_schedules(
         task = tasks.get(task_id)
         if task is None:
             raise ValueError(f"Repair schedule references unknown task: {task_id}")
+        start_seconds = hours_to_seconds(
+            schedule.start_time_hours,
+            field=f"schedule[{task_id}].start_time_hours",
+        )
         completion_seconds = hours_to_seconds(
             schedule.completion_time_hours,
             field=f"schedule[{task_id}].completion_time_hours",
+        )
+        if completion_seconds < start_seconds:
+            raise ValueError(
+                f"schedule[{task_id}].completion_time_hours must not precede "
+                "start_time_hours"
+            )
+        coordinator.clock.validate_timestamp(
+            start_seconds, field=f"schedule[{task_id}].start_time_hours"
         )
         scheduled.append(
             coordinator.schedule_event(
