@@ -28,6 +28,7 @@ from inframesh.domain.port import ConditionLifecycleState, CouplingStatus
 from inframesh.domain.provenance import Provenance
 from inframesh.domain.serialization import model_hash
 
+from .clock import SimulationClock, microseconds_to_seconds
 from .event import EventType, SimulationEvent
 from .event_queue import EventQueue
 from .run_manifest import RunManifest
@@ -49,6 +50,13 @@ _APPLIED_CONDITION_STATES = frozenset(
         ConditionLifecycleState.VERIFIED.value,
     }
 )
+
+# Same-timestamp ordering. Exogenous disruptions run before repairs;
+# repairs run before domain solves at macro boundaries; STOP is last.
+DISRUPTION_EVENT_PRIORITY = -20
+REPAIR_EVENT_PRIORITY = -10
+MACRO_BOUNDARY_EVENT_PRIORITY = 0
+STOP_EVENT_PRIORITY = 100
 
 
 @dataclass
@@ -135,11 +143,18 @@ class SimulationCoordinator:
         self.status = CoordinatorStatus.INITIALIZED
         self.adapters: dict[str, BaseAdapter] = {}
         self.dependencies: list[Dependency] = []
+        self.clock = SimulationClock.from_config(
+            macro_step_seconds=self.config.macro_step_seconds,
+            horizon_seconds=self.config.horizon_seconds,
+        )
         self.event_queue = EventQueue()
-        self.simulation_time: float = 0.0
+        self.simulation_time: float = self.clock.current_time_seconds
         self.events_processed: int = 0
         self.adapters_called: dict[str, int] = {}
         self._event_counter: int = 0
+        self._scheduled_event_ids: set[str] = set()
+        self.event_records: list[dict[str, Any]] = []
+        self._dependency_state_dirty: bool = False
         self._manifest: Optional[RunManifest] = None
         # Port availability registry: PortId -> availability fraction [0,1].
         # Initialized from adapter results and updated by dependency
@@ -216,32 +231,63 @@ class SimulationCoordinator:
         target_adapter: Optional[str] = None,
         target_asset: Optional[str] = None,
         parameters: Optional[dict[str, Any]] = None,
+        *,
+        event_id: Optional[str] = None,
+        scenario_id: Optional[str] = None,
+        provenance: str = "simulated",
     ) -> str:
-        """Schedule a simulation event.
+        """Schedule a validated simulation event on the coordinator clock.
+
+        Timestamps are seconds since ``t0``. They are converted once to
+        integer microseconds and rejected when negative, non-finite or beyond
+        the configured horizon. An event ID can execute at most once.
 
         Returns the event ID.
         """
-        event_id = f"evt:{uuid.uuid4()}"
+        time_us = self.clock.validate_timestamp(simulation_time)
+        resolved_id = event_id or f"evt:{uuid.uuid4()}"
+        if resolved_id in self._scheduled_event_ids:
+            raise ValueError(f"Event already scheduled: {resolved_id}")
+
         event = SimulationEvent(
-            event_id=event_id,
-            simulation_time=simulation_time,
+            event_id=resolved_id,
+            simulation_time=microseconds_to_seconds(time_us),
             event_type=event_type,
             priority=priority,
             target_adapter=target_adapter,
             target_asset=target_asset,
-            parameters=parameters or {},
+            parameters=dict(parameters or {}),
+            provenance=provenance,
             inserted_at=self._event_counter,
+            scenario_id=scenario_id,
+            scheduled_time_us=time_us,
         )
         self.event_queue.push(event)
+        self._scheduled_event_ids.add(resolved_id)
         self._event_counter += 1
-        return event_id
+        return resolved_id
 
-    def run(self, scenario_hash: str = "synthetic") -> RunManifest:
+    def cancel_event(self, event_id: str) -> bool:
+        """Cancel a queued event while preserving it as an observable record."""
+        return self.event_queue.cancel(event_id)
+
+    def adapter_for_asset(self, asset_id: str) -> Optional[str]:
+        """Return the registered adapter exposing a canonical asset ID."""
+        return self._asset_to_adapter().get(str(asset_id))
+
+    def run(
+        self,
+        scenario_hash: str = "synthetic",
+        *,
+        resume_from_checkpoint: bool = False,
+    ) -> RunManifest:
         """Run the simulation from t0 to horizon.
 
         The coordinator advances simulation time in macro steps. At each
         boundary, it calls registered adapters, evaluates dependencies,
-        and processes events in deterministic order.
+        and processes events in deterministic order. With
+        ``resume_from_checkpoint=True`` the restored clock, queue and event
+        records are used instead of resetting to t0.
 
         Returns:
             RunManifest with the run result.
@@ -250,9 +296,13 @@ class SimulationCoordinator:
             RuntimeError: if a dependency cycle is detected.
         """
         self.status = CoordinatorStatus.RUNNING
-        self.simulation_time = 0.0
-        self.events_processed = 0
         self._last_error = None
+        if not resume_from_checkpoint:
+            self.clock = self.clock.reset()
+            self.simulation_time = self.clock.current_time_seconds
+            self.events_processed = 0
+            self.event_records = []
+            self._dependency_state_dirty = False
 
         # Initialize port availability from adapter results (all ports start
         # at their declared availability, default 1.0).
@@ -292,24 +342,23 @@ class SimulationCoordinator:
                 "Run aborted."
             )
 
-        # Schedule macro boundary events
-        macro_step = self.config.macro_step_seconds
-        horizon = self.config.horizon_seconds
-        t = 0.0
-        while t <= horizon:
-            self.schedule_event(
-                simulation_time=t,
-                event_type=EventType.MACRO_BOUNDARY,
-                priority=0,
-            )
-            t += macro_step
+        # Schedule macro boundary events using integer microseconds, so a
+        # fractional timestep cannot drift or skip the final boundary.
+        if not resume_from_checkpoint:
+            t_us = self.clock.start_time_us
+            while t_us <= self.clock.end_time_us:
+                self.schedule_event(
+                    simulation_time=microseconds_to_seconds(t_us),
+                    event_type=EventType.MACRO_BOUNDARY,
+                    priority=MACRO_BOUNDARY_EVENT_PRIORITY,
+                )
+                t_us += self.clock.macro_step_us
 
-        # Schedule stop event
-        self.schedule_event(
-            simulation_time=horizon,
-            event_type=EventType.STOP,
-            priority=100,
-        )
+            self.schedule_event(
+                simulation_time=self.clock.end_time_seconds,
+                event_type=EventType.STOP,
+                priority=STOP_EVENT_PRIORITY,
+            )
 
         # Process events in deterministic order. A failing adapter aborts
         # the run; in that case we still build a partial run manifest so
@@ -318,7 +367,10 @@ class SimulationCoordinator:
         try:
             while not self.event_queue.is_empty():
                 event = self.event_queue.pop()
-                self.simulation_time = event.simulation_time
+                self.clock = self.clock.advance_to_microseconds(
+                    int(event.scheduled_time_us or 0)
+                )
+                self.simulation_time = self.clock.current_time_seconds
                 self.events_processed += 1
 
                 if event.event_type == EventType.STOP:
