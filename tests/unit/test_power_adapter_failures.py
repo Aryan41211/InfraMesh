@@ -162,10 +162,46 @@ def test_step_rejects_none_solver_options(monkeypatch):
 
 
 @pytest.mark.skipif(pp is None, reason="pandapower not installed")
-def test_step_rejects_non_finite_bus_voltage(monkeypatch):
-    """NaN voltages must not become availability or resilience metrics."""
+def test_step_records_partial_nan_bus_voltage_as_deenergized(monkeypatch):
+    """An islanded bus with NaN voltage scores zero, not a failed solve."""
     net = _fake_solved_net()
     net.res_bus.loc[1, "vm_pu"] = float("nan")
+    adapter = _adapter_with_net(net)
+    monkeypatch.setattr(
+        _SOLVER_BOUNDARY, lambda func, net, timeout: net
+    )
+
+    adapter.step(0.0, 300)
+
+    assessment = adapter.get_power_flow_assessment()
+    assert assessment is not None
+    assert assessment.result_verified is True
+    assert assessment.deenergized_buses == [1]
+    assert assessment.max_voltage_pu == pytest.approx(1.0)
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_step_rejects_all_non_finite_bus_voltage(monkeypatch):
+    """A result with no finite bus voltage cannot support service scoring."""
+    net = _fake_solved_net()
+    net.res_bus.loc[:, "vm_pu"] = float("nan")
+    adapter = _adapter_with_net(net)
+    monkeypatch.setattr(
+        _SOLVER_BOUNDARY, lambda func, net, timeout: net
+    )
+
+    with pytest.raises(PowerSolverError) as excinfo:
+        adapter.step(0.0, 300)
+
+    assert excinfo.value.category == "invalid_result"
+    assert "non_finite_bus_voltage" in str(excinfo.value)
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_step_rejects_infinite_bus_voltage(monkeypatch):
+    """Infinity is malformed solver output, not a de-energized bus."""
+    net = _fake_solved_net()
+    net.res_bus.loc[1, "vm_pu"] = float("inf")
     adapter = _adapter_with_net(net)
     monkeypatch.setattr(
         _SOLVER_BOUNDARY, lambda func, net, timeout: net
