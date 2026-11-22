@@ -11,14 +11,21 @@ Designed per architecture/system_architecture.md:
 
 from __future__ import annotations
 
+import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
 from inframesh.api.routes import assets, conditions, scenarios, simulations, metrics, recovery
+from inframesh.persistence.bootstrap import database_is_ready, upgrade_database
+
+logger = logging.getLogger(__name__)
 
 # Local development origins. Override with a comma-separated
 # INFRAMESH_CORS_ORIGINS environment variable (see .env.example); the
@@ -65,6 +72,17 @@ def cors_origins() -> list[str]:
     return origins or list(DEFAULT_CORS_ORIGINS)
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Apply Alembic migrations before the API accepts requests."""
+    try:
+        upgrade_database()
+    except Exception:
+        logger.exception("Database bootstrap failed during API startup")
+        raise
+    yield
+
+
 app = FastAPI(
     title="InfraMesh API",
     description=(
@@ -72,6 +90,7 @@ app = FastAPI(
         "operational digital twin or validated city model."
     ),
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 # CORS middleware for frontend communication
@@ -107,6 +126,21 @@ app.include_router(
 async def health() -> dict[str, str]:
     """Health check endpoint."""
     return {"status": "healthy"}
+
+
+@app.get("/ready", tags=["system"])
+async def ready() -> dict[str, str]:
+    """Readiness check: report 503 until the database schema exists."""
+    try:
+        schema_ready = database_is_ready()
+    except SQLAlchemyError as exc:
+        logger.exception("Database readiness check failed")
+        raise HTTPException(
+            status_code=503, detail="Database is unavailable"
+        ) from exc
+    if not schema_ready:
+        raise HTTPException(status_code=503, detail="Database schema is not ready")
+    return {"status": "ready"}
 
 
 @app.get("/", tags=["system"])
