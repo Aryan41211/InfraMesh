@@ -21,6 +21,9 @@ pandapower.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pandas as pd
 import pytest
 
 try:  # optional solver dependency
@@ -209,8 +212,9 @@ def test_line_ratings_meaningful_flag():
 
 
 def test_assessment_passed_logic():
-    """assessment_passed requires convergence, no violations, no overloads."""
+    """assessment_passed requires verified convergence and no violations."""
     a = PowerFlowAssessment(
+        result_verified=True,
         converged=True,
         voltage_violations_10pct=[],
         line_thermal_overloads=[],
@@ -220,6 +224,7 @@ def test_assessment_passed_logic():
     assert a.assessment_passed is True
 
     a = PowerFlowAssessment(
+        result_verified=True,
         converged=False,
         voltage_violations_10pct=[],
         line_thermal_overloads=[],
@@ -229,6 +234,17 @@ def test_assessment_passed_logic():
     assert a.assessment_passed is False
 
     a = PowerFlowAssessment(
+        result_verified=False,
+        converged=True,
+        voltage_violations_10pct=[],
+        line_thermal_overloads=[],
+        transformer_overloads=[],
+        pv_setpoint_violations=[],
+    )
+    assert a.assessment_passed is False
+
+    a = PowerFlowAssessment(
+        result_verified=True,
         converged=True,
         voltage_violations_10pct=[1],
         line_thermal_overloads=[],
@@ -318,6 +334,46 @@ def test_run_power_flow_stores_assessment_on_adapter():
     assert adapter._last_net is net
     assert adapter._last_assessment is not None
     assert adapter._last_assessment.max_voltage_pu == pytest.approx(1.082, abs=1e-6)
+
+
+# ---------------------------------------------------------------------------
+# Result verification and malformed inputs
+# ---------------------------------------------------------------------------
+
+
+def test_assess_power_flow_rejects_missing_options():
+    """A network with no solver options is never treated as a verified result."""
+    net = SimpleNamespace(converged=True)
+    a = assess_power_flow(net)
+    assert a.result_verified is False
+    assert a.invalid_result_reason == "solver_options_unavailable"
+    assert a.converged is False
+    assert a.assessment_passed is False
+
+
+def test_assess_power_flow_rejects_non_mapping_options():
+    net = SimpleNamespace(converged=True, _options="bad")
+    a = assess_power_flow(net)
+    assert a.result_verified is False
+    assert a.invalid_result_reason == "solver_options_unavailable"
+
+
+def test_assess_power_flow_rejects_nan_bus_voltage():
+    net = SimpleNamespace(
+        converged=True,
+        _options={"iterations": 5},
+        res_bus=pd.DataFrame({"vm_pu": [1.0, float("nan")]}),
+        res_line=pd.DataFrame(),
+        res_trafo=pd.DataFrame(),
+        res_gen=pd.DataFrame(),
+        res_ext_grid=pd.DataFrame(),
+        line=pd.DataFrame(),
+        load=pd.DataFrame(),
+        gen=pd.DataFrame(),
+    )
+    a = assess_power_flow(net)
+    assert a.result_verified is False
+    assert a.invalid_result_reason == "non_finite_bus_voltage"
 
 
 # ---------------------------------------------------------------------------
