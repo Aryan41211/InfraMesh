@@ -8,9 +8,9 @@ correctly:
   raises "No reference bus is available". The failure propagates through
   the coordinator with FAILED status and the error recorded.
 * Water (controlled injection at the solver boundary): a real WNTR Net3
-  adapter and real network, with ``WNTRSimulator.run_sim`` monkeypatched
-  to raise. This is explicitly solver-boundary failure injection, not a
-  claim of genuine hydraulic non-convergence.
+  adapter and real network, with the adapter's injectable ``solver_runner``
+  replaced by a failing runner. This is explicitly solver-boundary failure
+  injection, not a claim of genuine hydraulic non-convergence.
 * Coupled (power OK, water fails): power executes successfully, water
   fails during a later macro step; dependent pump conditions are not
   incorrectly applied after the upstream failure; the run cannot be
@@ -57,6 +57,11 @@ from inframesh.experiments.power_water.fixtures import (
     build_water_network,
 )
 
+
+
+def _failing_water_runner(wn):
+    """Inject a solver-boundary failure without relying on spawn inheritance."""
+    raise RuntimeError("Hydraulic solver did not converge")
 
 
 def _make_bus_asset(asset_id: AssetId, label: str) -> Asset:
@@ -137,40 +142,30 @@ def test_water_solver_failure_propagates():
         seed=7,
     )
     water = build_water_network(config)
+    # Prompt 3 runs WNTR in a spawned process. Inject through the supported
+    # in-process runner boundary; patching wntr.sim in this process would not
+    # be inherited by the child solver.
+    water.solver_runner = _failing_water_runner
 
-    class _FailingSim:
-        def __init__(self, network):
-            self.network = network
+    with pytest.raises((AdapterValidationError, RuntimeError)):
+        water.step(0.0, config.macro_step_seconds)
 
-        def run_sim(self):
-            raise RuntimeError("Hydraulic solver did not converge")
-
-    import wntr.sim
-
-    orig = wntr.sim.WNTRSimulator
-    wntr.sim.WNTRSimulator = _FailingSim
-    try:
-        with pytest.raises((AdapterValidationError, RuntimeError)):
-            water.step(0.0, config.macro_step_seconds)
-
-        # Run through the coordinator: failure propagates, FAILED status.
-        coord = SimulationCoordinator(
-            CoordinatorConfig(
-                macro_step_seconds=config.macro_step_seconds,
-                horizon_seconds=config.horizon_seconds,
-                seed=config.seed,
-            )
+    # Run through the coordinator: failure propagates, FAILED status.
+    coord = SimulationCoordinator(
+        CoordinatorConfig(
+            macro_step_seconds=config.macro_step_seconds,
+            horizon_seconds=config.horizon_seconds,
+            seed=config.seed,
         )
-        coord.register_adapter("water", water)
+    )
+    coord.register_adapter("water", water)
 
-        with pytest.raises(RuntimeError):
-            coord.run()
+    with pytest.raises(RuntimeError):
+        coord.run()
 
-        assert coord.status == CoordinatorStatus.FAILED
-        assert coord._last_error is not None
-        assert "Hydraulic solver did not converge" in coord._last_error
-    finally:
-        wntr.sim.WNTRSimulator = orig
+    assert coord.status == CoordinatorStatus.FAILED
+    assert coord._last_error is not None
+    assert "Hydraulic solver did not converge" in coord._last_error
 
 
 # ---------------------------------------------------------------------------
@@ -200,33 +195,21 @@ def test_power_water_coupled_failure_propagates():
     water = build_water_network(config)
     coupling = build_coupling(power, water, config)
 
-    # Make water fail during its macro step.
-    class _FailingSim:
-        def __init__(self, network):
-            self.network = network
+    # Make water fail during its macro step through the injected runner.
+    water.solver_runner = _failing_water_runner
 
-        def run_sim(self):
-            raise RuntimeError("Hydraulic solver did not converge")
-
-    import wntr.sim
-
-    orig = wntr.sim.WNTRSimulator
-    wntr.sim.WNTRSimulator = _FailingSim
-    try:
-        with pytest.raises(RuntimeError):
-            coord = SimulationCoordinator(
-                CoordinatorConfig(
-                    macro_step_seconds=config.macro_step_seconds,
-                    horizon_seconds=config.horizon_seconds,
-                    seed=config.seed,
-                )
+    with pytest.raises(RuntimeError):
+        coord = SimulationCoordinator(
+            CoordinatorConfig(
+                macro_step_seconds=config.macro_step_seconds,
+                horizon_seconds=config.horizon_seconds,
+                seed=config.seed,
             )
-            coord.register_adapter("power", power)
-            coord.register_adapter("water", water)
-            coord.register_pump_coupling(coupling)
-            coord.run()
-    finally:
-        wntr.sim.WNTRSimulator = orig
+        )
+        coord.register_adapter("power", power)
+        coord.register_adapter("water", water)
+        coord.register_pump_coupling(coupling)
+        coord.run()
 
     # Power (supplier) stepped successfully through step 2; its last
     # result reflects a solved network (not None).
@@ -255,59 +238,47 @@ def test_water_checkpoint_and_restore():
         seed=7,
     )
     water = build_water_network(config)
+    water.solver_runner = _failing_water_runner
 
-    class _FailingSim:
-        def __init__(self, network):
-            self.network = network
-
-        def run_sim(self):
-            raise RuntimeError("Hydraulic solver did not converge")
-
-    import wntr.sim
-
-    orig = wntr.sim.WNTRSimulator
-    wntr.sim.WNTRSimulator = _FailingSim
-    try:
-        coord = SimulationCoordinator(
-            CoordinatorConfig(
-                macro_step_seconds=config.macro_step_seconds,
-                horizon_seconds=config.horizon_seconds,
-                seed=config.seed,
-            )
+    coord = SimulationCoordinator(
+        CoordinatorConfig(
+            macro_step_seconds=config.macro_step_seconds,
+            horizon_seconds=config.horizon_seconds,
+            seed=config.seed,
         )
-        coord.register_adapter("water", water)
+    )
+    coord.register_adapter("water", water)
 
-        with pytest.raises(RuntimeError):
-            coord.run()
+    with pytest.raises(RuntimeError):
+        coord.run()
 
-        assert coord.status == CoordinatorStatus.FAILED
+    assert coord.status == CoordinatorStatus.FAILED
 
-        # Capture checkpoint at failure.
-        checkpoint = coord.checkpoint()
-        assert checkpoint["status"] == "failed"
+    # Capture checkpoint at failure.
+    checkpoint = coord.checkpoint()
+    assert checkpoint["status"] == "failed"
 
-        # Restore into a fresh coordinator with a fresh adapter.
-        restored = SimulationCoordinator(
-            CoordinatorConfig(
-                macro_step_seconds=config.macro_step_seconds,
-                horizon_seconds=config.horizon_seconds,
-                seed=config.seed,
-            )
+    # Restore into a fresh coordinator with a fresh adapter.
+    restored = SimulationCoordinator(
+        CoordinatorConfig(
+            macro_step_seconds=config.macro_step_seconds,
+            horizon_seconds=config.horizon_seconds,
+            seed=config.seed,
         )
-        restored_water = build_water_network(config)
-        restored.register_adapter("water", restored_water)
-        restored.restore_from_checkpoint(checkpoint)
+    )
+    restored_water = build_water_network(config)
+    restored_water.solver_runner = _failing_water_runner
+    restored.register_adapter("water", restored_water)
+    restored.restore_from_checkpoint(checkpoint)
 
-        # Failed state is preserved, not converted to success.
-        assert restored.status == CoordinatorStatus.FAILED
-        assert restored.simulation_time == checkpoint["simulation_time"]
+    # Failed state is preserved, not converted to success.
+    assert restored.status == CoordinatorStatus.FAILED
+    assert restored.simulation_time == checkpoint["simulation_time"]
 
-        # Re-running after restore fails again at the same step.
-        with pytest.raises(RuntimeError):
-            restored.run()
-        assert restored.status == CoordinatorStatus.FAILED
-    finally:
-        wntr.sim.WNTRSimulator = orig
+    # Re-running after restore fails again at the same step.
+    with pytest.raises(RuntimeError):
+        restored.run()
+    assert restored.status == CoordinatorStatus.FAILED
 
 
 @pytest.mark.skipif(not SOLVERS_AVAILABLE, reason="pandapower and WNTR required")
@@ -380,7 +351,9 @@ def test_water_solver_genuine_failure_propagates():
     genuine WNTR solver -- no mocking of run_sim(). The failure is
     produced by removing all controls and all links, which causes
     WNTR's internal solver to raise ValueError ("cannot infer
-    dimensions from zero sized index arrays").
+    dimensions from zero sized index arrays"). Forced link statuses are
+    disabled so the missing link cannot raise a configuration KeyError
+    before the solver is reached.
     """
     config = ExperimentConfig(
         horizon_seconds=4 * 3600,
@@ -388,6 +361,7 @@ def test_water_solver_genuine_failure_propagates():
         outage_time_seconds=1 * 3600,
         repair_time_seconds=3 * 3600,
         seed=7,
+        forced_pump10_closed=False,
     )
     water = build_water_network(config)
 
@@ -417,7 +391,8 @@ def test_water_solver_genuine_failure_propagates():
 
     assert coord.status == CoordinatorStatus.FAILED
     assert coord._last_error is not None
-    assert "WNTR simulation failed" in coord._last_error
+    assert "solver_execution_error" in coord._last_error
+    assert "cannot infer dimensions" in coord._last_error
 
 
 # ---------------------------------------------------------------------------
