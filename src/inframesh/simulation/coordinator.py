@@ -587,10 +587,24 @@ class SimulationCoordinator:
                             break
                     if not applied:
                         continue
+                    decision_id = getattr(
+                        decision, "coupling_id", str(decision_key)
+                    )
+                    applied_coupling = next(
+                        (
+                            item
+                            for item in self.pump_couplings
+                            if item.coupling_id == decision_id
+                        ),
+                        None,
+                    )
                     self._record_coupling_status(
                         "coupling",
-                        getattr(decision, "coupling_id", str(decision_key)),
+                        decision_id,
                         CouplingStatus.SUCCESSFULLY_APPLIED,
+                        supplier_port_id=getattr(
+                            applied_coupling, "supplier_port_id", None
+                        ),
                         detail=(
                             f"condition consumed and applied by {name} "
                             f"adapter at t={t}"
