@@ -130,7 +130,7 @@ class DependencyEvaluationPass:
     scheduled_changes: list[DependencyChange]
 
 
-SupplierReader = Callable[[PortId, Dependency], float]
+SupplierReader = Callable[[PortId, Dependency, Mapping[PortId, float]], float]
 
 
 def _clamp_availability(value: float) -> float:
@@ -235,11 +235,15 @@ def evaluate_dependency_graph(
             scheduled_changes=[],
         )
 
-    def default_reader(port_id: PortId, _dependency: Dependency) -> float:
+    def default_reader(
+        port_id: PortId,
+        _dependency: Dependency,
+        current_availability: Mapping[PortId, float],
+    ) -> float:
         # Standalone compatibility: an unregistered supplier is a
         # conservative zero, never an assumed healthy 1.0. Reads use the
         # working copy so earlier DAG steps can propagate multi-hop.
-        return float(working.get(port_id, 0.0))
+        return float(current_availability.get(port_id, 0.0))
 
     supplier_reader = read_supplier or default_reader
     working = dict(availability)
@@ -259,7 +263,7 @@ def evaluate_dependency_graph(
             evaluated: list[DependencyChange] = []
             for dependency in port_dependencies:
                 supplier_availability = supplier_reader(
-                    dependency.supplier_port_id, dependency
+                    dependency.supplier_port_id, dependency, working
                 )
                 consumer_before = working.get(consumer_port, 1.0)
                 target = compute_dependency_target(
