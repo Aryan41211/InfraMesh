@@ -23,14 +23,35 @@ treated as "unknown", not as "infinitely capable".
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional
 
 
 # Pandapower uses 99999.0 kA as a placeholder current rating on lines that
 # have no meaningful thermal limit defined. Any rating at or above this
 # value is treated as unknown/unusable for thermal-limit assessment.
 PLACEHOLDER_MAX_I_KA = 99999.0
+
+
+def _finite(value: Any) -> Optional[float]:
+    """Convert a solver value to a finite float, or None if unusable."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _finite_sum(values: Any) -> Optional[float]:
+    """Sum a series, rejecting the whole result if any term is non-finite."""
+    total = 0.0
+    for value in values:
+        number = _finite(value)
+        if number is None:
+            return None
+        total += number
+    return total
 
 
 @dataclass(frozen=True)
@@ -74,12 +95,24 @@ class PowerFlowAssessment:
         pv_setpoint_violations: PV bus indices not holding their set-point.
         generation_mw / load_mw / losses_mw: total generation, load and
             line losses in MW.
-        balance_error_mw: generation - load - losses (should be ~0).
+        balance_error_mw: generation - load - losses. Diagnostic only: it
+            is never used to accept or reject a solver result or to claim
+            physical validation.
+        result_verified: True only when the solver reported convergence
+            through a well-formed result object. Service scoring must be
+            gated on this flag, not on ``converged`` or ``assessment_passed``
+            alone.
+        invalid_result_reason: machine-readable reason a result was rejected.
+        step_duration_seconds: wall-clock solver duration recorded for the
+            step that produced this assessment.
     """
 
     converged: bool = False
     iterations: Optional[int] = None
     error_message: Optional[str] = None
+    result_verified: bool = False
+    invalid_result_reason: Optional[str] = None
+    step_duration_seconds: Optional[float] = None
 
     max_voltage_pu: Optional[float] = None
     min_voltage_pu: Optional[float] = None
@@ -126,11 +159,17 @@ class PowerFlowAssessment:
 
     @property
     def assessment_passed(self) -> bool:
-        """Overall pass: converged, no 10% voltage violations, no thermal
-        or transformer overloads against meaningful ratings, and all PV
-        set-points held."""
+        """Solver-result compliance only, not physical validation.
+
+        A pass means the converged solution has no 10% voltage violations,
+        no thermal or transformer overloads against meaningful ratings,
+        and all PV set-points held. It does not prove the network model is
+        physically correct, and the MW balance diagnostic is deliberately
+        excluded.
+        """
         return (
-            self.converged
+            self.result_verified
+            and self.converged
             and self.voltage_limits_compliant_10pct
             and not self.line_thermal_overloads
             and not self.transformer_overloads
@@ -156,19 +195,31 @@ def assess_power_flow(
     """
     assessment = PowerFlowAssessment()
 
-    try:
-        converged = bool(getattr(net, "converged", False))
-        assessment.converged = converged
-        assessment.iterations = getattr(net, "_options", {}).get(
-            "iterations", None
+    # ``net.converged`` defaults to True on an unsolved pandapower network,
+    # so it is not evidence of a solve by itself. A real ``pp.runpp`` run
+    # populates ``_options``; a missing or non-mapping value means no
+    # trustworthy solver result exists and must never be treated as a pass.
+    options = getattr(net, "_options", None)
+    if options is None or not hasattr(options, "get"):
+        assessment.error_message = (
+            "invalid power-flow result: solver options unavailable "
+            "(_options is None)"
         )
-    except Exception as exc:  # pragma: no cover - defensive
-        assessment.error_message = f"could not read convergence: {exc}"
+        assessment.invalid_result_reason = "solver_options_unavailable"
         return assessment
+
+    converged = bool(getattr(net, "converged", False))
+    assessment.converged = converged
+    iterations = _finite(options.get("iterations"))
+    if iterations is not None and iterations >= 0.0:
+        assessment.iterations = int(iterations)
 
     if not converged:
         assessment.error_message = "power flow did not converge"
+        assessment.invalid_result_reason = "non_convergence"
         return assessment
+
+    assessment.result_verified = True
 
     res_bus = getattr(net, "res_bus", None)
     res_line = getattr(net, "res_line", None)
@@ -179,16 +230,31 @@ def assess_power_flow(
     # --- Voltage assessment -------------------------------------------
     if res_bus is not None and len(res_bus) > 0 and "vm_pu" in res_bus.columns:
         vm = res_bus["vm_pu"]
-        assessment.max_voltage_pu = float(vm.max())
-        assessment.min_voltage_pu = float(vm.min())
-        if len(vm) > 0:
-            assessment.max_voltage_bus = int(vm.idxmax())
-            assessment.min_voltage_bus = int(vm.idxmin())
+        finite_pairs = [
+            (bus, number)
+            for bus, value in vm.items()
+            if (number := _finite(value)) is not None
+        ]
+        if len(finite_pairs) != len(vm):
+            assessment.result_verified = False
+            assessment.invalid_result_reason = "non_finite_bus_voltage"
+            assessment.error_message = (
+                "invalid power-flow result: non-finite bus voltage"
+            )
+            return assessment
+        assessment.max_voltage_pu = max(value for _, value in finite_pairs)
+        assessment.min_voltage_pu = min(value for _, value in finite_pairs)
+        assessment.max_voltage_bus = int(
+            max(finite_pairs, key=lambda pair: pair[1])[0]
+        )
+        assessment.min_voltage_bus = int(
+            min(finite_pairs, key=lambda pair: pair[1])[0]
+        )
 
         for band in voltage_bands:
             violations = sorted(
-                int(bus) for bus, v in vm.items()
-                if v < band.lower or v > band.upper
+                int(bus) for bus, value in finite_pairs
+                if value < band.lower or value > band.upper
             )
             if band.name == "10pct":
                 assessment.voltage_violations_10pct = violations
@@ -199,23 +265,34 @@ def assess_power_flow(
     if res_line is not None and len(res_line) > 0:
         assessment.total_lines = int(len(res_line))
         line_net = getattr(net, "line", None)
-        if "i_ka" in res_line.columns and len(res_line) > 0:
-            i_ka = res_line["i_ka"]
-            assessment.max_line_current_ka = float(i_ka.max())
-            if len(i_ka) > 0:
-                assessment.max_line_current_line = str(i_ka.idxmax())
+        finite_current = (
+            res_line["i_ka"].map(_finite)
+            if "i_ka" in res_line.columns
+            else None
+        )
+        if finite_current is not None and finite_current.notna().any():
+            usable = res_line["i_ka"].where(finite_current.notna())
+            assessment.max_line_current_ka = float(usable.max())
+            assessment.max_line_current_line = str(usable.idxmax())
 
         if line_net is not None and "max_i_ka" in line_net.columns:
             ratings = line_net["max_i_ka"]
+            finite_rating = ratings.map(_finite)
             assessment.placeholder_rated_lines = int(
-                (ratings >= PLACEHOLDER_MAX_I_KA).sum()
+                (finite_rating >= PLACEHOLDER_MAX_I_KA).sum()
             )
-            # Only lines with a meaningful (non-placeholder) rating can be
-            # assessed for thermal overload.
-            meaningful = ratings < PLACEHOLDER_MAX_I_KA
-            if "i_ka" in res_line.columns:
+            # Only lines with a meaningful (non-placeholder, finite)
+            # rating and a finite solved current can be assessed for
+            # thermal overload. Unknown values are not "safe".
+            meaningful = (
+                finite_rating.notna()
+                & (finite_rating < PLACEHOLDER_MAX_I_KA)
+            )
+            if finite_current is not None:
                 overloaded = (
-                    (res_line["i_ka"] > ratings) & meaningful
+                    finite_current.notna()
+                    & meaningful
+                    & (finite_current > finite_rating)
                 )
                 assessment.line_thermal_overloads = sorted(
                     str(name) for name in overloaded.index[overloaded]
@@ -226,12 +303,12 @@ def assess_power_flow(
         assessment.total_transformers = int(len(res_trafo))
         if "loading_percent" in res_trafo.columns:
             loading = res_trafo["loading_percent"]
-            assessment.max_transformer_loading_pct = float(loading.max())
-            if len(loading) > 0:
-                assessment.max_transformer_loading_name = str(
-                    loading.idxmax()
-                )
-            overloaded = loading > 100.0
+            finite_loading = loading.map(_finite)
+            if finite_loading.notna().any():
+                usable = loading.where(finite_loading.notna())
+                assessment.max_transformer_loading_pct = float(usable.max())
+                assessment.max_transformer_loading_name = str(usable.idxmax())
+            overloaded = finite_loading > 100.0
             assessment.transformer_overloads = sorted(
                 str(name) for name in overloaded.index[overloaded]
             )
@@ -252,58 +329,75 @@ def assess_power_flow(
     ):
         vm = res_bus["vm_pu"]
         for _, gen_row in gen_net.iterrows():
-            bus_idx = int(gen_row["bus"])
-            setpoint = float(gen_row["vm_pu"])
-            if bus_idx in vm.index:
-                actual = float(vm.loc[bus_idx])
-                # A PV bus must hold its set-point exactly (within solver
-                # tolerance). A deviation indicates the set-point was not
-                # enforced.
-                if abs(actual - setpoint) > 1e-4:
-                    assessment.pv_setpoint_violations.append(bus_idx)
+            bus_idx = _finite(gen_row["bus"])
+            setpoint = _finite(gen_row["vm_pu"])
+            actual = _finite(vm.get(bus_idx)) if bus_idx is not None else None
+            if setpoint is None or actual is None:
+                assessment.result_verified = False
+                assessment.invalid_result_reason = "non_finite_pv_setpoint"
+                assessment.error_message = (
+                    "invalid power-flow result: non-finite PV set-point or "
+                    "solved voltage"
+                )
+                return assessment
+            bus_index = int(bus_idx)
+            # A PV bus must hold its set-point exactly (within solver
+            # tolerance). A deviation indicates the set-point was not
+            # enforced.
+            if abs(actual - setpoint) > 1e-4:
+                assessment.pv_setpoint_violations.append(bus_index)
 
-    # --- Power balance ------------------------------------------------
-    if res_bus is not None and res_gen is not None and res_ext_grid is not None:
-        try:
-            gen_p = float(res_gen["p_mw"].sum()) if "p_mw" in res_gen.columns else 0.0
-            ext_p = float(res_ext_grid["p_mw"].sum()) if "p_mw" in res_ext_grid.columns else 0.0
-            assessment.generation_mw = gen_p + ext_p
-        except Exception:  # pragma: no cover - defensive
-            pass
+    # --- Power balance (diagnostic only) ------------------------------
+    # Any non-finite term makes the whole result unusable. These values are
+    # never allowed to enter resilience metrics as NaN/inf. The balance is
+    # reported for transparency, not used to accept a result or to claim
+    # physical validation.
+    gen_p = (
+        _finite_sum(res_gen["p_mw"])
+        if res_gen is not None and "p_mw" in res_gen.columns
+        else 0.0
+    )
+    ext_p = (
+        _finite_sum(res_ext_grid["p_mw"])
+        if res_ext_grid is not None and "p_mw" in res_ext_grid.columns
+        else 0.0
+    )
+    load_net = getattr(net, "load", None)
+    load_p = (
+        _finite_sum(load_net["p_mw"])
+        if load_net is not None and "p_mw" in load_net.columns
+        else 0.0
+    )
+    line_losses = (
+        _finite_sum(res_line["pl_mw"])
+        if res_line is not None and "pl_mw" in res_line.columns
+        else 0.0
+    )
+    trafo_losses = (
+        _finite_sum(res_trafo["pl_mw"])
+        if res_trafo is not None and "pl_mw" in res_trafo.columns
+        else 0.0
+    )
 
-    if res_bus is not None:
-        try:
-            load_net = getattr(net, "load", None)
-            if load_net is not None and "p_mw" in load_net.columns:
-                assessment.load_mw = float(load_net["p_mw"].sum())
-        except Exception:  # pragma: no cover - defensive
-            pass
-
-    if res_line is not None and "pl_mw" in res_line.columns:
-        try:
-            line_losses = float(res_line["pl_mw"].sum())
-        except Exception:  # pragma: no cover - defensive
-            line_losses = 0.0
-    else:
-        line_losses = 0.0
-
-    if res_trafo is not None and "pl_mw" in res_trafo.columns:
-        try:
-            line_losses += float(res_trafo["pl_mw"].sum())
-        except Exception:  # pragma: no cover - defensive
-            pass
-
-    assessment.losses_mw = line_losses
-
-    if (
-        assessment.generation_mw is not None
-        and assessment.load_mw is not None
+    if any(
+        value is None
+        for value in (gen_p, ext_p, load_p, line_losses, trafo_losses)
     ):
-        assessment.balance_error_mw = (
-            assessment.generation_mw
-            - assessment.load_mw
-            - assessment.losses_mw
+        assessment.result_verified = False
+        assessment.invalid_result_reason = "non_finite_power_balance"
+        assessment.error_message = (
+            "invalid power-flow result: non-finite generation, load or losses"
         )
+        return assessment
+
+    assessment.generation_mw = gen_p + ext_p
+    assessment.load_mw = load_p
+    assessment.losses_mw = line_losses + trafo_losses
+    assessment.balance_error_mw = (
+        assessment.generation_mw
+        - assessment.load_mw
+        - assessment.losses_mw
+    )
 
     return assessment
 
