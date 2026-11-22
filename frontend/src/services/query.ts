@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-query';
 import {
   listAssets,
+  listMapAssets,
   getAsset,
   createAsset,
   listDomains,
@@ -34,6 +35,7 @@ import type {
 
 export const queryKeys = {
   assets: (domain?: string) => ['assets', domain] as const,
+  mapAssets: () => ['assets', 'map'] as const,
   asset: (assetId: string) => ['asset', assetId] as const,
   domains: () => ['domains'] as const,
   scenarios: () => ['scenarios'] as const,
@@ -50,6 +52,14 @@ export function useAssets(domain?: string) {
   return useQuery({
     queryKey: queryKeys.assets(domain),
     queryFn: () => listAssets(domain).then((r) => r.data),
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useMapAssets() {
+  return useQuery({
+    queryKey: queryKeys.mapAssets(),
+    queryFn: () => listMapAssets().then((r) => r.data),
     staleTime: 5 * 60 * 1000,
   });
 }
@@ -113,6 +123,7 @@ export function useCreateAsset() {
       createAsset(asset).then((r) => r.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.assets() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.mapAssets() });
     },
   });
 }
