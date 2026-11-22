@@ -12,17 +12,19 @@ deficit for each mode.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Optional
 
 from inframesh.adapters.base import BaseAdapter
 from inframesh.domain.dependency import Dependency
+from inframesh.recovery.policy import RepairSchedule
+from inframesh.recovery.repair_task import RepairTask
 from inframesh.simulation.coordinator import (
     CoordinatorConfig,
     SimulationCoordinator,
 )
 
 from .scenario import Scenario, ScenarioRun
-from .scheduling import schedule_scenario_events
+from .scheduling import schedule_repair_schedules, schedule_scenario_events
 
 
 @dataclass
@@ -51,6 +53,10 @@ class ScenarioRunner:
         self.scenarios: dict[str, Scenario] = {}
         self.adapters: dict[str, BaseAdapter] = {}
         self.dependencies: list[Dependency] = []
+        self.repair_schedules: list[RepairSchedule] = []
+        self.repair_tasks: dict[str, RepairTask] = {}
+        self.repair_parameters: dict[str, dict[str, Any]] = {}
+        self.repair_scenario_id: Optional[str] = None
 
     def register_scenario(self, scenario: Scenario) -> None:
         """Register a scenario by ID."""
@@ -63,6 +69,52 @@ class ScenarioRunner:
     def add_dependency(self, dependency: Dependency) -> None:
         """Add a cross-sector dependency edge."""
         self.dependencies.append(dependency)
+
+    def register_repair_schedules(
+        self,
+        schedules: list[RepairSchedule],
+        tasks: dict[str, RepairTask],
+        *,
+        parameters_by_task_id: Optional[dict[str, dict[str, Any]]] = None,
+        scenario_id: Optional[str] = None,
+    ) -> None:
+        """Register existing recovery schedules for coordinator execution.
+
+        This method does not choose or change repair priorities. It only binds
+        schedules already produced by ``recovery.Scheduler`` to their tasks
+        and the adapter parameters needed to dispatch each repair event.
+        """
+        missing = {
+            schedule.task_id
+            for schedule in schedules
+            if schedule.task_id not in tasks
+        }
+        if missing:
+            raise ValueError(
+                f"Repair schedule references unknown task: {sorted(missing)[0]}"
+            )
+        self.repair_schedules.extend(schedules)
+        self.repair_tasks.update(tasks)
+        if parameters_by_task_id:
+            self.repair_parameters.update(parameters_by_task_id)
+        if scenario_id is not None:
+            self.repair_scenario_id = scenario_id
+
+    def _schedule_events(
+        self,
+        scenario: Scenario,
+        coordinator: SimulationCoordinator,
+    ) -> None:
+        """Schedule scenario and recovery events on the coordinator clock."""
+        schedule_scenario_events(scenario, coordinator)
+        if self.repair_schedules:
+            schedule_repair_schedules(
+                coordinator,
+                self.repair_schedules,
+                self.repair_tasks,
+                parameters_by_task_id=self.repair_parameters,
+                scenario_id=self.repair_scenario_id or scenario.scenario_id,
+            )
 
     def run_isolated(self, scenario_id: str) -> ScenarioRun:
         """Run a scenario in isolated mode (no dependency edges).
@@ -83,9 +135,9 @@ class ScenarioRunner:
         for name, adapter in self.adapters.items():
             coordinator.register_adapter(name, adapter)
 
-        # Scenario events are scheduled on the coordinator clock, not run by
-        # a second scenario event loop.
-        schedule_scenario_events(scenario, coordinator)
+        # Scenario and recovery events are scheduled on the coordinator
+        # clock, not run by a second scenario event loop.
+        self._schedule_events(scenario, coordinator)
 
         manifest = coordinator.run(scenario_hash=scenario.scenario_hash())
 
@@ -139,7 +191,7 @@ class ScenarioRunner:
         for dep in self.dependencies:
             coordinator.add_dependency(dep)
 
-        schedule_scenario_events(scenario, coordinator)
+        self._schedule_events(scenario, coordinator)
 
         manifest = coordinator.run(scenario_hash=scenario.scenario_hash())
 
