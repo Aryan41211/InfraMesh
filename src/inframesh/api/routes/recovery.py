@@ -44,6 +44,7 @@ def _parse_resource(r: dict[str, Any]) -> RepairResource:
         skill=_parse_skill(r["skill"]),
         quantity=int(r.get("quantity", 1)),
         depot_id=r.get("depot_id"),
+        available_from_hours=float(r.get("available_from_hours", 0.0)),
     )
 
 
@@ -56,6 +57,9 @@ def _parse_task(t: dict[str, Any]) -> RepairTask:
         precedence_tasks=list(t.get("precedence_tasks", [])),
         asset_criticality=float(t.get("asset_criticality", 0.5)),
         failure_time_hours=float(t.get("failure_time_hours", 0.0)),
+        disruption_id=t.get("disruption_id"),
+        earliest_start_time_hours=t.get("earliest_start_time_hours"),
+        required_units=int(t.get("required_units", 1)),
     )
 
 
@@ -182,11 +186,14 @@ async def compare_policies(payload: dict[str, Any]) -> dict[str, Any]:
         policy_cls = _POLICY_FACTORIES[name]
         scheduler = Scheduler(
             policy=policy_cls(),
-            resources=resources,
+            resources=[
+                RepairResource.from_dict(resource.to_dict())
+                for resource in resources
+            ],
             depot_distances_km=depot_distances,
         )
         for task in tasks:
-            scheduler.add_task(task)
+            scheduler.add_task(RepairTask.from_dict(task.to_dict()))
         try:
             result = scheduler.schedule()
         except RuntimeError as exc:
