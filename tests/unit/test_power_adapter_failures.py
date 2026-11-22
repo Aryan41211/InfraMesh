@@ -17,8 +17,10 @@ reported accurately and never silently become successful results.
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 try:  # optional solver dependency
@@ -28,7 +30,37 @@ except ImportError:  # pragma: no cover - exercised only without pandapower
 
 from inframesh.adapters.base import AdapterValidationError
 from inframesh.adapters.power import PowerAdapter
+from inframesh.adapters.power.power_adapter import PowerSolverError
 from inframesh.domain.port import ConditionLifecycleState
+
+_SOLVER_BOUNDARY = "inframesh.adapters.power.power_adapter.run_solver_in_subprocess"
+
+
+_DEFAULT_OPTIONS = object()
+
+
+def _fake_solved_net(
+    *, converged: bool = True, options: object = _DEFAULT_OPTIONS
+):
+    """Return a tiny solved-network stub with all assessed fields present."""
+    return SimpleNamespace(
+        converged=converged,
+        _options=({"iterations": 3} if options is _DEFAULT_OPTIONS else options),
+        res_bus=pd.DataFrame({"vm_pu": [1.0, 1.02]}),
+        res_line=pd.DataFrame(),
+        res_trafo=pd.DataFrame(),
+        res_gen=pd.DataFrame({"p_mw": [10.0]}),
+        res_ext_grid=pd.DataFrame(),
+        load=pd.DataFrame({"p_mw": [10.0]}),
+        line=pd.DataFrame(),
+        gen=pd.DataFrame(),
+    )
+
+
+def _adapter_with_net(net):
+    adapter = PowerAdapter()
+    adapter._last_net = net
+    return adapter
 
 
 # ---------------------------------------------------------------------------
@@ -72,24 +104,110 @@ def test_run_power_flow_raises_when_pandapower_unavailable(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
 def test_power_flow_convergence_failure_propagates(monkeypatch):
-    """A pp.runpp() exception propagates as AdapterValidationError, never success."""
-    adapter = PowerAdapter()
+    """A solver exception at the isolated boundary never becomes success."""
+    adapter = _adapter_with_net(object())
 
-    # Build a real pandapower network so _last_net is not None.
-    net = pp.networks.case30()
-    adapter.build(net)
-
-    # Mock pp.runpp to raise, simulating a convergence failure.
-    def _failing_runpp(*args, **kwargs):
+    def _failing_boundary(func, net, timeout):
         raise RuntimeError("Newton-Raphson did not converge")
 
-    monkeypatch.setattr(pp, "runpp", _failing_runpp)
+    # pp.runpp executes in the child process, so patching pp.runpp in this
+    # process cannot affect step(). Patch the injectable boundary itself.
+    monkeypatch.setattr(_SOLVER_BOUNDARY, _failing_boundary)
 
     with pytest.raises(
-        AdapterValidationError, match="pandapower power flow failed"
-    ):
+        PowerSolverError, match="pandapower power flow failed"
+    ) as excinfo:
         adapter.step(0.0, 300)
+    assert excinfo.value.category == "solver_failed"
+
+
+# ---------------------------------------------------------------------------
+# Verified convergence gates and typed result failures
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_step_rejects_silent_non_convergence(monkeypatch):
+    """converged=False in a returned result is not healthy service."""
+    adapter = _adapter_with_net(_fake_solved_net(converged=False))
+    monkeypatch.setattr(
+        _SOLVER_BOUNDARY, lambda func, net, timeout: net
+    )
+
+    with pytest.raises(
+        PowerSolverError, match="result not verified"
+    ) as excinfo:
+        adapter.step(0.0, 300)
+
+    assert excinfo.value.category == "non_convergence"
+    assert adapter.service_availability() is None
+    assert adapter.get_power_flow_assessment().result_verified is False
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_step_rejects_none_solver_options(monkeypatch):
+    """``_options=None`` means no trustworthy solve, even if converged is true."""
+    adapter = _adapter_with_net(_fake_solved_net(options=None))
+    monkeypatch.setattr(
+        _SOLVER_BOUNDARY, lambda func, net, timeout: net
+    )
+
+    with pytest.raises(PowerSolverError) as excinfo:
+        adapter.step(0.0, 300)
+
+    assert excinfo.value.category == "invalid_result"
+    assert "solver_options_unavailable" in str(excinfo.value)
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_step_rejects_non_finite_bus_voltage(monkeypatch):
+    """NaN voltages must not become availability or resilience metrics."""
+    net = _fake_solved_net()
+    net.res_bus.loc[1, "vm_pu"] = float("nan")
+    adapter = _adapter_with_net(net)
+    monkeypatch.setattr(
+        _SOLVER_BOUNDARY, lambda func, net, timeout: net
+    )
+
+    with pytest.raises(PowerSolverError) as excinfo:
+        adapter.step(0.0, 300)
+
+    assert excinfo.value.category == "invalid_result"
+    assert "non_finite_bus_voltage" in str(excinfo.value)
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_step_records_time_and_advances_adapter_clock(monkeypatch):
+    """A verified step records wall-clock duration and coordinator time."""
+    adapter = _adapter_with_net(_fake_solved_net())
+
+    def _slow_boundary(func, net, timeout):
+        time.sleep(0.01)
+        return net
+
+    monkeypatch.setattr(_SOLVER_BOUNDARY, _slow_boundary)
+    result = adapter.step(600.0, 300)
+
+    assert result is adapter.last_result()
+    assert adapter.simulation_time == 600.0
+    assert adapter.timestep == 2
+    assessment = adapter.get_power_flow_assessment()
+    assert assessment.result_verified is True
+    assert assessment.step_duration_seconds >= 0.01
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_run_power_flow_rejects_malformed_result(monkeypatch):
+    """run_power_flow also fails closed on a malformed solver result."""
+    net = _fake_solved_net(options=None)
+    monkeypatch.setattr(pp, "runpp", lambda solved_net: None)
+
+    with pytest.raises(PowerSolverError) as excinfo:
+        PowerAdapter().run_power_flow(net)
+
+    assert excinfo.value.category == "invalid_result"
 
 
 # ---------------------------------------------------------------------------
