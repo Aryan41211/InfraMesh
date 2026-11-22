@@ -34,7 +34,12 @@ class DependencyResponse(str, Enum):
 
 @dataclass(frozen=True)
 class Dependency:
-    """Directed dependency: supplier service port -> consumer service port."""
+    """Directed dependency: supplier service port -> consumer service port.
+
+    ``enabled=False`` marks an explicitly disabled edge. It is distinct
+    from a dependency layer with no edges at all, which is reported as
+    not configured.
+    """
 
     dependency_id: DependencyId
     supplier_asset_id: AssetId
@@ -52,6 +57,7 @@ class Dependency:
     backup_endurance_hours: Optional[float] = None
     confidence: Optional[float] = None
     provenance: Provenance = Provenance.ASSUMED
+    enabled: bool = True
 
     def __post_init__(self) -> None:
         if not self.service_type or not self.service_type.strip():
