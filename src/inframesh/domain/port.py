@@ -129,8 +129,9 @@ class ConditionApplicationResult:
             verification.
         solver_executed: True if the hydraulic solver ran for the step in
             which this condition was applied.
-        solver_error_code: solver error code (0 = success, non-zero =
-            failure), or None when the solver did not run.
+        solver_error_code: WNTR result status code, or None when the solver
+            did not run. WNTR leaves this unset on success; ``0`` means
+            ``ResultsStatus.error`` and must never be read as success.
         effect_verified: True if a physical effect was assessed for this
             condition.
         effect_measure: hydraulic measurements used for the physical-effect
