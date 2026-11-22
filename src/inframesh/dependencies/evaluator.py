@@ -1,21 +1,27 @@
-"""Dependency evaluator — cascade propagation through service-port DAG.
+"""Dependency evaluator — authoritative cascade propagation through a DAG.
 
-Evaluates cross-sector dependencies in topological (DAG) order. Given
-service port availabilities and dependency edges, computes consumer
-availabilities using declared response functions, thresholds, delays,
-and backup endurance.
+This module owns the single dependency-evaluation implementation used by
+both the standalone :class:`DependencyEvaluator` and the simulation
+coordinator. It evaluates service-port dependencies in topological order,
+applies the declared response functions with fail/restore hysteresis,
+aggregates multiple suppliers with a caller-selected policy, and
+represents delays as scheduled changes.
 
-All evaluations are deterministic and produce a causal explanation for
-each affected consumer port.
+A caller supplies the supplier-read policy. The standalone evaluator keeps
+its historical deterministic placeholder of ``0.0`` for an unregistered
+supplier; the coordinator injects a fail-closed reader that aborts on
+missing or invalid supplier data. No availability policy is duplicated in
+the coordinator.
 """
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Callable, Mapping, Optional, Sequence
 
 from inframesh.domain.dependency import Dependency, DependencyResponse
-from inframesh.domain.graph import DependencyGraph, CycleError
+from inframesh.domain.graph import CycleError, DependencyGraph
 from inframesh.domain.ids import PortId
 from inframesh.domain.port import ServicePort
 from inframesh.domain.serialization import model_hash
@@ -90,21 +96,254 @@ class EvaluationResult:
     cycles_detected: bool = False
 
 
+@dataclass(frozen=True)
+class DependencyChange:
+    """One dependency decision produced by the authoritative engine.
+
+    ``target_availability`` is the aggregated target for the consumer port.
+    ``applied`` is False when the change was scheduled for a future time;
+    scheduled changes do not affect downstream evaluation until applied.
+    """
+
+    dependency: Dependency
+    supplier_availability: float
+    consumer_availability_before: float
+    target_availability: float
+    response_type: str
+    delay_seconds: float
+    effective_time: float
+    applied: bool
+    triggered: bool
+
+
+@dataclass(frozen=True)
+class DependencyEvaluationPass:
+    """Complete result of one dependency evaluation pass.
+
+    The caller commits ``availability`` and ``scheduled_changes`` only after
+    the pass completes, so a fail-closed supplier error cannot leave a
+    partially propagated state.
+    """
+
+    changes: list[DependencyChange]
+    availability: dict[PortId, float]
+    scheduled_changes: list[DependencyChange]
+
+
+SupplierReader = Callable[[PortId, Dependency], float]
+
+
+def _clamp_availability(value: float) -> float:
+    return max(0.0, min(1.0, value))
+
+
+def compute_dependency_target(
+    dependency: Dependency,
+    supplier_availability: float,
+    consumer_availability_before: float,
+) -> float:
+    """Compute one dependency's consumer target availability.
+
+    This is the single implementation of response functions, fail/restore
+    hysteresis and demand-to-capacity scaling. ``ASSUMED_CUSTOM`` intentionally
+    leaves the consumer unchanged because no quantitative mapping exists.
+    """
+    if dependency.response_function == DependencyResponse.ASSUMED_CUSTOM:
+        return _clamp_availability(consumer_availability_before)
+
+    if dependency.response_function == DependencyResponse.LINEAR:
+        ratio = 1.0
+        if dependency.capacity is not None and dependency.capacity.value > 0:
+            if dependency.nominal_demand is not None:
+                ratio = min(
+                    1.0,
+                    dependency.nominal_demand.value / dependency.capacity.value,
+                )
+        response = ResponseFunction(
+            response_type=ResponseType.LINEAR,
+            slope=ratio,
+            intercept=0.0,
+        )
+    elif dependency.response_function == DependencyResponse.STEP:
+        fail_threshold = dependency.fail_threshold
+        if fail_threshold is None:
+            fail_threshold = dependency.restore_threshold
+        if fail_threshold is None:
+            fail_threshold = 0.5
+        response = ResponseFunction(
+            response_type=ResponseType.STEP,
+            step_threshold=fail_threshold,
+        )
+    else:
+        response = ResponseFunction(response_type=ResponseType.PROPORTIONAL)
+
+    raw_target = response.evaluate(supplier_availability)
+    fail_threshold = dependency.fail_threshold
+    restore_threshold = dependency.restore_threshold
+
+    if fail_threshold is None and restore_threshold is None:
+        return _clamp_availability(raw_target)
+    if fail_threshold is not None and supplier_availability < fail_threshold:
+        return _clamp_availability(raw_target)
+    if restore_threshold is not None and supplier_availability >= restore_threshold:
+        return _clamp_availability(raw_target)
+    # Inside the hysteresis band: keep the current consumer state.
+    return _clamp_availability(consumer_availability_before)
+
+
+def evaluate_dependency_graph(
+    dependencies: Sequence[Dependency],
+    availability: Mapping[PortId, float],
+    *,
+    simulation_time: float = 0.0,
+    read_supplier: Optional[SupplierReader] = None,
+    aggregation: str = "last",
+) -> DependencyEvaluationPass:
+    """Evaluate all dependencies in deterministic topological order.
+
+    Changes are computed against a private working copy of ``availability``.
+    Immediate changes update that copy before downstream dependencies are
+    evaluated, which is what makes multi-hop propagation work. Delayed
+    changes are returned in ``scheduled_changes`` and do not affect the
+    working copy until the caller applies them.
+
+    ``aggregation`` selects how several dependencies targeting the same
+    consumer port are combined. ``"last"`` preserves the standalone
+    evaluator's historical last-write-wins contract; ``"min"`` implements the
+    coordinator's fail-safe rule that any supplier failure propagates.
+
+    Raises:
+        CycleError: if the dependency graph contains a cycle (ADR-006).
+        ValueError: if ``aggregation`` is not a supported policy.
+    """
+    if aggregation not in ("last", "min"):
+        raise ValueError(f"Unsupported aggregation policy: {aggregation!r}")
+    graph = DependencyGraph()
+    for dependency in dependencies:
+        graph.add_edge(
+            dependency.supplier_asset_id.value,
+            dependency.consumer_asset_id.value,
+            dependency.dependency_id.value,
+        )
+    order = graph.topological_order()
+
+    enabled = [dependency for dependency in dependencies if dependency.enabled]
+    if not enabled:
+        return DependencyEvaluationPass(
+            changes=[],
+            availability=dict(availability),
+            scheduled_changes=[],
+        )
+
+    def default_reader(port_id: PortId, _dependency: Dependency) -> float:
+        # Standalone compatibility: an unregistered supplier is a
+        # conservative zero, never an assumed healthy 1.0. Reads use the
+        # working copy so earlier DAG steps can propagate multi-hop.
+        return float(working.get(port_id, 0.0))
+
+    supplier_reader = read_supplier or default_reader
+    working = dict(availability)
+    changes: list[DependencyChange] = []
+    scheduled_changes: list[DependencyChange] = []
+
+    deps_by_consumer: dict[str, list[Dependency]] = defaultdict(list)
+    for dependency in enabled:
+        deps_by_consumer[dependency.consumer_asset_id.value].append(dependency)
+
+    for asset_id in order:
+        deps_by_port: dict[PortId, list[Dependency]] = defaultdict(list)
+        for dependency in deps_by_consumer.get(asset_id, []):
+            deps_by_port[dependency.consumer_port_id].append(dependency)
+
+        for consumer_port, port_dependencies in deps_by_port.items():
+            evaluated: list[DependencyChange] = []
+            for dependency in port_dependencies:
+                supplier_availability = supplier_reader(
+                    dependency.supplier_port_id, dependency
+                )
+                consumer_before = working.get(consumer_port, 1.0)
+                target = compute_dependency_target(
+                    dependency,
+                    supplier_availability,
+                    consumer_before,
+                )
+                evaluated.append(
+                    DependencyChange(
+                        dependency=dependency,
+                        supplier_availability=supplier_availability,
+                        consumer_availability_before=consumer_before,
+                        target_availability=_clamp_availability(target),
+                        response_type=dependency.response_function.value,
+                        delay_seconds=dependency.delay_seconds,
+                        effective_time=simulation_time + dependency.delay_seconds,
+                        applied=True,
+                        triggered=(
+                            abs(_clamp_availability(target) - consumer_before)
+                            > 1e-9
+                        ),
+                    )
+                )
+
+            if aggregation == "last":
+                # Historical standalone contract: the last dependency
+                # evaluated for a port wins.
+                chosen = evaluated[-1]
+                aggregated_target = chosen.target_availability
+            else:
+                # Coordinator contract: the most restrictive supplier wins.
+                aggregated_target = min(
+                    change.target_availability for change in evaluated
+                )
+                earliest = min(
+                    item.effective_time
+                    for item in evaluated
+                    if item.target_availability == aggregated_target
+                )
+                chosen = next(
+                    change
+                    for change in evaluated
+                    if change.target_availability == aggregated_target
+                    and change.effective_time == earliest
+                )
+            consumer_before = evaluated[0].consumer_availability_before
+            triggered = abs(aggregated_target - consumer_before) > 1e-9
+            should_schedule = triggered and chosen.delay_seconds > 0
+
+            if should_schedule:
+                scheduled_changes.append(chosen)
+                applied = False
+            else:
+                working[consumer_port] = aggregated_target
+                applied = True
+
+            for change in evaluated:
+                changes.append(
+                    DependencyChange(
+                        dependency=change.dependency,
+                        supplier_availability=change.supplier_availability,
+                        consumer_availability_before=consumer_before,
+                        target_availability=aggregated_target,
+                        response_type=change.response_type,
+                        delay_seconds=chosen.delay_seconds,
+                        effective_time=chosen.effective_time,
+                        applied=applied,
+                        triggered=triggered,
+                    )
+                )
+
+    return DependencyEvaluationPass(
+        changes=changes,
+        availability=working,
+        scheduled_changes=scheduled_changes,
+    )
+
+
 class DependencyEvaluator:
-    """Evaluates service-port dependencies in DAG order.
+    """Standalone service-port dependency evaluator.
 
-    The evaluator takes a set of service ports (with current
-    availabilities) and a set of dependency edges, and computes the
-    resulting consumer availabilities by propagating changes through
-    the dependency graph in topological order.
-
-    Design rules:
-    * Dependencies are evaluated in DAG order (supplier before consumer).
-    * Cycles are rejected (ADR-006).
-    * Each dependency carries explicit provenance; ASSUMED relationships
-      are flagged for sensitivity analysis.
-    * Backup endurance delays consumer impact when backup is available.
-    * Hysteresis (separate fail/restore thresholds) prevents chatter.
+    The class is a thin stateful adapter over
+    :func:`evaluate_dependency_graph`; all response, ordering, aggregation
+    and delay semantics are owned by that shared function.
     """
 
     def __init__(self) -> None:
@@ -151,34 +390,17 @@ class DependencyEvaluator:
     ) -> EvaluationResult:
         """Evaluate all dependencies and compute consumer availabilities.
 
-        Dependencies are processed in topological order. For each
-        dependency, the supplier's current availability is mapped
-        through the response function to produce the consumer's
-        new availability, subject to fail/restore hysteresis and
-        backup endurance.
-
-        Args:
-            trigger_asset_id: asset that initiated the disruption.
-            trigger_event: description of the triggering event.
-
-        Returns:
-            EvaluationResult with updated port availabilities and
-            cascade explanation.
-
-        Raises:
-            RuntimeError: if the dependency graph contains a cycle.
+        Cycles are reported through ``cycles_detected`` rather than raised,
+        preserving the standalone evaluator contract (ADR-006).
         """
-        # Build dependency graph and check for cycles (ADR-006)
-        dep_graph = DependencyGraph()
-        for dep in self.dependencies:
-            dep_graph.add_edge(
-                dep.supplier_asset_id.value,
-                dep.consumer_asset_id.value,
-                dep.dependency_id.value,
-            )
-
         try:
-            eval_order = dep_graph.topological_order()
+            evaluation_pass = evaluate_dependency_graph(
+                self.dependencies,
+                {
+                    PortId(port_id): availability
+                    for port_id, availability in self._port_availabilities.items()
+                },
+            )
         except CycleError:
             return EvaluationResult(
                 port_availabilities=dict(self._port_availabilities),
@@ -191,130 +413,65 @@ class DependencyEvaluator:
                 cycles_detected=True,
             )
 
-        # Snapshot availabilities before evaluation (for cascade explanation)
         availability_before = dict(self._port_availabilities)
+        self._port_availabilities = {
+            port_id.value: availability
+            for port_id, availability in evaluation_pass.availability.items()
+        }
 
         explanation = CascadeExplanation(
             trigger_asset_id=trigger_asset_id or "unknown",
             trigger_event=trigger_event,
         )
-
-        # Evaluate dependencies in topological order
-        asset_to_deps: dict[str, list[Dependency]] = {}
-        for dep in self.dependencies:
-            asset_to_deps.setdefault(dep.supplier_asset_id.value, []).append(dep)
-
-        for asset_id in eval_order:
-            # Find all dependencies where this asset is the supplier
-            for dep in asset_to_deps.get(asset_id, []):
-                self._evaluate_one_dependency(
-                    dep, availability_before, explanation
+        for change in evaluation_pass.changes:
+            if not change.triggered:
+                continue
+            dependency = change.dependency
+            fail_threshold = dependency.fail_threshold
+            restore_threshold = dependency.restore_threshold
+            below_fail = (
+                fail_threshold is not None
+                and change.supplier_availability < fail_threshold
+            )
+            above_restore = (
+                restore_threshold is not None
+                and change.supplier_availability >= restore_threshold
+            )
+            if below_fail:
+                reason = "supplier availability below fail threshold"
+            elif above_restore:
+                reason = "supplier availability at/above restore threshold"
+            else:
+                reason = "supplier availability changed"
+            explanation.add_step(
+                CascadeStep(
+                    dependency_id=dependency.dependency_id.value,
+                    supplier_asset_id=dependency.supplier_asset_id.value,
+                    consumer_asset_id=dependency.consumer_asset_id.value,
+                    supplier_port_id=dependency.supplier_port_id.value,
+                    consumer_port_id=dependency.consumer_port_id.value,
+                    supplier_availability_before=availability_before.get(
+                        dependency.supplier_port_id.value,
+                        change.supplier_availability,
+                    ),
+                    supplier_availability_after=change.supplier_availability,
+                    consumer_availability_before=change.consumer_availability_before,
+                    consumer_availability_after=change.target_availability,
+                    response_type=change.response_type,
+                    applied_delay_seconds=change.delay_seconds,
+                    reason=reason,
                 )
-
-        evaluation_hash = self._compute_hash()
+            )
 
         return EvaluationResult(
             port_availabilities=dict(self._port_availabilities),
             explanation=explanation,
-            evaluation_hash=evaluation_hash,
-            dependencies_evaluated=len(self.dependencies),
+            evaluation_hash=self._compute_hash(),
+            dependencies_evaluated=len(
+                [dependency for dependency in self.dependencies if dependency.enabled]
+            ),
             cycles_detected=False,
         )
-
-    def _evaluate_one_dependency(
-        self,
-        dep: Dependency,
-        availability_before: dict[str, float],
-        explanation: CascadeExplanation,
-    ) -> None:
-        """Evaluate a single dependency edge.
-
-        Maps supplier availability to consumer availability using the
-        response function, subject to fail/restore hysteresis and
-        backup endurance.
-        """
-        supplier_avail = self._port_availabilities.get(
-            dep.supplier_port_id.value, 0.0
-        )
-        consumer_avail = self._port_availabilities.get(
-            dep.consumer_port_id.value, 1.0
-        )
-
-        # Determine response function
-        if dep.response_function == DependencyResponse.LINEAR:
-            response = ResponseFunction(
-                response_type=ResponseType.LINEAR,
-                slope=1.0,
-                intercept=0.0,
-            )
-        elif dep.response_function == DependencyResponse.STEP:
-            response = ResponseFunction(
-                response_type=ResponseType.STEP,
-                step_threshold=dep.fail_threshold or 0.5,
-            )
-        elif dep.response_function == DependencyResponse.PROPORTIONAL:
-            response = ResponseFunction(
-                response_type=ResponseType.PROPORTIONAL
-            )
-        else:
-            # ASSUMED_CUSTOM: no quantitative mapping
-            response = ResponseFunction(
-                response_type=ResponseType.ASSUMED_CUSTOM
-            )
-
-        # Compute target availability from response function
-        target_avail = response.evaluate(supplier_avail)
-
-        # Apply fail/restore hysteresis
-        new_consumer_avail = consumer_avail
-        fail_threshold = dep.fail_threshold
-        restore_threshold = dep.restore_threshold
-
-        has_fail = fail_threshold is not None
-        has_restore = restore_threshold is not None
-
-        if not has_fail and not has_restore:
-            # No thresholds: always apply response function
-            new_consumer_avail = target_avail
-        elif has_fail and supplier_avail < fail_threshold:
-            # Supplier has failed: consumer drops to target availability
-            new_consumer_avail = target_avail
-        elif has_restore and supplier_avail >= restore_threshold:
-            # Supplier has recovered: consumer recovers to target
-            new_consumer_avail = target_avail
-        # If thresholds are set but supplier is between fail and restore,
-        # consumer keeps current state (hysteresis prevents chatter)
-
-        # Apply delay: if delay > 0, the change takes effect after
-        # the delay period. For simplicity in MVP, we apply it
-        # immediately but record the delay in the explanation.
-        # A full time-stepped implementation would queue the change.
-
-        # Only update if availability actually changed
-        if abs(new_consumer_avail - consumer_avail) > 1e-9:
-            step = CascadeStep(
-                dependency_id=dep.dependency_id.value,
-                supplier_asset_id=dep.supplier_asset_id.value,
-                consumer_asset_id=dep.consumer_asset_id.value,
-                supplier_port_id=dep.supplier_port_id.value,
-                consumer_port_id=dep.consumer_port_id.value,
-                supplier_availability_before=availability_before.get(
-                    dep.supplier_port_id.value, supplier_avail
-                ),
-                supplier_availability_after=supplier_avail,
-                consumer_availability_before=consumer_avail,
-                consumer_availability_after=new_consumer_avail,
-                response_type=dep.response_function.value,
-                applied_delay_seconds=dep.delay_seconds,
-                reason=(
-                    f"supplier availability {supplier_avail:.2f} "
-                    f"{'below fail threshold' if fail_threshold is not None and supplier_avail < fail_threshold else 'at/above restore threshold' if restore_threshold is not None and supplier_avail >= restore_threshold else 'unchanged'}"
-                ),
-            )
-            explanation.add_step(step)
-            self._port_availabilities[dep.consumer_port_id.value] = (
-                new_consumer_avail
-            )
 
     def _compute_hash(self) -> str:
         """Compute a hash of the current evaluation state."""
