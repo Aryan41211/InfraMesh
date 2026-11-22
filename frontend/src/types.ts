@@ -124,11 +124,15 @@ export interface SimulationDetail {
   service_history: ServiceHistoryEntry[];
 }
 
+/** Map response from GET /api/v1/assets/map. */
 export interface MapAsset {
-  id: string;
-  label: string;
+  asset_id: string;
   domain: string;
-  lat: number;
-  lng: number;
+  asset_type: string;
+  label: string;
   status: string;
+  provenance: string;
+  latitude: number | null;
+  longitude: number | null;
+  crs: 'EPSG:4326' | null;
 }
