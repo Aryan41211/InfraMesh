@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import type {
   Asset,
+  MapAsset,
   Scenario,
   ScenarioEvent,
   SimulationRun,
@@ -21,6 +22,8 @@ const api: AxiosInstance = axios.create({
 // Assets
 export const listAssets = (domain?: string) =>
   api.get<Asset[]>('/assets/', { params: domain ? { domain } : undefined });
+
+export const listMapAssets = () => api.get<MapAsset[]>('/assets/map');
 
 export const getAsset = (assetId: string) =>
   api.get<Asset>(`/assets/${assetId}`);
