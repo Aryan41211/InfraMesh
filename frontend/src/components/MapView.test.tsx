@@ -1,39 +1,65 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import maplibregl from 'maplibre-gl';
 import { MapView } from './MapView';
-import type { Asset } from '../types';
+import { queryKeys } from '../services/query';
+import type { MapAsset } from '../types';
 
 vi.mock('../services/api', () => ({
-  listAssets: vi.fn(),
+  listMapAssets: vi.fn(),
 }));
 
-// Completely self-contained maplibre-gl mock (no external variable references
-// to avoid vi.mock hoisting issues)
+// Self-contained MapLibre mock. The load handler is retained so tests can
+// move the component from "map loading" to "map ready" deterministically.
 vi.mock('maplibre-gl', () => {
+  const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
   const mockMap = {
-    on: vi.fn(),
+    on: vi.fn((event: string, ...args: unknown[]) => {
+      const handler =
+        typeof args[0] === 'function' ? args[0] : (args[1] as () => void);
+      (listeners[event] ||= []).push(handler as (...args: unknown[]) => void);
+      return mockMap;
+    }),
     off: vi.fn(),
     addSource: vi.fn(),
     addLayer: vi.fn(),
     removeLayer: vi.fn(),
     removeSource: vi.fn(),
     easeTo: vi.fn(),
+    getZoom: vi.fn(() => 11),
+    fitBounds: vi.fn(),
+    flyTo: vi.fn(),
+    resize: vi.fn(),
     remove: vi.fn(),
     getLayer: vi.fn(() => undefined),
     getSource: vi.fn(() => undefined),
   };
   const MapMock = vi.fn(() => mockMap);
   (MapMock as any).Map = MapMock;
+  (MapMock as any).__mockMap = mockMap;
+  (MapMock as any).__listeners = listeners;
   return {
     default: MapMock,
     Map: MapMock,
   };
 });
 
-import { listAssets } from '../services/api';
+import { listMapAssets } from '../services/api';
 
-const mockedListAssets = vi.mocked(listAssets);
+const mockedListMapAssets = vi.mocked(listMapAssets);
+
+interface MockMapAccess {
+  __mockMap: {
+    addSource: ReturnType<typeof vi.fn>;
+    addLayer: ReturnType<typeof vi.fn>;
+  };
+  __listeners: Record<string, Array<(...args: unknown[]) => void>>;
+}
+
+const mapMockAccess = maplibregl as unknown as MockMapAccess;
+const mockMap = mapMockAccess.__mockMap;
+const listeners = mapMockAccess.__listeners;
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -61,40 +87,73 @@ function mockResponse<T>(data: T) {
   } as any;
 }
 
-const mockAssets: Asset[] = [
-  {
-    asset_id: 'asset:power:bus_1',
-    domain: 'power',
-    asset_type: 'bus',
-    label: 'Bus 1',
-    status: 'active',
-    provenance: 'benchmark',
-    properties: { latitude: 18.52, longitude: 73.85 },
-  },
-  {
-    asset_id: 'asset:water:pump_1',
-    domain: 'water',
-    asset_type: 'pump',
-    label: 'Pump 1',
-    status: 'active',
-    provenance: 'benchmark',
-    properties: { latitude: 18.53, longitude: 73.86 },
-  },
-  {
+function makeAsset(overrides: Partial<MapAsset> = {}): MapAsset {
+  return {
     asset_id: 'asset:transport:node_1',
     domain: 'transport',
     asset_type: 'road_node',
     label: 'Node 1',
-    status: 'inactive',
+    status: 'active',
     provenance: 'synthetic',
-    properties: {}, // No lat/lng - should be filtered out
-  },
+    latitude: 18.52,
+    longitude: 73.85,
+    crs: 'EPSG:4326',
+    ...overrides,
+  };
+}
+
+const mockAssets: MapAsset[] = [
+  makeAsset({
+    asset_id: 'asset:transport:east',
+    label: 'East node',
+    latitude: 18.52,
+    longitude: 73.85,
+  }),
+  makeAsset({
+    asset_id: 'asset:transport:west',
+    label: 'West node',
+    latitude: 18.54,
+    longitude: 73.87,
+  }),
+  makeAsset({
+    asset_id: 'asset:power:bus_1',
+    domain: 'power',
+    asset_type: 'bus',
+    label: 'Bus without coordinates',
+    latitude: null,
+    longitude: null,
+    crs: null,
+  }),
+  makeAsset({
+    asset_id: 'asset:transport:invalid',
+    label: 'Invalid coordinates',
+    latitude: 999,
+    longitude: 73.86,
+  }),
 ];
+
+async function finishMapLoad() {
+  await act(async () => {
+    for (const handler of listeners.load ?? []) {
+      handler();
+    }
+  });
+}
+
+function latestAssetFeatures() {
+  const calls = mockMap.addSource.mock.calls.filter(
+    (call: unknown[]) => call[0] === 'assets'
+  );
+  if (calls.length === 0) return [];
+  return (calls[calls.length - 1][1] as { data: { features: unknown[] } }).data
+    .features;
+}
 
 describe('MapView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     queryClient.clear();
+    Object.keys(listeners).forEach((key) => delete listeners[key]);
   });
 
   afterEach(() => {
@@ -102,40 +161,40 @@ describe('MapView', () => {
   });
 
   it('renders the map container', async () => {
-    mockedListAssets.mockResolvedValue(mockResponse(mockAssets));
+    mockedListMapAssets.mockResolvedValue(mockResponse(mockAssets));
 
     renderMapView();
 
     expect(document.getElementById('maplibre-map')).toBeInTheDocument();
   });
 
-  it('shows loading state while map is loading', async () => {
-    mockedListAssets.mockResolvedValue(mockResponse(mockAssets));
+  it('shows loading state while the map is loading', async () => {
+    mockedListMapAssets.mockResolvedValue(mockResponse(mockAssets));
 
     renderMapView();
 
     expect(screen.getByText(/Loading map/)).toBeInTheDocument();
   });
 
-  it('shows loading state while assets are loading', async () => {
-    mockedListAssets.mockImplementation(() => new Promise(() => {}));
+  it('shows loading state while map assets are loading', async () => {
+    mockedListMapAssets.mockImplementation(() => new Promise(() => {}));
 
     renderMapView();
 
     expect(screen.getByText(/Loading map/)).toBeInTheDocument();
   });
 
-  it('handles asset list error gracefully', async () => {
-    mockedListAssets.mockRejectedValue(new Error('Server error'));
+  it('handles map asset load errors without crashing', async () => {
+    mockedListMapAssets.mockRejectedValue(new Error('Server error'));
 
     renderMapView();
 
-    // Component should not crash; map container should still render
     expect(document.getElementById('maplibre-map')).toBeInTheDocument();
+    expect(await screen.findByText('Server error')).toBeInTheDocument();
   });
 
-  it('reports asset load failures and retries through useAssets', async () => {
-    mockedListAssets
+  it('reports map asset failures and retries through useMapAssets', async () => {
+    mockedListMapAssets
       .mockRejectedValueOnce(new Error('Server error'))
       .mockResolvedValueOnce(mockResponse(mockAssets));
 
@@ -146,12 +205,12 @@ describe('MapView', () => {
     fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
 
     await waitFor(() => {
-      expect(mockedListAssets).toHaveBeenCalledTimes(2);
+      expect(mockedListMapAssets).toHaveBeenCalledTimes(2);
     });
   });
 
   it('renders Reset View button', async () => {
-    mockedListAssets.mockResolvedValue(mockResponse(mockAssets));
+    mockedListMapAssets.mockResolvedValue(mockResponse(mockAssets));
 
     renderMapView();
 
@@ -159,11 +218,104 @@ describe('MapView', () => {
   });
 
   it('calls Reset View button click without throwing', async () => {
-    mockedListAssets.mockResolvedValue(mockResponse(mockAssets));
+    mockedListMapAssets.mockResolvedValue(mockResponse(mockAssets));
 
     renderMapView();
 
     const resetButton = screen.getByText('Reset View');
     expect(() => fireEvent.click(resetButton)).not.toThrow();
+  });
+
+  it('renders markers only for assets with valid API coordinates', async () => {
+    mockedListMapAssets.mockResolvedValue(mockResponse(mockAssets));
+
+    renderMapView();
+    await finishMapLoad();
+
+    await waitFor(() => {
+      expect(latestAssetFeatures()).toHaveLength(2);
+    });
+
+    const features = latestAssetFeatures() as Array<{
+      id?: string;
+      properties: { id: string };
+      geometry: { coordinates: [number, number] };
+    }>;
+    const byId = new Map(features.map((f) => [f.properties.id, f]));
+    expect(byId.get('asset:transport:east')?.geometry.coordinates).toEqual([
+      73.85, 18.52,
+    ]);
+    expect(byId.get('asset:transport:west')?.geometry.coordinates).toEqual([
+      73.87, 18.54,
+    ]);
+    expect(byId.has('asset:power:bus_1')).toBe(false);
+    expect(byId.has('asset:transport:invalid')).toBe(false);
+    expect(mockMap.addLayer).toHaveBeenCalled();
+  });
+
+  it('does not create markers for assets without coordinates', async () => {
+    mockedListMapAssets.mockResolvedValue(
+      mockResponse([mockAssets[2], mockAssets[3]])
+    );
+
+    renderMapView();
+    await finishMapLoad();
+
+    await waitFor(() => {
+      expect(screen.getByText(/0 mappable of 2/)).toBeInTheDocument();
+    });
+    expect(mockMap.addSource).not.toHaveBeenCalled();
+  });
+
+  it('updates rendered markers when the asset query data changes', async () => {
+    mockedListMapAssets.mockResolvedValue(mockResponse(mockAssets));
+
+    renderMapView();
+    await finishMapLoad();
+
+    await waitFor(() => {
+      expect(latestAssetFeatures()).toHaveLength(2);
+    });
+
+    act(() => {
+      queryClient.setQueryData(queryKeys.mapAssets(), [
+        makeAsset({
+          asset_id: 'asset:transport:updated',
+          label: 'Updated node',
+          latitude: 18.6,
+          longitude: 73.9,
+        }),
+      ]);
+    });
+
+    await waitFor(() => {
+      expect(latestAssetFeatures()).toHaveLength(1);
+    });
+    expect(
+      (latestAssetFeatures() as Array<{ properties: { id: string } }>)[0]
+        .properties.id
+    ).toBe('asset:transport:updated');
+  });
+
+  it('does not derive marker coordinates from asset IDs', async () => {
+    mockedListMapAssets.mockResolvedValue(
+      mockResponse([
+        makeAsset({
+          asset_id: 'asset:18.99:73.99',
+          label: 'Coordinates only in ID',
+          latitude: null,
+          longitude: null,
+          crs: null,
+        }),
+      ])
+    );
+
+    renderMapView();
+    await finishMapLoad();
+
+    await waitFor(() => {
+      expect(screen.getByText(/0 mappable of 1/)).toBeInTheDocument();
+    });
+    expect(mockMap.addSource).not.toHaveBeenCalled();
   });
 });

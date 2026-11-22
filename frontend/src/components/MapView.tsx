@@ -1,7 +1,7 @@
 import { Component, useEffect, useRef, useState, useCallback } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
-import { useAssets } from '../services/query';
-import type { Asset } from '../types';
+import { useMapAssets } from '../services/query';
+import type { MapAsset } from '../types';
 import { assetsToGeoJsonFeatures } from './geoUtils';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -16,14 +16,17 @@ const DOMAIN_COLORS: Record<string, string> = {
 const DEFAULT_CENTER = [73.85, 18.52] as [number, number];
 const DEFAULT_ZOOM = 11;
 
-function hasCoordinates(asset: Asset): boolean {
-  const props = asset.properties as Record<string, unknown> | undefined;
+function hasCoordinates(asset: MapAsset): boolean {
   return (
-    !!props &&
-    typeof props.latitude === 'number' &&
-    Number.isFinite(props.latitude) &&
-    typeof props.longitude === 'number' &&
-    Number.isFinite(props.longitude)
+    asset.crs === 'EPSG:4326' &&
+    typeof asset.latitude === 'number' &&
+    Number.isFinite(asset.latitude) &&
+    asset.latitude >= -90 &&
+    asset.latitude <= 90 &&
+    typeof asset.longitude === 'number' &&
+    Number.isFinite(asset.longitude) &&
+    asset.longitude >= -180 &&
+    asset.longitude <= 180
   );
 }
 
@@ -77,12 +80,12 @@ export function MapView() {
 function MapViewContent() {
   const mapRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
-  const assetsRef = useRef<Asset[]>([]);
+  const assetsRef = useRef<MapAsset[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
   const [mapInitToken, setMapInitToken] = useState(0);
   const [selectedDomain, setSelectedDomain] = useState<string>('all');
-  const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
+  const [selectedAsset, setSelectedAsset] = useState<MapAsset | null>(null);
 
   const {
     data: assets = [],
@@ -90,7 +93,7 @@ function MapViewContent() {
     isError: assetsFailed,
     error: assetsError,
     refetch: refetchAssets,
-  } = useAssets();
+  } = useMapAssets();
 
   useEffect(() => {
     assetsRef.current = assets;
@@ -123,11 +126,7 @@ function MapViewContent() {
         if (mappableAssets.length > 0) {
           const bounds = new maplibregl.LngLatBounds();
           mappableAssets.forEach((asset) => {
-            const props = asset.properties as Record<string, unknown>;
-            bounds.extend([
-              props.longitude as number,
-              props.latitude as number,
-            ]);
+            bounds.extend([asset.longitude as number, asset.latitude as number]);
           });
           map.fitBounds(bounds, { padding: 50, duration: 0 });
         }
