@@ -5,11 +5,13 @@ Endpoints for creating, listing, and running scenarios.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy.exc import IntegrityError
 
+from inframesh.domain.provenance import Provenance
 from inframesh.scenarios.scenario import Scenario, ScenarioEvent, EventType
 from inframesh.scenarios.runner import ScenarioRunner
 from inframesh.persistence.database import SessionLocal
@@ -24,6 +26,24 @@ router = APIRouter()
 # Scenario metadata is also persisted durably via the repository.
 _scenarios: dict[str, Scenario] = {}
 runner = ScenarioRunner()
+
+
+def _parse_event(event_data: dict[str, Any]) -> ScenarioEvent:
+    """Parse a scenario event without dropping scheduling parameters."""
+    simulation_time = float(event_data["simulation_time"])
+    if not math.isfinite(simulation_time) or simulation_time < 0:
+        raise ValueError("simulation_time must be a finite non-negative number")
+    return ScenarioEvent(
+        event_id=str(event_data["event_id"]),
+        simulation_time=simulation_time,
+        event_type=EventType(event_data["event_type"]),
+        target_asset_id=str(event_data["target_asset_id"]),
+        target_port_id=event_data.get("target_port_id"),
+        parameters=dict(event_data.get("parameters") or {}),
+        provenance=Provenance(
+            event_data.get("provenance", Provenance.ASSUMED.value)
+        ),
+    )
 
 
 @router.get("/", response_model=list[dict[str, Any]])
@@ -51,10 +71,18 @@ async def create_scenario(scenario_data: dict[str, Any]) -> dict[str, Any]:
             version=scenario_data.get("version", "1.0"),
             title=scenario_data["title"],
             description=scenario_data.get("description", ""),
+            events=[
+                _parse_event(event)
+                for event in scenario_data.get("events", [])
+            ],
             horizon_seconds=scenario_data.get("horizon_seconds", 3600.0),
             macro_step_seconds=scenario_data.get("macro_step_seconds", 300.0),
+            seed=scenario_data.get("seed"),
+            provenance=Provenance(
+                scenario_data.get("provenance", Provenance.ASSUMED.value)
+            ),
         )
-    except (ValueError, KeyError) as exc:
+    except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
     if scenario.scenario_id in _scenarios:
@@ -125,6 +153,9 @@ async def get_scenario(scenario_id: str) -> dict[str, Any]:
                 "simulation_time": e.simulation_time,
                 "event_type": e.event_type.value,
                 "target_asset_id": e.target_asset_id,
+                "target_port_id": e.target_port_id,
+                "parameters": dict(e.parameters),
+                "provenance": e.provenance.value,
             }
             for e in events
         ],
@@ -141,13 +172,8 @@ async def add_scenario_event(
         raise HTTPException(status_code=404, detail="Scenario not found")
 
     try:
-        event = ScenarioEvent(
-            event_id=event_data["event_id"],
-            simulation_time=event_data["simulation_time"],
-            event_type=EventType(event_data["event_type"]),
-            target_asset_id=event_data["target_asset_id"],
-        )
-    except (ValueError, KeyError) as exc:
+        event = _parse_event(event_data)
+    except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
     scenario = _scenarios[scenario_id]
@@ -190,7 +216,10 @@ async def run_scenario(scenario_id: str) -> dict[str, Any]:
 
     scenario = _scenarios[scenario_id]
     runner.register_scenario(scenario)
-    result = runner.run_isolated(scenario_id)
+    try:
+        result = runner.run_isolated(scenario_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
     return {
         "scenario_id": result.scenario_id,
