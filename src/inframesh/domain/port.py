@@ -61,6 +61,23 @@ class ConditionLifecycleState(str, Enum):
     RESULT_UNAVAILABLE = "result_unavailable"
 
 
+class CouplingStatus(str, Enum):
+    """Outcome of a dependency or pump-coupling evaluation.
+
+    These states are deliberately distinct from
+    :class:`ConditionLifecycleState`: they describe whether a coupling was
+    configured, disabled, blocked by a missing supplier port, legitimately
+    blocked by an unavailable port, or successfully applied to a consumer.
+    A missing supplier port is never reported as a healthy availability.
+    """
+
+    NOT_CONFIGURED = "not_configured"
+    EXPLICITLY_DISABLED = "explicitly_disabled"
+    SUPPLIER_MISSING = "supplier_missing"
+    PORT_UNAVAILABLE = "port_unavailable"
+    SUCCESSFULLY_APPLIED = "successfully_applied"
+
+
 @dataclass(frozen=True)
 class ConditionApplicationResult:
     """Result of applying one operating condition to an adapter.
