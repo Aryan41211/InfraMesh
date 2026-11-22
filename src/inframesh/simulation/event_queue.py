@@ -80,6 +80,19 @@ class EventQueue:
             None,
         )
 
+    def remove(self, event_id: str) -> Optional[SimulationEvent]:
+        """Remove and return a queued event by ID, or None when absent.
+
+        The insertion counter is not rewound: removal must not change the
+        relative tie-breaking order of the remaining events.
+        """
+        for index, (_, _, _, event) in enumerate(self._heap):
+            if event.event_id == event_id:
+                _, _, _, removed = self._heap.pop(index)
+                heapq.heapify(self._heap)
+                return removed
+        return None
+
     def cancel(self, event_id: str) -> bool:
         """Mark a queued event cancelled.
 
