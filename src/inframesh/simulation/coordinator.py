@@ -15,13 +15,14 @@ import math
 import uuid
 from dataclasses import asdict, dataclass
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from inframesh.adapters.base import BaseAdapter
 from inframesh.coupling.contracts import PumpPowerDecision, PumpResponseModel
 from inframesh.coupling.pump_power import PumpPowerCoupling
-from inframesh.domain.dependency import Dependency, DependencyResponse
-from inframesh.domain.graph import DependencyGraph, CycleError
+from inframesh.dependencies.evaluator import evaluate_dependency_graph
+from inframesh.domain.dependency import Dependency
+from inframesh.domain.graph import CycleError, DependencyGraph
 from inframesh.domain.ids import AssetId, PortId
 from inframesh.domain.port import ConditionLifecycleState, CouplingStatus
 from inframesh.domain.provenance import Provenance
@@ -763,15 +764,19 @@ class SimulationCoordinator:
         *,
         kind: str,
         identifier: str,
+        source: Optional[Mapping[PortId, float]] = None,
     ) -> float:
         """Read a supplier port availability, failing closed when unusable.
 
         A port that was never reported by an adapter cannot be assumed
         healthy. Missing or malformed availability aborts the run and is
         recorded as ``SUPPLIER_MISSING`` rather than being converted to
-        the neutral value ``1.0``.
+        the neutral value ``1.0``. ``source`` lets the shared dependency
+        engine pass its working availability map so multi-hop propagation
+        is validated with the same fail-closed rules.
         """
-        if port_id not in self.port_availability:
+        availability_map = self.port_availability if source is None else source
+        if port_id not in availability_map:
             self._record_coupling_status(
                 kind,
                 identifier,
@@ -789,7 +794,7 @@ class SimulationCoordinator:
             )
             raise RuntimeError(self._last_error)
 
-        value = float(self.port_availability[port_id])
+        value = float(availability_map[port_id])
         if not math.isfinite(value) or not 0.0 <= value <= 1.0:
             self._record_coupling_status(
                 kind,
@@ -930,175 +935,101 @@ class SimulationCoordinator:
                 raise RuntimeError(self._last_error) from exc
 
     def _evaluate_dependencies(self) -> None:
-        """Evaluate dependency edges in DAG order.
+        """Evaluate dependency edges through the shared engine.
 
-        Dependencies are evaluated after all adapters have been called
-        at a macro boundary. Evaluation order follows the dependency
-        graph topological order (supplier before consumer), so that a
-        supplier's availability is propagated to its consumers before
-        those consumers are themselves evaluated as suppliers.
-
-        For each dependency, the supplier port's availability is read
-        from the port registry, the response function (proportional,
-        step, linear or assumed-custom) is applied, fail/restore
-        thresholds and hysteresis are enforced, and the resulting
-        consumer availability is recorded. Changes subject to
-        ``delay_seconds`` are scheduled as pending changes rather than
-        applied immediately.
-
-        When multiple suppliers feed the same consumer, the most
-        restrictive (minimum) supplier availability wins, so that any
-        supplier failure propagates to the consumer.
+        The coordinator supplies only context-specific policy: a fail-closed
+        supplier reader and minimum aggregation. DAG ordering, response
+        functions, hysteresis, multi-hop propagation and delay calculation
+        are owned by :func:`evaluate_dependency_graph`.
         """
         enabled_deps = [dep for dep in self.dependencies if dep.enabled]
         if not enabled_deps:
             return
 
-        dep_graph = DependencyGraph()
-        for dep in enabled_deps:
-            dep_graph.add_edge(
-                dep.supplier_asset_id.value,
-                dep.consumer_asset_id.value,
-                dep.dependency_id.value,
-            )
-
-        try:
-            order = dep_graph.topological_order()
-        except CycleError:
-            self.status = CoordinatorStatus.FAILED
-            raise
-
-        # Phase 1: compute target availability for each dependency in
-        # topological order (supplier before consumer).
-        targets: dict[PortId, float] = {}
-        for supplier_asset_id in order:
-            for dep in enabled_deps:
-                if dep.supplier_asset_id.value != supplier_asset_id:
-                    continue
-                target = self._compute_dependency_target(dep)
-                consumer_port = dep.consumer_port_id
-                # Multiple suppliers to one consumer: most restrictive
-                # (minimum) availability wins so any supplier failure
-                # propagates.
-                if consumer_port in targets:
-                    targets[consumer_port] = min(
-                        targets[consumer_port], target
-                    )
-                else:
-                    targets[consumer_port] = target
-
-        # Phase 2: apply all targets, recording evaluations and scheduling
-        # delayed changes.
-        for dep in enabled_deps:
-            consumer_port = dep.consumer_port_id
-            target = targets[consumer_port]
-            supplier_availability = self._supplier_availability(
-                dep.supplier_port_id,
+        def read_supplier(
+            port_id: PortId,
+            dependency: Dependency,
+            working: Mapping[PortId, float],
+        ) -> float:
+            availability = self._supplier_availability(
+                port_id,
                 kind="dependency",
-                identifier=dep.dependency_id.value,
+                identifier=dependency.dependency_id.value,
+                source=working,
             )
-            if supplier_availability <= 0.0:
+            if availability <= 0.0:
                 self._record_coupling_status(
                     "dependency",
-                    dep.dependency_id.value,
+                    dependency.dependency_id.value,
                     CouplingStatus.PORT_UNAVAILABLE,
-                    supplier_port_id=dep.supplier_port_id,
+                    supplier_port_id=port_id,
                     detail=(
                         "supplier port availability is zero; consumer "
                         "availability is reduced"
                     ),
                 )
-            consumer_availability_before = self.port_availability.get(
-                consumer_port, 1.0
-            )
-            target = max(0.0, min(1.0, target))
-            triggered = abs(target - consumer_availability_before) > 1e-9
+            return availability
 
-            # Record the evaluation regardless of whether availability
-            # changed.
+        try:
+            evaluation_pass = evaluate_dependency_graph(
+                self.dependencies,
+                self.port_availability,
+                simulation_time=self.simulation_time,
+                read_supplier=read_supplier,
+                aggregation="min",
+            )
+        except CycleError:
+            self.status = CoordinatorStatus.FAILED
+            raise
+
+        # Commit only after a complete pass. A fail-closed error therefore
+        # cannot leave a partially propagated availability registry.
+        self.port_availability.clear()
+        self.port_availability.update(evaluation_pass.availability)
+
+        # An applied change supersedes any older delayed decision for the
+        # same consumer port; a new delayed decision replaces the previous
+        # one so repeated evaluation at one instant cannot duplicate state.
+        superseded_ports = {
+            change.dependency.consumer_port_id
+            for change in evaluation_pass.changes
+            if change.applied and change.triggered
+        }
+        superseded_ports.update(
+            scheduled.dependency.consumer_port_id
+            for scheduled in evaluation_pass.scheduled_changes
+        )
+        if superseded_ports:
+            self._pending_changes = [
+                pending
+                for pending in self._pending_changes
+                if pending.consumer_port_id not in superseded_ports
+            ]
+
+        for scheduled in evaluation_pass.scheduled_changes:
+            self._pending_changes.append(
+                PendingChange(
+                    dependency_id=scheduled.dependency.dependency_id,
+                    consumer_port_id=scheduled.dependency.consumer_port_id,
+                    target_availability=scheduled.target_availability,
+                    effective_time=scheduled.effective_time,
+                )
+            )
+
+        for change in evaluation_pass.changes:
             self.dependency_evaluations.append(
                 DependencyEvaluation(
-                    dependency_id=dep.dependency_id,
+                    dependency_id=change.dependency.dependency_id,
                     simulation_time=self.simulation_time,
-                    supplier_availability=supplier_availability,
-                    consumer_availability_before=consumer_availability_before,
-                    consumer_availability_after=target,
-                    response_function=dep.response_function.value,
-                    triggered=triggered,
+                    supplier_availability=change.supplier_availability,
+                    consumer_availability_before=(
+                        change.consumer_availability_before
+                    ),
+                    consumer_availability_after=change.target_availability,
+                    response_function=change.response_type,
+                    triggered=change.triggered,
                 )
             )
-
-            # Apply immediately or schedule as a pending change if a delay
-            # is configured.
-            if triggered and dep.delay_seconds > 0:
-                self._pending_changes.append(
-                    PendingChange(
-                        dependency_id=dep.dependency_id,
-                        consumer_port_id=consumer_port,
-                        target_availability=target,
-                        effective_time=self.simulation_time + dep.delay_seconds,
-                    )
-                )
-            else:
-                self.port_availability[consumer_port] = target
-
-    def _compute_dependency_target(
-        self, dep: Dependency
-    ) -> float:
-        """Compute the target consumer availability for one dependency.
-
-        Reads supplier availability, applies the response function and
-        fail/restore thresholds with hysteresis. Returns the clamped
-        target availability in [0, 1].
-        """
-        supplier_availability = self._supplier_availability(
-            dep.supplier_port_id,
-            kind="dependency",
-            identifier=dep.dependency_id.value,
-        )
-        consumer_availability_before = self.port_availability.get(
-            dep.consumer_port_id, 1.0
-        )
-
-        # Determine the target consumer availability from the response
-        # function.
-        if dep.response_function == DependencyResponse.PROPORTIONAL:
-            target = supplier_availability
-        elif dep.response_function == DependencyResponse.STEP:
-            fail_threshold = (
-                dep.fail_threshold if dep.fail_threshold is not None else 0.0
-            )
-            restore_threshold = (
-                dep.restore_threshold
-                if dep.restore_threshold is not None
-                else 1.0
-            )
-            if supplier_availability < fail_threshold:
-                target = 0.0
-            elif supplier_availability >= restore_threshold:
-                target = 1.0
-            else:
-                # Inside the hysteresis band: maintain the previous
-                # consumer availability (no flip-flop at the boundary).
-                target = consumer_availability_before
-        elif dep.response_function == DependencyResponse.LINEAR:
-            # Consumer availability scales with supplier availability,
-            # capped by the demand-to-capacity ratio.
-            ratio = 1.0
-            if dep.capacity is not None and dep.capacity.value > 0:
-                if dep.nominal_demand is not None:
-                    ratio = min(
-                        1.0,
-                        dep.nominal_demand.value / dep.capacity.value,
-                    )
-            target = supplier_availability * ratio
-        else:
-            # DependencyResponse.ASSUMED_CUSTOM: no propagation model is
-            # available; the relationship is explicitly assumed and the
-            # consumer availability is left unchanged.
-            target = consumer_availability_before
-
-        return max(0.0, min(1.0, target))
 
     def _apply_pending_changes(self) -> None:
         """Apply pending changes whose delay has elapsed."""
