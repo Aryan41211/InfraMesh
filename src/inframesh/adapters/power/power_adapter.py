@@ -15,6 +15,7 @@ See adapters/power/README.md for installation and licensing requirements.
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass, replace
 from typing import Any, Optional
 
@@ -48,6 +49,19 @@ from inframesh.simulation.subprocess_isolation import (
     SubprocessTimeoutError,
     run_solver_in_subprocess,
 )
+
+class PowerSolverError(AdapterValidationError):
+    """Power-flow failure carrying a machine-readable category.
+
+    Categories distinguish solver availability, timeouts, solver exceptions,
+    non-convergence and malformed results. They never imply that a failed
+    run produced usable service data.
+    """
+
+    def __init__(self, category: str, message: str) -> None:
+        super().__init__(message)
+        self.category = category
+
 
 try:  # pandapower is an optional solver dependency
     import pandapower as pp  # type: ignore
@@ -586,17 +600,43 @@ class PowerAdapter(BaseAdapter):
             A :class:`PowerFlowAssessment` of the solved network.
 
         Raises:
-            AdapterValidationError: If pandapower is not installed.
+            AdapterValidationError: If pandapower is not installed, raises,
+                returns a non-converged solution, or produces an invalid
+                result structure.
         """
         if not PANDAPOWER_AVAILABLE:
-            raise AdapterValidationError(
+            raise PowerSolverError(
+                "solver_unavailable",
                 "pandapower is not installed. Cannot run power flow. "
-                "Install pandapower and re-run."
+                "Install pandapower and re-run.",
             )
-        pp.runpp(net)
+        started_at = time.perf_counter()
+        try:
+            pp.runpp(net)
+        except Exception as exc:
+            raise PowerSolverError(
+                "solver_failed", f"pandapower power flow failed: {exc}"
+            ) from exc
+        assessment = _assess_power_flow(net)
+        assessment.step_duration_seconds = time.perf_counter() - started_at
         self._last_net = net
-        self._last_assessment = _assess_power_flow(net)
-        return self._last_assessment
+        self._last_assessment = assessment
+        if not assessment.result_verified:
+            reason = (
+                assessment.invalid_result_reason
+                or assessment.error_message
+                or "unknown verification failure"
+            )
+            category = (
+                "non_convergence"
+                if assessment.invalid_result_reason == "non_convergence"
+                else "invalid_result"
+            )
+            raise PowerSolverError(
+                category,
+                f"pandapower power flow result not verified: {reason}",
+            )
+        return assessment
 
     def get_power_flow_assessment(self) -> Optional[PowerFlowAssessment]:
         """Return the last power-flow assessment, or None if not yet run."""
@@ -728,30 +768,58 @@ class PowerAdapter(BaseAdapter):
             AdapterValidationError: if pandapower is unavailable, no
                 network was built, or the power flow fails.
         """
-        if conditions is not None:
-            self.apply_operating_conditions(conditions)
+        # Advance the coordinator-owned clock and reset per-step condition
+        # tracking before solving. Without this, the adapter's recorded
+        # simulation_time/timestep remain stale after a coupled step.
+        super().step(simulation_time, macro_step_seconds, conditions)
         if not PANDAPOWER_AVAILABLE:
-            raise AdapterValidationError(
-                "pandapower is not installed. Cannot run power flow."
+            raise PowerSolverError(
+                "solver_unavailable",
+                "pandapower is not installed. Cannot run power flow.",
             )
         if self._last_net is None:
-            raise AdapterValidationError(
+            raise PowerSolverError(
+                "network_unavailable",
                 "No pandapower network available. Call build(net) or "
-                "run_power_flow(net) first."
+                "run_power_flow(net) first.",
             )
+        started_at = time.perf_counter()
         try:
             self._last_net = run_solver_in_subprocess(
                 _run_power_flow_in_subprocess, self._last_net, timeout=120.0
             )
-        except SubprocessTimeoutError:
-            raise AdapterValidationError(
-                f"pandapower power flow timed out at t={simulation_time}"
-            )
-        except Exception as exc:
-            raise AdapterValidationError(
-                f"pandapower power flow failed at t={simulation_time}: {exc}"
+        except SubprocessTimeoutError as exc:
+            raise PowerSolverError(
+                "solver_timeout",
+                f"pandapower power flow timed out at t={simulation_time}",
             ) from exc
-        self._last_assessment = _assess_power_flow(self._last_net)
+        except Exception as exc:
+            raise PowerSolverError(
+                "solver_failed",
+                f"pandapower power flow failed at t={simulation_time}: {exc}",
+            ) from exc
+        assessment = _assess_power_flow(self._last_net)
+        assessment.step_duration_seconds = time.perf_counter() - started_at
+        self._last_assessment = assessment
+        # A solver exit code or exception is not the only failure mode:
+        # ``converged`` can be stale and results can be malformed. Neither
+        # may be converted into healthy service availability.
+        if not assessment.result_verified:
+            reason = (
+                assessment.invalid_result_reason
+                or assessment.error_message
+                or "unknown verification failure"
+            )
+            category = (
+                "non_convergence"
+                if assessment.invalid_result_reason == "non_convergence"
+                else "invalid_result"
+            )
+            raise PowerSolverError(
+                category,
+                f"power flow result not verified at t={simulation_time}: "
+                f"{reason}",
+            )
         self._refresh_port_availability()
         return self._last_result
 
