@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -13,9 +14,11 @@ from inframesh.adapters.water.solver_execution import (
     WaterSolverFailureCategory,
     classify_solver_error_code,
     classify_solver_exception,
+    SolverRunDiagnostics,
     process_is_running,
     run_bounded_solver,
     run_water_solver,
+    run_water_solver_with_diagnostics,
 )
 from inframesh.simulation.subprocess_isolation import SubprocessTimeoutError
 
@@ -30,6 +33,24 @@ def _raise_execution_error() -> None:
 
 def _raise_non_convergence() -> None:
     raise RuntimeError("Simulation did not converge; maximum iterations reached")
+
+
+def _warn_and_return(value: str) -> str:
+    warnings.warn(
+        "Simulation did not converge; maximum iterations reached",
+        UserWarning,
+    )
+    return value
+
+
+def _warn_and_return_diagnostics(value: str) -> SolverRunDiagnostics:
+    with warnings.catch_warnings(record=True) as captured:
+        warnings.simplefilter("always")
+        result = _warn_and_return(value)
+    return SolverRunDiagnostics(
+        results=result,
+        warnings=tuple(str(item.message) for item in captured),
+    )
 
 
 def _record_pid_and_sleep(pid_path: str) -> None:
@@ -98,6 +119,29 @@ def test_run_bounded_solver_timeout_terminates_child_process(tmp_path):
     assert not cleanup.exists()
     assert "WNTR/EPANET" in str(error)
     assert "timeout_seconds=3.0" in str(error)
+
+
+def test_diagnostics_capture_injected_runner_warnings():
+    """Injected runners preserve warnings with identical diagnostics typing."""
+    sentinel = object()
+    diagnostics = run_water_solver_with_diagnostics(
+        sentinel, timeout=10.0, runner=_warn_and_return
+    )
+
+    assert diagnostics.results is sentinel
+    assert any("maximum iterations" in message for message in diagnostics.warnings)
+
+
+def test_bounded_diagnostics_capture_child_warnings():
+    """The spawn boundary returns child warnings with the solver result."""
+    diagnostics = run_water_solver_with_diagnostics(
+        "solver-result",
+        timeout=10.0,
+        solver_function=_warn_and_return_diagnostics,
+    )
+
+    assert diagnostics.results == "solver-result"
+    assert any("maximum iterations" in message for message in diagnostics.warnings)
 
 
 def test_injected_runner_timeout_is_classified():
