@@ -15,6 +15,7 @@ from typing import Optional
 from inframesh.adapters.base import AdapterResult, AdapterStatus
 from inframesh.domain.dependency import Dependency, DependencyResponse
 from inframesh.domain.ids import AssetId, DependencyId, PortId
+from inframesh.domain.port import PortDirection, ServicePort
 from inframesh.domain.provenance import Provenance
 from inframesh.domain.units import KILOWATT
 
@@ -38,7 +39,25 @@ class SimpleAdapter:
     def build(self, solver_input=None) -> AdapterResult:
         self.build_count += 1
         self.status = AdapterStatus.READY
-        self._last_result = AdapterResult(status=AdapterStatus.READY)
+        self._last_result = AdapterResult(
+            status=AdapterStatus.READY,
+            ports=[
+                ServicePort(
+                    port_id=PortId("port:a"),
+                    asset_id=AssetId("asset:a"),
+                    direction=PortDirection.PROVIDES,
+                    service_type="power",
+                    unit=KILOWATT,
+                ),
+                ServicePort(
+                    port_id=PortId("port:b"),
+                    asset_id=AssetId("asset:b"),
+                    direction=PortDirection.CONSUMES,
+                    service_type="power",
+                    unit=KILOWATT,
+                ),
+            ],
+        )
         return self._last_result
 
     def validate(self) -> bool:
