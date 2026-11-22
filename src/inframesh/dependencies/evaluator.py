@@ -147,6 +147,11 @@ def compute_dependency_target(
     This is the single implementation of response functions, fail/restore
     hysteresis and demand-to-capacity scaling. ``ASSUMED_CUSTOM`` intentionally
     leaves the consumer unchanged because no quantitative mapping exists.
+
+    When at least one threshold is declared, an absent fail threshold acts as
+    ``0.0`` and an absent restore threshold acts as ``1.0``. This preserves the
+    coordinator's one-sided threshold behaviour: a fail-only edge can still
+    recover at full supplier availability.
     """
     if dependency.response_function == DependencyResponse.ASSUMED_CUSTOM:
         return _clamp_availability(consumer_availability_before)
@@ -183,9 +188,12 @@ def compute_dependency_target(
 
     if fail_threshold is None and restore_threshold is None:
         return _clamp_availability(raw_target)
-    if fail_threshold is not None and supplier_availability < fail_threshold:
+
+    effective_fail = 0.0 if fail_threshold is None else fail_threshold
+    effective_restore = 1.0 if restore_threshold is None else restore_threshold
+    if supplier_availability < effective_fail:
         return _clamp_availability(raw_target)
-    if restore_threshold is not None and supplier_availability >= restore_threshold:
+    if supplier_availability >= effective_restore:
         return _clamp_availability(raw_target)
     # Inside the hysteresis band: keep the current consumer state.
     return _clamp_availability(consumer_availability_before)
@@ -198,6 +206,7 @@ def evaluate_dependency_graph(
     simulation_time: float = 0.0,
     read_supplier: Optional[SupplierReader] = None,
     aggregation: str = "last",
+    apply_delayed_immediately: bool = False,
 ) -> DependencyEvaluationPass:
     """Evaluate all dependencies in deterministic topological order.
 
@@ -212,21 +221,20 @@ def evaluate_dependency_graph(
     evaluator's historical last-write-wins contract; ``"min"`` implements the
     coordinator's fail-safe rule that any supplier failure propagates.
 
+    ``apply_delayed_immediately`` preserves the standalone evaluator's
+    historical no-clock behaviour: the delay is still recorded on each change,
+    but the availability is committed in this pass instead of being returned
+    as a scheduled change.
+
     Raises:
         CycleError: if the dependency graph contains a cycle (ADR-006).
         ValueError: if ``aggregation`` is not a supported policy.
     """
     if aggregation not in ("last", "min"):
         raise ValueError(f"Unsupported aggregation policy: {aggregation!r}")
-    graph = DependencyGraph()
-    for dependency in dependencies:
-        graph.add_edge(
-            dependency.supplier_asset_id.value,
-            dependency.consumer_asset_id.value,
-            dependency.dependency_id.value,
-        )
-    order = graph.topological_order()
 
+    # Explicitly disabled edges are absent from the evaluation DAG, so they
+    # cannot constrain ordering or introduce a cycle.
     enabled = [dependency for dependency in dependencies if dependency.enabled]
     if not enabled:
         return DependencyEvaluationPass(
@@ -234,6 +242,15 @@ def evaluate_dependency_graph(
             availability=dict(availability),
             scheduled_changes=[],
         )
+
+    graph = DependencyGraph()
+    for dependency in enabled:
+        graph.add_edge(
+            dependency.supplier_asset_id.value,
+            dependency.consumer_asset_id.value,
+            dependency.dependency_id.value,
+        )
+    order = graph.topological_order()
 
     def default_reader(
         port_id: PortId,
@@ -311,7 +328,11 @@ def evaluate_dependency_graph(
                 )
             consumer_before = evaluated[0].consumer_availability_before
             triggered = abs(aggregated_target - consumer_before) > 1e-9
-            should_schedule = triggered and chosen.delay_seconds > 0
+            should_schedule = (
+                triggered
+                and chosen.delay_seconds > 0
+                and not apply_delayed_immediately
+            )
 
             if should_schedule:
                 scheduled_changes.append(chosen)
@@ -395,7 +416,9 @@ class DependencyEvaluator:
         """Evaluate all dependencies and compute consumer availabilities.
 
         Cycles are reported through ``cycles_detected`` rather than raised,
-        preserving the standalone evaluator contract (ADR-006).
+        preserving the standalone evaluator contract (ADR-006). Delays are
+        recorded but applied immediately because this class has no clock or
+        pending-change queue.
         """
         try:
             evaluation_pass = evaluate_dependency_graph(
@@ -404,6 +427,7 @@ class DependencyEvaluator:
                     PortId(port_id): availability
                     for port_id, availability in self._port_availabilities.items()
                 },
+                apply_delayed_immediately=True,
             )
         except CycleError:
             return EvaluationResult(
