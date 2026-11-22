@@ -23,7 +23,7 @@ from inframesh.domain.port import (
 PUMP = "335"
 
 
-def _make_results(status_values, error_code=0, index=None):
+def _make_results(status_values, error_code=None, index=None):
     """Build a mock WNTR results object with a link-status DataFrame."""
     if index is None:
         index = [0, 3600]
@@ -89,10 +89,10 @@ def test_verify_pump_status_open_matches_expected():
         simulation_time=21600.0,
         timestep=6,
         configuration_state=True,
-        solver_error_code=0,
+        solver_error_code=None,
     )
     assert out.solver_executed is True
-    assert out.solver_error_code == 0
+    assert out.solver_error_code is None
     assert out.status_available is True
     assert out.status_series == [1, 1]
     assert out.timesteps == [21600.0, 25200.0]
@@ -115,7 +115,7 @@ def test_verify_pump_status_closed_matches_expected():
         simulation_time=0.0,
         timestep=0,
         configuration_state=False,
-        solver_error_code=0,
+        solver_error_code=None,
     )
     assert out.verification_passed is True
     assert out.solver_state is False
@@ -139,7 +139,7 @@ def test_verify_pump_status_mismatch_is_not_verified():
         simulation_time=0.0,
         timestep=0,
         configuration_state=False,
-        solver_error_code=0,
+        solver_error_code=None,
     )
     assert out.verification_passed is False
     assert out.solver_state is True
@@ -160,7 +160,7 @@ def test_verify_pump_status_partial_mismatch_across_timesteps():
         simulation_time=0.0,
         timestep=0,
         configuration_state=False,
-        solver_error_code=0,
+        solver_error_code=None,
     )
     assert out.verification_passed is False
     assert out.status_series == [0, 1, 0]
@@ -173,7 +173,47 @@ def test_verify_pump_status_partial_mismatch_across_timesteps():
 
 
 def test_verify_pump_status_solver_failed():
-    """Non-zero error_code => SOLVER_FAILED, never a successful verification."""
+    """WNTR error_code=0 (ResultsStatus.error) must never verify a condition."""
+    results = _make_results([1, 1], error_code=0)
+    out = verify_pump_status(
+        results=results,
+        wn=None,
+        link_name=PUMP,
+        expected_enabled=True,
+        simulation_time=0.0,
+        timestep=0,
+        configuration_state=True,
+        solver_error_code=0,
+    )
+    assert out.solver_executed is True
+    assert out.solver_error_code == 0
+    assert out.verification_passed is False
+    assert out.status_available is False
+    assert out.lifecycle_state == ConditionLifecycleState.SOLVER_FAILED
+    assert out.verification_level == 2
+    assert "solver_execution_error" in out.failure_reason
+
+
+def test_verify_pump_status_error_code_zero_with_non_convergence_warning():
+    """A WNTR non-convergence warning keeps the typed solver classification."""
+    results = _make_results([1, 1], error_code=0)
+    out = verify_pump_status(
+        results=results,
+        wn=None,
+        link_name=PUMP,
+        expected_enabled=True,
+        simulation_time=0.0,
+        timestep=0,
+        configuration_state=True,
+        solver_error_code=0,
+        solver_warnings=["Simulation did not converge; maximum iterations reached"],
+    )
+    assert out.lifecycle_state == ConditionLifecycleState.SOLVER_FAILED
+    assert "solver_non_convergence" in out.failure_reason
+
+
+def test_verify_pump_status_converged_code_one_matches_expected():
+    """WNTR code 1 (converged) is accepted without reversing the convention."""
     results = _make_results([1, 1], error_code=1)
     out = verify_pump_status(
         results=results,
@@ -185,13 +225,9 @@ def test_verify_pump_status_solver_failed():
         configuration_state=True,
         solver_error_code=1,
     )
-    assert out.solver_executed is True
     assert out.solver_error_code == 1
-    assert out.verification_passed is False
-    assert out.status_available is False
-    assert out.lifecycle_state == ConditionLifecycleState.SOLVER_FAILED
-    assert out.verification_level == 2
-    assert out.failure_reason is not None
+    assert out.verification_passed is True
+    assert out.lifecycle_state == ConditionLifecycleState.VERIFIED
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +238,7 @@ def test_verify_pump_status_solver_failed():
 def test_verify_pump_status_result_unavailable():
     """Missing status output => RESULT_UNAVAILABLE, not successful."""
     results = SimpleNamespace(
-        error_code=0,
+        error_code=None,
         link={"status": pd.DataFrame({"other": [1]}, index=[0])},
     )
     out = verify_pump_status(
@@ -213,7 +249,7 @@ def test_verify_pump_status_result_unavailable():
         simulation_time=0.0,
         timestep=0,
         configuration_state=True,
-        solver_error_code=0,
+        solver_error_code=None,
     )
     assert out.solver_executed is True
     assert out.status_available is False
@@ -235,7 +271,7 @@ def test_verify_pump_status_missing_link_column_is_unavailable():
         simulation_time=0.0,
         timestep=0,
         configuration_state=True,
-        solver_error_code=0,
+        solver_error_code=None,
     )
     assert out.lifecycle_state == ConditionLifecycleState.RESULT_UNAVAILABLE
 
