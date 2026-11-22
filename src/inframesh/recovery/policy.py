@@ -132,7 +132,8 @@ class FIFOPolicy(RecoveryPolicy):
         ready = [t for t in pending_tasks if t.is_ready(completed_task_ids)]
         if not ready:
             return None
-        ready.sort(key=lambda t: t.failure_time_hours)
+        # Stable tie-break: failure time, then task ID lexicographically.
+        ready.sort(key=lambda t: (t.failure_time_hours, t.task_id))
         return ready[0]
 
 
@@ -153,7 +154,8 @@ class ShortestDurationPolicy(RecoveryPolicy):
         ready = [t for t in pending_tasks if t.is_ready(completed_task_ids)]
         if not ready:
             return None
-        ready.sort(key=lambda t: t.duration_hours)
+        # Stable tie-break: duration, then task ID lexicographically.
+        ready.sort(key=lambda t: (t.duration_hours, t.task_id))
         return ready[0]
 
 
@@ -174,7 +176,9 @@ class CriticalityFirstPolicy(RecoveryPolicy):
         ready = [t for t in pending_tasks if t.is_ready(completed_task_ids)]
         if not ready:
             return None
-        ready.sort(key=lambda t: t.asset_criticality, reverse=True)
+        # Descending criticality, then ascending task ID; negate the numeric
+        # key so the secondary tie-break remains deterministic.
+        ready.sort(key=lambda t: (-t.asset_criticality, t.task_id))
         return ready[0]
 
 
@@ -211,11 +215,14 @@ class DependencyAwarePolicy(RecoveryPolicy):
                     count += 1 + count_downstream(dep, visited)
             return count
 
+        # Descending downstream count, then descending criticality, then
+        # ascending task ID. Negating numeric keys keeps the task-ID
+        # tie-break in ascending order instead of reversing it.
         ready.sort(
             key=lambda t: (
-                count_downstream(str(t.asset_id.value), set()),
-                t.asset_criticality,
-            ),
-            reverse=True,
+                -count_downstream(str(t.asset_id.value), set()),
+                -t.asset_criticality,
+                t.task_id,
+            )
         )
         return ready[0]
