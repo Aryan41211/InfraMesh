@@ -203,13 +203,19 @@ def compare_recovery_policies(
     policy_results: dict[PolicyType, ScheduleResult] = {}
 
     for policy in policies:
+        # Each policy needs fresh task/resource objects; the scheduler
+        # records assignments on both, so sharing them would contaminate
+        # the paired comparison.
         scheduler = Scheduler(
             policy=policy,
-            resources=scenario.resources,
+            resources=[
+                RepairResource.from_dict(resource.to_dict())
+                for resource in scenario.resources
+            ],
             depot_distances_km=scenario.depot_distances_km,
         )
         for task in scenario.tasks:
-            scheduler.add_task(task)
+            scheduler.add_task(RepairTask.from_dict(task.to_dict()))
         result = scheduler.schedule()
         policy_results[policy.policy_type] = result
 
