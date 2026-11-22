@@ -15,9 +15,9 @@ See adapters/water/README.md for installation and licensing requirements.
 from __future__ import annotations
 
 import copy
-import warnings
+import math
 from dataclasses import dataclass, field, replace
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from inframesh.domain.asset import Asset, AssetDomain, AssetType, AssetStatus
 from inframesh.domain.dependency import Dependency, DependencyResponse
@@ -49,6 +49,22 @@ from inframesh.adapters.water.hydraulic_assessment import (
     HydraulicAssessment,
     assess_hydraulics as _assess_hydraulics,
 )
+from inframesh.adapters.water.pump_overrides import (
+    PumpOverride,
+    PumpOverrideRegistry,
+    PumpOverrideSource,
+)
+from inframesh.adapters.water.solver_execution import (
+    WaterSolverFailureCategory,
+    WaterSolverError,
+    classify_solver_error_code,
+    run_water_solver_with_diagnostics,
+)
+from inframesh.adapters.water.solver_results import (
+    SolverStepAudit,
+    junction_port_availability,
+    validate_solver_step,
+)
 from inframesh.adapters.water.solver_verification import verify_pump_status
 
 try:  # WNTR is an optional solver dependency
@@ -60,37 +76,6 @@ except ImportError:  # pragma: no cover - depends on environment
     wntr = None  # type: ignore[assignment]
     WNTR_AVAILABLE = False
     WNTR_VERSION = None
-
-
-def _solver_status_name(error_code: Any) -> str:
-    """Return a readable WNTR result status for ``results.error_code``.
-
-    WNTR leaves ``error_code`` unset (``None``) when a run completes and
-    sets it to ``ResultsStatus.error == 0`` when a solve fails. Printing
-    the raw code alone is ambiguous ("error_code=0" reads like "no
-    error"), so diagnostics must name the status as well as the code.
-    """
-    if error_code is None:
-        return "converged (WNTR leaves error_code unset on success)"
-    if WNTR_AVAILABLE:
-        try:
-            return wntr.sim.results.ResultsStatus(int(error_code)).name
-        except (TypeError, ValueError):  # pragma: no cover - defensive
-            pass
-    return f"unrecognised code {error_code!r}"
-
-
-def _warning_messages(captured: Any) -> list[str]:
-    """Return readable messages from ``warnings.catch_warnings`` records."""
-    return [str(item.message) for item in captured]
-
-
-def _format_solver_warnings(messages: list[str]) -> str:
-    """Return a diagnostic suffix listing captured solver warnings."""
-    if not messages:
-        return ""
-    joined = " | ".join(messages)
-    return f"; solver warnings: {joined}"
 
 
 @dataclass
@@ -111,6 +96,7 @@ class WaterAdapterConfig:
         forced_link_status: link name -> ``"open"`` or ``"closed"``. Used
             to isolate a scenario pathway (for example, forcing an
             uncoupled source pump closed).
+        solver_timeout_seconds: hard timeout for each bounded WNTR solve.
     """
 
     macro_step_seconds: int = 300
@@ -122,6 +108,13 @@ class WaterAdapterConfig:
     pressure_exponent: float = 0.5
     remove_controls: bool = True
     forced_link_status: dict[str, str] = field(default_factory=dict)
+    solver_timeout_seconds: float = 120.0
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(float(self.solver_timeout_seconds)):
+            raise ValueError("solver_timeout_seconds must be finite")
+        if float(self.solver_timeout_seconds) <= 0.0:
+            raise ValueError("solver_timeout_seconds must be positive")
 
 
 class WaterAdapter(BaseAdapter):
@@ -139,9 +132,17 @@ class WaterAdapter(BaseAdapter):
     network.
     """
 
-    def __init__(self, config: Optional[WaterAdapterConfig] = None) -> None:
+    def __init__(
+        self,
+        config: Optional[WaterAdapterConfig] = None,
+        *,
+        solver_runner: Optional[Callable[[Any], Any]] = None,
+    ) -> None:
         super().__init__(config.__dict__ if config else None)
         self.config = config or WaterAdapterConfig()
+        # Injectable in-process runner for deterministic failure tests. The
+        # production default is a bounded spawn process.
+        self.solver_runner = solver_runner
         self._last_wn: Optional[Any] = None
         self._last_results: Optional[Any] = None
         self._last_assessment: Optional[HydraulicAssessment] = None
@@ -150,6 +151,8 @@ class WaterAdapter(BaseAdapter):
         self._tank_levels: dict[str, float] = {}
         self._pump_states: dict[str, bool] = {}
         self._link_overrides: dict[str, bool] = {}
+        self._pump_overrides = PumpOverrideRegistry()
+        self._effective_link_states: dict[str, Any] = {}
         self._pump_link_by_asset: dict[str, str] = {}
         self._pump_link_by_name: dict[str, str] = {}
         self._junction_name_by_port: dict[PortId, str] = {}
@@ -217,6 +220,8 @@ class WaterAdapter(BaseAdapter):
         self._tank_levels.clear()
         self._pump_states.clear()
         self._link_overrides.clear()
+        self._pump_overrides = PumpOverrideRegistry()
+        self._effective_link_states.clear()
         self._pump_link_by_asset.clear()
         self._pump_link_by_name.clear()
         self._junction_name_by_port.clear()
@@ -498,8 +503,16 @@ class WaterAdapter(BaseAdapter):
         self._pump_port_by_name.clear()
         self._pump_states.clear()
         self._link_overrides.clear()
+        self._pump_overrides = PumpOverrideRegistry()
+        self._effective_link_states.clear()
         self._service_availability = None
         self._template_wn = self._prepare_template(wn)
+        for link_name, status in self.config.forced_link_status.items():
+            self._pump_overrides.set_config(
+                link_name,
+                str(status).strip().lower() == "open",
+                simulation_time=0.0,
+            )
         self.supports_stepping = True
         self._tank_levels = {
             name: float(self._template_wn.get_node(name).init_level)
@@ -730,7 +743,19 @@ class WaterAdapter(BaseAdapter):
                 "WNTR is not installed. Cannot run hydraulics. "
                 "Install WNTR and re-run."
             )
-        results = wntr.sim.WNTRSimulator(wn).run_sim()
+        diagnostics = self._run_solver_with_diagnostics(wn)
+        results = diagnostics.results
+        self._last_solver_warnings = list(diagnostics.warnings)
+        error_code = getattr(results, "error_code", None)
+        solver_status = classify_solver_error_code(
+            error_code, self._last_solver_warnings
+        )
+        if solver_status is not WaterSolverFailureCategory.SUCCESS:
+            raise WaterSolverError(
+                solver_status,
+                f"WNTR status={error_code!r} at hydraulics assessment; "
+                "results cannot be assessed",
+            )
         self._last_wn = wn
         self._last_results = results
         self._last_assessment = _assess_hydraulics(
@@ -744,6 +769,14 @@ class WaterAdapter(BaseAdapter):
     def get_hydraulic_assessment(self) -> Optional[HydraulicAssessment]:
         """Return the last hydraulic assessment, or None if not yet run."""
         return self._last_assessment
+
+    def _run_solver_with_diagnostics(self, wn: Any) -> Any:
+        """Run WNTR through the bounded, injectable solver boundary."""
+        return run_water_solver_with_diagnostics(
+            wn,
+            timeout=self.config.solver_timeout_seconds,
+            runner=self.solver_runner,
+        )
 
     # ------------------------------------------------------------------
     # Coupled operation
@@ -844,36 +877,83 @@ class WaterAdapter(BaseAdapter):
                     "Pump operating condition must expose a boolean "
                     f"'enabled' attribute, got {type(condition).__name__}"
                 )
+            from wntr.network.elements import LinkStatus
+
+            configured_enabled = True
+            if self._template_wn is not None:
+                try:
+                    configured_enabled = (
+                        self._template_wn.get_link(link_name).initial_status
+                        == LinkStatus.Open
+                    )
+                except KeyError:
+                    configured_enabled = True
+            effective = self._pump_overrides.effective_state(
+                link_name,
+                self.simulation_time,
+                coupling_enabled=enabled,
+                configured_enabled=configured_enabled,
+            )
             self._pump_states[link_name] = enabled
+            self._effective_link_states[link_name] = effective
             consumed.add(key)
+
+            superseded = effective.source is not PumpOverrideSource.COUPLING
             self.record_condition_result(
                 condition_key=str(key),
                 condition_type="pump_power_enabled",
-                lifecycle_state=ConditionLifecycleState.APPLIED,
+                lifecycle_state=(
+                    ConditionLifecycleState.UNRESOLVED
+                    if superseded
+                    else ConditionLifecycleState.APPLIED
+                ),
                 expected_state=enabled,
+                actual_state=effective.enabled,
                 target_asset_id=link_name,
+                failure_reason=(
+                    f"superseded by {effective.source.value} override "
+                    f"(precedence={effective.precedence}, "
+                    f"provenance={effective.provenance})"
+                    if superseded
+                    else None
+                ),
                 simulation_time=self.simulation_time,
                 timestep=self.timestep,
             )
         self._consumed_condition_keys = consumed
 
-    def _apply_link_states(self, wn: Any) -> None:
-        """Apply pump decisions and exogenous link overrides to a step."""
+    def _apply_link_states(self, wn: Any, simulation_time: float) -> None:
+        """Apply governed link states with explicit override precedence."""
         from wntr.network.elements import LinkStatus
 
-        for link_name, enabled in self._pump_states.items():
-            wn.get_link(link_name).initial_status = (
-                LinkStatus.Open if enabled else LinkStatus.Closed
+        link_names = set(self._pump_states)
+        link_names.update(record.link_name for record in self._pump_overrides.records())
+        self._effective_link_states.clear()
+        for link_name in sorted(link_names):
+            link = wn.get_link(link_name)
+            configured_enabled = link.initial_status == LinkStatus.Open
+            state = self._pump_overrides.effective_state(
+                link_name,
+                simulation_time,
+                coupling_enabled=self._pump_states.get(link_name),
+                configured_enabled=configured_enabled,
             )
-        for link_name, enabled in self._link_overrides.items():
-            wn.get_link(link_name).initial_status = (
-                LinkStatus.Open if enabled else LinkStatus.Closed
+            link.initial_status = (
+                LinkStatus.Open if state.enabled else LinkStatus.Closed
             )
+            self._effective_link_states[link_name] = state
+        self._link_overrides = {
+            record.link_name: record.enabled
+            for record in self._pump_overrides.records()
+        }
 
     def _link_enabled(self, link_name: str) -> bool:
         """Return the effective service state of a link at the last step."""
         from wntr.network.elements import LinkStatus
 
+        state = self._effective_link_states.get(link_name)
+        if state is not None:
+            return bool(state.enabled)
         if link_name in self._link_overrides:
             return self._link_overrides[link_name]
         if link_name in self._pump_states:
@@ -956,46 +1036,17 @@ class WaterAdapter(BaseAdapter):
 
         return {"verified": verified, "measure": measure}
 
-    def _refresh_service(
-        self,
-        simulation_time: float,
-        macro_step_seconds: int,
-        wn: Any,
-        results: Any,
-    ) -> None:
-        """Update domain service availability and canonical port availability.
-
-        System service is the solver's delivered demand divided by the
-        demand required at the end of the step. It is a solver output, not
-        a synthetic pressure model. Junction port availability is binary:
-        a junction is available only when its solved pressure meets the
-        configured required pressure.
-        """
+    def _refresh_service(self, audit: SolverStepAudit) -> None:
+        """Update service state from an already-validated solver step."""
         result = self._last_result
         if result is None:
             return
-        junction_names = list(wn.junction_name_list)
-        last = len(results.node["demand"]) - 1
-        delivered = float(
-            results.node["demand"][junction_names].iloc[last].sum()
+        self._service_availability = audit.service_availability
+        availability: dict[PortId, float] = junction_port_availability(
+            audit,
+            self._junction_name_by_port,
+            self.config.required_pressure_m,
         )
-        required = sum(
-            float(wn.get_node(name).demand_timeseries_list.at(
-                simulation_time + macro_step_seconds
-            ))
-            for name in junction_names
-        )
-        self._service_availability = (
-            min(1.0, delivered / required) if required > 0.0 else 1.0
-        )
-
-        pressure = results.node["pressure"]
-        availability: dict[PortId, float] = {}
-        for port_id, junction_name in self._junction_name_by_port.items():
-            value = float(pressure[junction_name].iloc[last])
-            availability[port_id] = (
-                1.0 if value >= self.config.required_pressure_m else 0.0
-            )
         for link_name, port_id in self._pump_port_by_name.items():
             availability[port_id] = 1.0 if self._link_enabled(link_name) else 0.0
 
@@ -1035,7 +1086,38 @@ class WaterAdapter(BaseAdapter):
             raise AdapterValidationError(
                 f"Unknown water link in event: {link_name!r}"
             )
-        self._link_overrides[str(link_name)] = event_type == "repair_complete"
+        duration_seconds = parameters.get("override_duration_seconds")
+        if duration_seconds is not None:
+            try:
+                duration_seconds = float(duration_seconds)
+            except (TypeError, ValueError) as exc:
+                raise AdapterValidationError(
+                    "override_duration_seconds must be numeric, got "
+                    f"{duration_seconds!r}"
+                ) from exc
+        event_id = getattr(event, "event_id", None)
+        event_time = float(
+            getattr(event, "simulation_time", self.simulation_time)
+        )
+        if event_type == "water_disruption":
+            self._pump_overrides.set_disruption(
+                str(link_name),
+                event_time,
+                event_id=None if event_id is None else str(event_id),
+                duration_seconds=duration_seconds,
+            )
+        else:
+            self._pump_overrides.set_repair(
+                str(link_name),
+                event_time,
+                macro_step_seconds=self.config.macro_step_seconds,
+                event_id=None if event_id is None else str(event_id),
+                duration_seconds=duration_seconds,
+            )
+        self._link_overrides = {
+            record.link_name: record.enabled
+            for record in self._pump_overrides.records()
+        }
 
     def step(
         self,
@@ -1083,70 +1165,29 @@ class WaterAdapter(BaseAdapter):
         wn.options.time.hydraulic_timestep = step
         for tank_name, level in self._tank_levels.items():
             wn.get_node(tank_name).init_level = level
-        self._apply_link_states(wn)
+        self._apply_link_states(wn, simulation_time)
 
-        with warnings.catch_warnings(record=True) as captured:
-            # Capture WNTR non-convergence warnings instead of dropping
-            # them: they carry the solver's own explanation for the
-            # failure and are the primary evidence for classifying it.
-            warnings.simplefilter("always")
-            try:
-                results = wntr.sim.WNTRSimulator(wn).run_sim()
-            except Exception as exc:
-                self._last_solver_warnings = _warning_messages(captured)
-                detail = _format_solver_warnings(self._last_solver_warnings)
-                raise AdapterValidationError(
-                    f"WNTR simulation failed at t={simulation_time}: {exc}"
-                    f"{detail}"
-                ) from exc
-        self._last_solver_warnings = _warning_messages(captured)
-
-        # A WNTR run that cannot converge can still return a result object
-        # with zero rows. Verification, tank carry-over and service scoring
-        # all read the last row, so an empty result must be rejected here
-        # explicitly instead of failing later with an opaque pandas
-        # IndexError.
-        error_code = getattr(results, "error_code", None)
+        # WNTR runs behind a bounded spawn boundary. Warnings are captured
+        # in the child so solver evidence survives process isolation.
         try:
-            demand_rows = len(results.node["demand"])
-        except (AttributeError, KeyError, TypeError):
-            demand_rows = 0
-        if demand_rows == 0:
-            detail = _format_solver_warnings(self._last_solver_warnings)
-            raise AdapterValidationError(
-                "WNTR returned no hydraulic results at t="
-                f"{simulation_time} (error_code={error_code}, "
-                f"status={_solver_status_name(error_code)}); no service state "
-                f"can be derived for this macro step.{detail}"
-            )
+            diagnostics = self._run_solver_with_diagnostics(wn)
+        except WaterSolverError:
+            self._last_solver_warnings = []
+            raise
+        results = diagnostics.results
+        self._last_solver_warnings = list(diagnostics.warnings)
 
-        # A WNTR run that fails part-way through the macro step can return
-        # the rows solved before the failure. Those rows describe the start
-        # of the step, not its end, so carrying the last row forward would
-        # silently continue from a stale state and score the wrong demand.
-        # Only a complete, converged step (last solved offset == step) is a
-        # valid service state.
-        try:
-            solved_times = list(results.time)
-        except (AttributeError, TypeError):  # pragma: no cover - defensive
-            solved_times = []
-        last_solved_offset = float(solved_times[-1]) if solved_times else None
-        step_complete = (
-            error_code is None
-            and last_solved_offset is not None
-            and abs(last_solved_offset - float(step)) < 1e-6
+        # One validator owns WNTR status convention, step completeness and
+        # numerical policy. No invalid result can reach service scoring.
+        audit = validate_solver_step(
+            results=results,
+            wn=wn,
+            simulation_time=simulation_time,
+            step_seconds=step,
+            required_pressure_m=self.config.required_pressure_m,
+            solver_warnings=self._last_solver_warnings,
         )
-        if not step_complete:
-            detail = _format_solver_warnings(self._last_solver_warnings)
-            raise AdapterValidationError(
-                "WNTR did not complete the macro step at t="
-                f"{simulation_time}: error_code={error_code} "
-                f"(status={_solver_status_name(error_code)}), rows="
-                f"{demand_rows}, last solved offset="
-                f"{last_solved_offset!r}, expected offset={float(step)}. "
-                "Partial-step results are not a valid end-of-step service "
-                f"state.{detail}"
-            )
+        error_code = audit.error_code
 
         # Genuine solver-result verification: compare the time-indexed
         # solver output against the requested operating condition. The
@@ -1194,6 +1235,7 @@ class WaterAdapter(BaseAdapter):
                 timestep=self.timestep,
                 configuration_state=configuration_enabled,
                 solver_error_code=error_code,
+                solver_warnings=self._last_solver_warnings,
             )
 
             if svr.lifecycle_state == ConditionLifecycleState.SOLVER_FAILED:
@@ -1250,7 +1292,7 @@ class WaterAdapter(BaseAdapter):
             max_velocity_mps=3.0,
         )
         self._carry_tank_levels(wn, results)
-        self._refresh_service(simulation_time, macro_step_seconds, wn, results)
+        self._refresh_service(audit)
         return self._last_result
 
     def service_availability(self) -> Optional[float]:
@@ -1274,6 +1316,7 @@ class WaterAdapter(BaseAdapter):
             "tank_levels": dict(self._tank_levels),
             "pump_states": dict(self._pump_states),
             "link_overrides": dict(self._link_overrides),
+            "pump_overrides": self._pump_overrides.checkpoint(),
             "service_availability": self._service_availability,
         }
 
@@ -1293,6 +1336,24 @@ class WaterAdapter(BaseAdapter):
         self._tank_levels = dict(checkpoint.get("tank_levels", {}))
         self._pump_states = dict(checkpoint.get("pump_states", {}))
         self._link_overrides = dict(checkpoint.get("link_overrides", {}))
+        records = checkpoint.get("pump_overrides")
+        if records is None:
+            # Backward compatibility: old checkpoints only stored a boolean
+            # link map. Preserve the effective state with explicit
+            # configuration provenance rather than silently dropping it.
+            records = [
+                PumpOverride(
+                    link_name=link_name,
+                    enabled=bool(enabled),
+                    source=PumpOverrideSource.CONFIG,
+                    simulation_time=self._simulation_time,
+                    reason="legacy checkpoint link override",
+                    provenance="legacy_checkpoint",
+                ).as_dict()
+                for link_name, enabled in sorted(self._link_overrides.items())
+            ]
+        self._pump_overrides.restore(list(records))
+        self._effective_link_states.clear()
         self._service_availability = checkpoint.get("service_availability")
 
     def validate(self) -> bool:
