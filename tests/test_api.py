@@ -154,6 +154,88 @@ def test_get_nonexistent_scenario():
     assert response.status_code == 404
 
 
+def test_create_scenario_preserves_scheduled_events():
+    """Create stores supplied events, parameters and seed."""
+    scenario_data = {
+        "scenario_id": "scenario:p4b-create",
+        "title": "Prompt 4B scenario",
+        "description": "Events supplied at creation must execute",
+        "horizon_seconds": 600.0,
+        "macro_step_seconds": 300.0,
+        "seed": 17,
+        "events": [
+            {
+                "event_id": "evt:p4b-create-disruption",
+                "simulation_time": 150.0,
+                "event_type": "power_disruption",
+                "target_asset_id": "asset:line-1",
+                "parameters": {"element_type": "line", "element_key": "0"},
+                "provenance": "assumed",
+            }
+        ],
+    }
+
+    response = client.post("/api/v1/scenarios/", json=scenario_data)
+    assert response.status_code == 201
+
+    stored = client.get("/api/v1/scenarios/scenario:p4b-create").json()
+    assert stored["horizon_seconds"] == 600.0
+    assert stored["events"] == [
+        {
+            "event_id": "evt:p4b-create-disruption",
+            "simulation_time": 150.0,
+            "event_type": "power_disruption",
+            "target_asset_id": "asset:line-1",
+            "target_port_id": None,
+            "parameters": {"element_type": "line", "element_key": "0"},
+            "provenance": "assumed",
+        }
+    ]
+
+
+def test_add_scenario_event_preserves_parameters():
+    """Add-event endpoint keeps parameters needed by adapters."""
+    client.post(
+        "/api/v1/scenarios/",
+        json={
+            "scenario_id": "scenario:p4b-add",
+            "title": "Prompt 4B add event",
+            "description": "Parameters must survive add-event",
+            "horizon_seconds": 600.0,
+        },
+    )
+    response = client.post(
+        "/api/v1/scenarios/scenario:p4b-add/events",
+        json={
+            "event_id": "evt:p4b-add-repair",
+            "simulation_time": 450.0,
+            "event_type": "repair_complete",
+            "target_asset_id": "asset:line-1",
+            "target_port_id": "port:line-1",
+            "parameters": {"element_type": "line", "element_index": 0},
+            "provenance": "observed",
+        },
+    )
+    assert response.status_code == 200
+
+    stored = client.get("/api/v1/scenarios/scenario:p4b-add").json()
+    assert stored["events"][0]["parameters"] == {
+        "element_type": "line",
+        "element_index": 0,
+    }
+    assert stored["events"][0]["target_port_id"] == "port:line-1"
+    assert stored["events"][0]["provenance"] == "observed"
+
+
+def test_run_scenario_executes_supplied_events():
+    """Scenario run counts coordinator-scheduled events."""
+    response = client.post("/api/v1/scenarios/scenario:p4b-create/run")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["scenario_id"] == "scenario:p4b-create"
+    assert data["events_processed"] == 5
+
+
 # ---------------------------------------------------------------------------
 # Simulation routes
 # ---------------------------------------------------------------------------
