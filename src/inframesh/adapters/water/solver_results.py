@@ -53,6 +53,17 @@ def _get(mapping: Any, key: str) -> Any:
         return getattr(mapping, key, None)
 
 
+def _solver_status_name(error_code: Any) -> str:
+    """Return WNTR's result-status name without importing the solver."""
+    if error_code is None:
+        return "converged (error_code unset on success)"
+    try:
+        code = int(error_code)
+    except (TypeError, ValueError):
+        return f"unrecognised code {error_code!r}"
+    return {0: "error", 1: "converged"}.get(code, f"unrecognised code {code}")
+
+
 def _messages(warnings: Iterable[Any]) -> list[str]:
     return [str(item) for item in warnings if item is not None]
 
@@ -117,9 +128,10 @@ def validate_solver_step(
     if solver_status is not WaterSolverFailureCategory.SUCCESS:
         raise WaterSolverError(
             solver_status,
-            f"WNTR solver status is {solver_status.value} at t="
-            f"{simulation_time} (error_code={error_code}); solver output "
-            f"cannot be scored.{suffix}",
+            f"WNTR status={_solver_status_name(error_code)} "
+            f"({solver_status.value}) at t={simulation_time} "
+            f"(error_code={error_code}); solver output cannot be scored."
+            f"{suffix}",
         )
 
     node_results = _get(results, "node")
