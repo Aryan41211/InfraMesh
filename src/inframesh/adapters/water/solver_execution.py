@@ -22,6 +22,8 @@ import multiprocessing
 import os
 import pickle
 import traceback
+import warnings
+from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
@@ -52,6 +54,14 @@ class WaterSolverFailureCategory(str, Enum):
     INVALID_OUTPUT = "invalid_solver_output"
     MISSING_RESULT = "missing_solver_result"
     SUCCESS = "success"
+
+
+@dataclass(frozen=True)
+class SolverRunDiagnostics:
+    """Solver results plus the warnings emitted while producing them."""
+
+    results: Any
+    warnings: tuple[str, ...] = ()
 
 
 class WaterSolverError(AdapterValidationError):
@@ -323,6 +333,92 @@ def run_water_solver(
         return runner(wn)
     except WaterSolverError:
         raise
+    except BaseException as exc:
+        raise WaterSolverError(
+            classify_solver_exception(exc),
+            str(exc),
+            solver_name=solver_name,
+            timeout_seconds=timeout,
+        ) from exc
+    finally:
+        _cleanup_paths(cleanup_paths)
+
+
+def _run_wntr_simulation_captured(wn: Any) -> SolverRunDiagnostics:
+    """Run WNTR in a child and return results with child-emitted warnings."""
+    import wntr
+
+    with warnings.catch_warnings(record=True) as captured:
+        warnings.simplefilter("always")
+        results = wntr.sim.WNTRSimulator(wn).run_sim()
+    return SolverRunDiagnostics(
+        results=results,
+        warnings=tuple(str(item.message) for item in captured),
+    )
+
+
+def run_water_solver_with_diagnostics(
+    wn: Any,
+    *,
+    timeout: float = DEFAULT_WATER_SOLVER_TIMEOUT_SECONDS,
+    runner: Optional[Callable[[Any], Any]] = None,
+    solver_function: Callable[[Any], SolverRunDiagnostics] = (
+        _run_wntr_simulation_captured
+    ),
+    solver_name: str = SOLVER_NAME,
+    cleanup_paths: Iterable[Path | str] = (),
+) -> SolverRunDiagnostics:
+    """Run one WNTR solve and preserve solver warnings as typed evidence.
+
+    The real boundary captures warnings inside the child process so they
+    survive process isolation. An injected runner runs in-process for
+    deterministic failure tests but receives identical classification.
+    ``solver_function`` is injectable so the spawn boundary itself can be
+    tested without requiring a WNTR network.
+    """
+    if runner is None:
+        try:
+            return run_bounded_solver(
+                solver_function,
+                wn,
+                timeout=timeout,
+                solver_name=solver_name,
+                cleanup_paths=cleanup_paths,
+            )
+        except WaterSolverError:
+            raise
+        except SubprocessTimeoutError as exc:
+            raise WaterSolverError(
+                WaterSolverFailureCategory.TIMEOUT,
+                str(exc),
+                solver_name=solver_name,
+                timeout_seconds=timeout,
+            ) from exc
+        except BaseException as exc:
+            raise WaterSolverError(
+                classify_solver_exception(exc),
+                str(exc),
+                solver_name=solver_name,
+                timeout_seconds=timeout,
+            ) from exc
+
+    try:
+        with warnings.catch_warnings(record=True) as captured:
+            warnings.simplefilter("always")
+            results = runner(wn)
+        return SolverRunDiagnostics(
+            results=results,
+            warnings=tuple(str(item.message) for item in captured),
+        )
+    except WaterSolverError:
+        raise
+    except SubprocessTimeoutError as exc:
+        raise WaterSolverError(
+            WaterSolverFailureCategory.TIMEOUT,
+            str(exc),
+            solver_name=solver_name,
+            timeout_seconds=timeout,
+        ) from exc
     except BaseException as exc:
         raise WaterSolverError(
             classify_solver_exception(exc),
