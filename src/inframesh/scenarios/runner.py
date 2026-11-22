@@ -22,6 +22,7 @@ from inframesh.simulation.coordinator import (
 )
 
 from .scenario import Scenario, ScenarioRun
+from .scheduling import schedule_scenario_events
 
 
 @dataclass
@@ -82,6 +83,10 @@ class ScenarioRunner:
         for name, adapter in self.adapters.items():
             coordinator.register_adapter(name, adapter)
 
+        # Scenario events are scheduled on the coordinator clock, not run by
+        # a second scenario event loop.
+        schedule_scenario_events(scenario, coordinator)
+
         manifest = coordinator.run(scenario_hash=scenario.scenario_hash())
 
         # Build port availabilities from adapter results
@@ -133,6 +138,8 @@ class ScenarioRunner:
 
         for dep in self.dependencies:
             coordinator.add_dependency(dep)
+
+        schedule_scenario_events(scenario, coordinator)
 
         manifest = coordinator.run(scenario_hash=scenario.scenario_hash())
 
