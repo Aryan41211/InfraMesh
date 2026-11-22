@@ -10,13 +10,25 @@ All relationships carry explicit provenance; unsupported relationships
 are labelled ASSUMED.
 """
 
-from .evaluator import DependencyEvaluator, EvaluationResult, CascadeExplanation
+from .evaluator import (
+    CascadeExplanation,
+    DependencyChange,
+    DependencyEvaluationPass,
+    DependencyEvaluator,
+    EvaluationResult,
+    compute_dependency_target,
+    evaluate_dependency_graph,
+)
 from .response import ResponseFunction, ResponseType
 
 __all__ = [
     "DependencyEvaluator",
     "EvaluationResult",
     "CascadeExplanation",
+    "DependencyChange",
+    "DependencyEvaluationPass",
+    "compute_dependency_target",
+    "evaluate_dependency_graph",
     "ResponseFunction",
     "ResponseType",
 ]
