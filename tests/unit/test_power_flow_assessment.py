@@ -358,7 +358,13 @@ def test_assess_power_flow_rejects_non_mapping_options():
     assert a.invalid_result_reason == "solver_options_unavailable"
 
 
-def test_assess_power_flow_rejects_nan_bus_voltage():
+def test_assess_power_flow_records_partial_nan_bus_voltage_as_deenergized():
+    """A missing voltage is an unserved bus, not a malformed solve.
+
+    Pandapower reports NaN voltage for an islanded bus. At least one finite
+    voltage proves the solve is usable; the missing entry must never be used
+    as a service value and is recorded for availability scoring as zero.
+    """
     net = SimpleNamespace(
         converged=True,
         _options={"iterations": 5},
@@ -372,8 +378,75 @@ def test_assess_power_flow_rejects_nan_bus_voltage():
         gen=pd.DataFrame(),
     )
     a = assess_power_flow(net)
+    assert a.result_verified is True
+    assert a.invalid_result_reason is None
+    assert a.deenergized_buses == [1]
+    assert a.max_voltage_pu == pytest.approx(1.0)
+    assert a.min_voltage_pu == pytest.approx(1.0)
+
+
+def test_assess_power_flow_rejects_all_non_finite_bus_voltages():
+    """A solve with no finite bus voltage cannot support service scoring."""
+    net = SimpleNamespace(
+        converged=True,
+        _options={"iterations": 5},
+        res_bus=pd.DataFrame({"vm_pu": [float("nan"), float("nan")]}),
+        res_line=pd.DataFrame(),
+        res_trafo=pd.DataFrame(),
+        res_gen=pd.DataFrame(),
+        res_ext_grid=pd.DataFrame(),
+        line=pd.DataFrame(),
+        load=pd.DataFrame(),
+        gen=pd.DataFrame(),
+    )
+    a = assess_power_flow(net)
     assert a.result_verified is False
     assert a.invalid_result_reason == "non_finite_bus_voltage"
+
+
+def test_assess_power_flow_rejects_infinite_bus_voltage():
+    """Infinity is malformed data, not a de-energized bus."""
+    net = SimpleNamespace(
+        converged=True,
+        _options={"iterations": 5},
+        res_bus=pd.DataFrame({"vm_pu": [1.0, float("inf")]}),
+        res_line=pd.DataFrame(),
+        res_trafo=pd.DataFrame(),
+        res_gen=pd.DataFrame(),
+        res_ext_grid=pd.DataFrame(),
+        line=pd.DataFrame(),
+        load=pd.DataFrame(),
+        gen=pd.DataFrame(),
+    )
+    a = assess_power_flow(net)
+    assert a.result_verified is False
+    assert a.invalid_result_reason == "non_finite_bus_voltage"
+
+
+@pytest.mark.skipif(pp is None, reason="pandapower not installed")
+def test_islanded_bus_is_deenergized_not_malformed():
+    """Line 12 outage islands bus 10; its NaN voltage scores zero service."""
+    net = pn.case30()
+    pp.create_load(
+        net, bus=10, p_mw=0.32913, q_mvar=0.1082, name="pump_335"
+    )
+    net.line.at[12, "in_service"] = False
+    adapter = PowerAdapter()
+    adapter.build(net)
+
+    assessment = adapter.run_power_flow(net)
+
+    assert assessment.result_verified is True
+    assert 10 in assessment.deenergized_buses
+    port_id = adapter.bus_power_port(10)
+    assert port_id is not None
+    assert adapter._last_result is not None
+    port = next(
+        item
+        for item in adapter._last_result.ports
+        if item.port_id == port_id
+    )
+    assert port.availability == 0.0
 
 
 # ---------------------------------------------------------------------------
