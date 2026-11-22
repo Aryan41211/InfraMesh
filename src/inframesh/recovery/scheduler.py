@@ -4,19 +4,26 @@ Assigns repair resources to repair tasks according to a selected policy,
 producing a feasible repair schedule. Travel time between depots is
 approximated using a distance/speed model.
 
-Gate: feasible schedules and paired comparison under fixed resources.
+The scheduler is a planning component: it emits deterministic
+:class:`RepairSchedule` records using simulation time (hours since t0).
+Runtime execution is driven by the Prompt 4B coordinator clock and event
+queue; this class never reads wall-clock time.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Optional
 
 from .policy import (
-    RecoveryPolicy,
+    CriticalityFirstPolicy,
+    DependencyAwarePolicy,
+    FIFOPolicy,
     PolicyResult,
-    RepairSchedule,
     PolicyType,
+    RecoveryPolicy,
+    RepairSchedule,
+    ShortestDurationPolicy,
 )
 from .repair_resource import RepairResource, travel_time_hours
 from .repair_task import RepairTask, RepairStatus
@@ -29,10 +36,10 @@ class ScheduleResult:
     Attributes:
         policy_type: policy used.
         policy_result: detailed policy result with schedules.
-        makespan_hours: time to complete all tasks.
-        total_downtime_hours: sum of downtime across all assets.
+        makespan_hours: simulation time to complete all tasks.
+        total_downtime_hours: sum of asset downtime in asset-hours.
         resource_utilization: fraction of time each resource was busy.
-        all_tasks_completed: True if all tasks were scheduled.
+        all_tasks_completed: True if all tasks were scheduled and completed.
     """
 
     policy_type: PolicyType
@@ -43,16 +50,22 @@ class ScheduleResult:
     all_tasks_completed: bool
 
 
+_POLICY_FACTORIES: dict[PolicyType, type[RecoveryPolicy]] = {
+    PolicyType.FIFO: FIFOPolicy,
+    PolicyType.SHORTEST_DURATION: ShortestDurationPolicy,
+    PolicyType.CRITICALITY_FIRST: CriticalityFirstPolicy,
+    PolicyType.DEPENDENCY_AWARE: DependencyAwarePolicy,
+}
+
+
 class Scheduler:
     """Schedules repair tasks onto resources using a recovery policy.
 
-    The scheduler advances simulation time in discrete steps. At each
-    step, it identifies ready tasks (precedence complete) and assigns
-    them to idle resources according to the policy. Repair durations
-    include travel time from the resource's depot to the task asset.
-
-    The schedule is deterministic: given the same tasks, resources,
-    and policy, the same schedule is produced.
+    The scheduler advances simulation time in event-driven steps. At each
+    step, it completes finished assignments, identifies ready tasks, and
+    assigns them to resources whose skill and capacity can serve them.
+    Assignments are recorded on both the resource and the task, so the
+    resulting state is checkpointable.
     """
 
     def __init__(
@@ -62,29 +75,311 @@ class Scheduler:
         depot_distances_km: Optional[dict[str, dict[str, float]]] = None,
     ) -> None:
         self.policy = policy
-        self.resources = list(resources)
-        self.depot_distances_km = depot_distances_km or {}
+        self.resources = sorted(list(resources), key=lambda r: r.resource_id)
+        self.depot_distances_km = dict(depot_distances_km or {})
         self.tasks: dict[str, RepairTask] = {}
         self.completed_task_ids: set[str] = set()
+        self.failed_task_ids: set[str] = set()
         self.current_time_hours: float = 0.0
+        self._failing_task_ids: set[str] = set()
+        self._initial_availability = {
+            resource.resource_id: resource.available_from_hours
+            for resource in self.resources
+        }
 
     def add_task(self, task: RepairTask) -> None:
         """Add a repair task to be scheduled."""
+        if task.task_id in self.tasks:
+            raise ValueError(f"Duplicate repair task: {task.task_id}")
         self.tasks[task.task_id] = task
 
-    def _resource_available_at(
-        self, resource: RepairResource, time_hours: float
-    ) -> bool:
-        """True if resource is idle or available before time_hours."""
-        if resource.is_idle:
-            return resource.available_from_hours <= time_hours
-        return False
+    def schedule(
+        self,
+        max_steps: int = 10000,
+        failing_task_ids: Optional[set[str]] = None,
+    ) -> ScheduleResult:
+        """Produce a complete repair schedule.
+
+        Assignments are created before execution begins, completion is
+        processed at the assignment's simulation-time completion, and
+        capacity is released on both completion and failure.
+
+        Raises:
+            RuntimeError: if no progress can be made (deadlock).
+        """
+        self._failing_task_ids = set(failing_task_ids or ())
+        self._reset_inputs()
+        result = self.policy.create_result()
+
+        steps = 0
+        while steps < max_steps:
+            steps += 1
+
+            self._complete_due_assignments()
+
+            pending = [
+                t
+                for t in self._sorted_tasks()
+                if not t.is_terminal and t.task_id not in self.failed_task_ids
+            ]
+            if not pending:
+                break
+
+            assigned_task_ids = self._assigned_task_ids()
+            ready_tasks = [
+                t
+                for t in pending
+                if t.task_id not in assigned_task_ids
+                and t.is_ready(self.completed_task_ids)
+            ]
+
+            if not ready_tasks:
+                next_completion = self._next_completion()
+                if next_completion is None:
+                    unresolved = [
+                        t
+                        for t in pending
+                        if not t.is_ready(self.completed_task_ids)
+                    ]
+                    if unresolved and all(
+                        any(p in self.failed_task_ids for p in t.precedence_tasks)
+                        for t in unresolved
+                    ):
+                        # Dependants of failed tasks stay pending; this is a
+                        # legitimate unresolved dependency, not a cycle.
+                        break
+                    raise RuntimeError(
+                        "deadlock: no ready repair tasks and no running "
+                        "repairs; unresolved: "
+                        f"{sorted(t.task_id for t in unresolved)}"
+                    )
+                self.current_time_hours = next_completion
+                continue
+
+            dependencies = self._dependency_map()
+            for resource in self.resources:
+                available = [
+                    t
+                    for t in ready_tasks
+                    if resource.can_assign(
+                        t.required_skill,
+                        t.required_units,
+                        self.current_time_hours,
+                    )
+                ]
+                if not available:
+                    continue
+                next_task = self.policy.select_next_task(
+                    pending_tasks=available,
+                    available_resources=[resource],
+                    completed_task_ids=self.completed_task_ids,
+                    current_time_hours=self.current_time_hours,
+                    dependencies=dependencies,
+                )
+                if next_task is None or next_task.task_id in assigned_task_ids:
+                    continue
+
+                travel_time = self._travel_time_to_task(resource, next_task)
+                start_time = max(
+                    self.current_time_hours,
+                    resource.available_from_hours,
+                    next_task.effective_earliest_start_hours,
+                ) + travel_time
+                completion_time = start_time + next_task.duration_hours
+
+                resource.assign(
+                    next_task.task_id,
+                    start_time,
+                    completion_time,
+                    units=next_task.required_units,
+                )
+                next_task.mark_scheduled(
+                    start_time,
+                    completion_time,
+                    resource_id=resource.resource_id,
+                )
+                next_task.mark_started(start_time)
+                assigned_task_ids.add(next_task.task_id)
+                ready_tasks = [
+                    t for t in ready_tasks if t.task_id != next_task.task_id
+                ]
+
+                result.add_schedule(
+                    RepairSchedule(
+                        task_id=next_task.task_id,
+                        resource_id=resource.resource_id,
+                        start_time_hours=start_time,
+                        completion_time_hours=completion_time,
+                    )
+                )
+
+            next_completion = self._next_completion()
+            if next_completion is None:
+                break
+            self.current_time_hours = next_completion
+        else:
+            raise RuntimeError(
+                f"deadlock: scheduling did not converge in {max_steps} steps"
+            )
+
+        for task in self._sorted_tasks():
+            if task.status in (RepairStatus.SCHEDULED, RepairStatus.IN_PROGRESS):
+                self._fail_assignment(task, "scheduler step limit reached")
+
+        result.tasks_completed = len(self.completed_task_ids)
+        result.tasks_pending = len(self.tasks) - result.tasks_completed
+        result.total_downtime_hours = sum(
+            task.downtime_hours or 0.0
+            for task in self._sorted_tasks()
+            if task.status is RepairStatus.COMPLETED
+        )
+
+        return ScheduleResult(
+            policy_type=self.policy.policy_type,
+            policy_result=result,
+            makespan_hours=self.current_time_hours,
+            total_downtime_hours=result.total_downtime_hours,
+            resource_utilization=self._resource_utilization(result),
+            all_tasks_completed=all(
+                t.status is RepairStatus.COMPLETED
+                for t in self._sorted_tasks()
+            ),
+        )
+
+    def schedule_with_failures(
+        self,
+        failing_task_ids: set[str],
+        max_steps: int = 10000,
+    ) -> ScheduleResult:
+        """Schedule while forcing the named assignments to fail."""
+        return self.schedule(
+            max_steps=max_steps, failing_task_ids=failing_task_ids
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a checkpointable representation of scheduler state."""
+        return {
+            "policy_type": self.policy.policy_type.value,
+            "resources": [r.to_dict() for r in self.resources],
+            "tasks": [t.to_dict() for t in self._sorted_tasks()],
+            "completed_task_ids": sorted(self.completed_task_ids),
+            "failed_task_ids": sorted(self.failed_task_ids),
+            "current_time_hours": self.current_time_hours,
+            "depot_distances_km": {
+                depot: dict(distances)
+                for depot, distances in sorted(self.depot_distances_km.items())
+            },
+        }
+
+    @classmethod
+    def from_dict(cls, record: dict[str, Any]) -> Scheduler:
+        """Restore a scheduler from a checkpoint record."""
+        policy_type = PolicyType(record["policy_type"])
+        scheduler = cls(
+            policy=_POLICY_FACTORIES[policy_type](),
+            resources=[
+                RepairResource.from_dict(item)
+                for item in record.get("resources", [])
+            ],
+            depot_distances_km=record.get("depot_distances_km"),
+        )
+        for item in record.get("tasks", []):
+            scheduler.add_task(RepairTask.from_dict(item))
+        scheduler.completed_task_ids = set(record.get("completed_task_ids", []))
+        scheduler.failed_task_ids = set(record.get("failed_task_ids", []))
+        scheduler.current_time_hours = float(
+            record.get("current_time_hours", 0.0)
+        )
+        return scheduler
+
+    def _reset_inputs(self) -> None:
+        """Reset shared task/resource objects before a planning run."""
+        self.completed_task_ids.clear()
+        self.failed_task_ids.clear()
+        self.current_time_hours = 0.0
+        for task in self._sorted_tasks():
+            task.reset_for_reschedule()
+        for resource in self.resources:
+            resource.reset_for_reschedule(
+                self._initial_availability[resource.resource_id]
+            )
+
+    def _sorted_tasks(self) -> list[RepairTask]:
+        """Return tasks in stable task-ID order."""
+        return [self.tasks[task_id] for task_id in sorted(self.tasks)]
+
+    def _assigned_task_ids(self) -> set[str]:
+        return {
+            assignment.task_id
+            for resource in self.resources
+            for assignment in resource.assignments
+        }
+
+    def _next_completion(self) -> Optional[float]:
+        times = [
+            assignment.completion_time_hours
+            for resource in self.resources
+            for assignment in resource.assignments
+        ]
+        times.extend(
+            resource.available_from_hours
+            for resource in self.resources
+            if resource.is_idle
+            and resource.available_from_hours > self.current_time_hours
+        )
+        return min(times) if times else None
+
+    def _complete_due_assignments(self) -> None:
+        for resource in self.resources:
+            for assignment in list(resource.assignments):
+                if assignment.completion_time_hours > self.current_time_hours:
+                    continue
+                task = self.tasks[assignment.task_id]
+                if task.task_id in self._failing_task_ids:
+                    self._fail_assignment(task, "injected repair failure")
+                else:
+                    task.mark_completed(
+                        assignment.completion_time_hours,
+                        service_restored=False,
+                    )
+                    self.completed_task_ids.add(task.task_id)
+                    resource.release(
+                        task.task_id,
+                        completion_time_hours=assignment.completion_time_hours,
+                    )
+
+    def _fail_assignment(self, task: RepairTask, reason: str) -> None:
+        task.mark_failed({"error_class": "RepairFailure", "message": reason})
+        self.failed_task_ids.add(task.task_id)
+        for resource in self.resources:
+            for assignment in list(resource.assignments):
+                if assignment.task_id == task.task_id:
+                    resource.release(
+                        task.task_id,
+                        completion_time_hours=self.current_time_hours,
+                    )
+
+    def _dependency_map(self) -> dict[str, list[str]]:
+        """Build asset_id -> downstream asset IDs from task precedence."""
+        task_to_asset = {
+            task_id: str(task.asset_id.value)
+            for task_id, task in self.tasks.items()
+        }
+        dependencies: dict[str, list[str]] = {
+            str(task.asset_id.value): [] for task in self._sorted_tasks()
+        }
+        for task in self._sorted_tasks():
+            downstream = str(task.asset_id.value)
+            for predecessor in sorted(task.precedence_tasks):
+                upstream = task_to_asset.get(predecessor)
+                if upstream is not None and downstream not in dependencies[upstream]:
+                    dependencies[upstream].append(downstream)
+        return dependencies
 
     def _travel_time_to_task(
         self, resource: RepairResource, task: RepairTask
     ) -> float:
         """Approximate travel time from resource depot to task location."""
-        # Use task asset_id as the location proxy for travel distance
         depot_id = resource.depot_id or "depot:default"
         return travel_time_hours(
             depot_id,
@@ -92,205 +387,38 @@ class Scheduler:
             depot_distances_km=self.depot_distances_km,
         )
 
-    def schedule(self, max_steps: int = 10000) -> ScheduleResult:
-        """Produce a complete repair schedule.
-
-        Advances time in event-driven steps. At each step:
-        1. Complete any tasks whose completion time has been reached.
-        2. Identify ready tasks (precedence complete, not yet assigned).
-        3. For each idle resource, ask the policy for the next task.
-        4. Assign the task, accounting for travel time.
-        5. Advance time to the next task completion.
-
-        Returns a ScheduleResult with the full schedule.
-
-        Raises:
-            RuntimeError: if no progress can be made (deadlock).
-        """
-        result = self.policy.create_result()
-
-        assigned_task_ids: set[str] = set()
-
-        steps = 0
-        while steps < max_steps:
-            steps += 1
-
-            # 1. Complete tasks whose completion time has been reached.
-            for resource in self.resources:
-                if not resource.is_idle:
-                    task = self.tasks[resource.current_task_id]
-                    completion = (
-                        resource.task_start_time_hours or 0.0
-                    ) + task.duration_hours
-                    if self.current_time_hours >= completion:
-                        task.status = RepairStatus.COMPLETED
-                        task.completion_time_hours = completion
-                        self.completed_task_ids.add(task.task_id)
-                        assigned_task_ids.discard(task.task_id)
-                        resource.release()
-
-            # Check if all tasks are done.
-            remaining = [
-                t
-                for t in self.tasks.values()
-                if t.task_id not in self.completed_task_ids
-            ]
-            if not remaining:
-                break
-
-            # 2. Identify ready tasks (precedence complete, not assigned).
-            pending_tasks = [
-                t
-                for t in remaining
-                if t.task_id not in assigned_task_ids
-            ]
-            ready_tasks = [
-                t for t in pending_tasks if t.is_ready(self.completed_task_ids)
-            ]
-
-            if not ready_tasks:
-                # No ready tasks. If there are running tasks, advance to
-                # their completion. Otherwise it's a deadlock.
-                running = [r for r in self.resources if not r.is_idle]
-                if running:
-                    next_completion = min(
-                        (r.task_start_time_hours or 0.0)
-                        + self.tasks[r.current_task_id].duration_hours
-                        for r in running
-                    )
-                    self.current_time_hours = next_completion
-                    continue
-                break
-
-            # 3. Assign tasks to idle resources.
-            idle_resources = [r for r in self.resources if r.is_idle]
-            if not idle_resources:
-                # All resources busy: advance to next completion.
-                next_completion = min(
-                    (r.task_start_time_hours or 0.0)
-                    + self.tasks[r.current_task_id].duration_hours
-                    for r in self.resources
-                    if not r.is_idle
-                )
-                self.current_time_hours = next_completion
-                continue
-
-            # Build dependencies mapping for dependency-aware policy.
-            dependencies = {
-                str(t.asset_id.value): [
-                    str(pt) for pt in t.precedence_tasks
-                ]
-                for t in self.tasks.values()
-            }
-
-            for resource in idle_resources:
-                next_task = self.policy.select_next_task(
-                    pending_tasks=ready_tasks,
-                    available_resources=idle_resources,
-                    completed_task_ids=self.completed_task_ids,
-                    current_time_hours=self.current_time_hours,
-                    dependencies=dependencies,
-                )
-
-                if next_task is None or next_task.task_id in assigned_task_ids:
-                    continue
-
-                # Calculate start time (max of current time, resource
-                # available) + travel time.
-                travel_time = self._travel_time_to_task(resource, next_task)
-                start_time = max(
-                    self.current_time_hours,
-                    resource.available_from_hours,
-                ) + travel_time
-                completion_time = start_time + next_task.duration_hours
-
-                # Assign.
-                resource.assign(next_task.task_id, start_time)
-                next_task.status = RepairStatus.IN_PROGRESS
-                next_task.start_time_hours = start_time
-                assigned_task_ids.add(next_task.task_id)
-
-                schedule = RepairSchedule(
-                    task_id=next_task.task_id,
-                    resource_id=resource.resource_id,
-                    start_time_hours=start_time,
-                    completion_time_hours=completion_time,
-                )
-                result.add_schedule(schedule)
-
-            # 5. Advance time to the next task completion.
-            running = [r for r in self.resources if not r.is_idle]
-            if running:
-                next_completion = min(
-                    (r.task_start_time_hours or 0.0)
-                    + self.tasks[r.current_task_id].duration_hours
-                    for r in running
-                )
-                self.current_time_hours = next_completion
-            else:
-                break
-
-        # Build final result.
-        total_downtime = 0.0
-        for task in self.tasks.values():
-            if task.status == RepairStatus.COMPLETED:
-                dt = task.downtime_hours or 0.0
-                total_downtime += dt
-            else:
-                # Not completed: downtime from failure to current time.
-                total_downtime += max(
-                    0.0, self.current_time_hours - task.failure_time_hours
-                )
-
-        # Resource utilization.
-        resource_utilization: dict[str, float] = {}
+    def _resource_utilization(self, result: PolicyResult) -> dict[str, float]:
+        """Compute busy fraction per resource over the makespan."""
         total_time = max(self.current_time_hours, 0.001)
+        utilization: dict[str, float] = {}
         for resource in self.resources:
             busy_time = sum(
-                s.duration_hours
-                for s in result.schedules
-                if s.resource_id == resource.resource_id
+                schedule.duration_hours
+                for schedule in sorted(
+                    result.schedules,
+                    key=lambda s: (s.resource_id, s.start_time_hours, s.task_id),
+                )
+                if schedule.resource_id == resource.resource_id
             )
-            resource_utilization[resource.resource_id] = (
-                busy_time / total_time if total_time > 0 else 0.0
-            )
-
-        all_completed = all(
-            t.status == RepairStatus.COMPLETED for t in self.tasks.values()
-        )
-
-        result.tasks_completed = sum(
-            1 for t in self.tasks.values() if t.status == RepairStatus.COMPLETED
-        )
-        result.tasks_pending = len(self.tasks) - result.tasks_completed
-
-        return ScheduleResult(
-            policy_type=self.policy.policy_type,
-            policy_result=result,
-            makespan_hours=self.current_time_hours,
-            total_downtime_hours=total_downtime,
-            resource_utilization=resource_utilization,
-            all_tasks_completed=all_completed,
-        )
+            utilization[resource.resource_id] = busy_time / total_time
+        return dict(sorted(utilization.items()))
 
     def compare_policies(
         self,
         policies: list[RecoveryPolicy],
     ) -> dict[PolicyType, ScheduleResult]:
-        """Run the same tasks with multiple policies and return results.
-
-        Useful for paired comparison (FIFO vs dependency-aware, etc.)
-        under identical resources.
-        """
+        """Run the same tasks with multiple policies under identical inputs."""
         results: dict[PolicyType, ScheduleResult] = {}
         for policy in policies:
-            # Fresh scheduler with same tasks and resources
             scheduler = Scheduler(
                 policy=policy,
-                resources=self.resources,
+                resources=[
+                    RepairResource.from_dict(resource.to_dict())
+                    for resource in self.resources
+                ],
                 depot_distances_km=self.depot_distances_km,
             )
-            for task in self.tasks.values():
-                scheduler.add_task(task)
+            for task in self._sorted_tasks():
+                scheduler.add_task(RepairTask.from_dict(task.to_dict()))
             results[policy.policy_type] = scheduler.schedule()
         return results
