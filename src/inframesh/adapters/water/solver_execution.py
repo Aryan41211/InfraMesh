@@ -132,6 +132,13 @@ def classify_solver_error_code(
     return WaterSolverFailureCategory.INVALID_OUTPUT
 
 
+def _format_child_traceback(tb_str: Optional[str]) -> str:
+    """Return a compact traceback suffix for child-process failures."""
+    if not tb_str:
+        return ""
+    return f"; child traceback: {tb_str.strip().splitlines()[-1]}"
+
+
 def _solver_worker(
     func_pickle: bytes,
     args_pickle: bytes,
@@ -141,7 +148,23 @@ def _solver_worker(
     try:
         func = pickle.loads(func_pickle)
         args = pickle.loads(args_pickle)
+    except BaseException as exc:  # pragma: no cover - reported to parent
+        tb_str = "".join(
+            traceback.format_exception(type(exc), exc, exc.__traceback__)
+        )
+        result_queue.put(("error", exc, tb_str))
+        return
+
+    try:
         result = func(*args)
+    except BaseException as exc:  # pragma: no cover - reported to parent
+        tb_str = "".join(
+            traceback.format_exception(type(exc), exc, exc.__traceback__)
+        )
+        result_queue.put(("error", exc, tb_str))
+        return
+
+    try:
         result_queue.put(("completed", result, None))
     except BaseException as exc:  # pragma: no cover - reported to parent
         tb_str = "".join(
@@ -202,11 +225,14 @@ def run_bounded_solver(
                 process.kill()
                 process.join(timeout=5.0)
                 killed = True
+            if process.is_alive():  # pragma: no cover - defensive
+                process.join(timeout=5.0)
             raise WaterSolverError(
                 WaterSolverFailureCategory.TIMEOUT,
                 f"solver child process exceeded {timeout} seconds; "
                 f"pid={process.pid}, terminated={terminated}, killed={killed}, "
-                f"alive_after_cleanup={process.is_alive()}",
+                f"alive_after_cleanup={process.is_alive()}, "
+                f"exitcode={process.exitcode}",
                 solver_name=solver_name,
                 timeout_seconds=timeout,
                 pid=process.pid,
@@ -217,7 +243,14 @@ def run_bounded_solver(
         if status == "completed":
             return result
         if isinstance(result, BaseException):
-            raise result
+            raise WaterSolverError(
+                classify_solver_exception(result),
+                f"{result}{_format_child_traceback(tb_str)}",
+                solver_name=solver_name,
+                timeout_seconds=timeout,
+                pid=process.pid,
+                exit_code=process.exitcode,
+            ) from result
         raise WaterSolverError(
             WaterSolverFailureCategory.EXECUTION_ERROR,
             tb_str or "solver child process reported an unknown error",
@@ -302,14 +335,27 @@ def run_water_solver(
 
 
 def process_is_running(pid: int) -> bool:
-    """Return True when a process ID is currently running.
+    """Return True when a process ID refers to a live, non-zombie process.
 
-    Used by tests to prove that timed-out solver children were reaped.
+    ``os.kill(pid, 0)`` can report success for a reaped child whose PID is
+    still visible to the OS. Tests therefore use ``psutil`` when available
+    and ignore zombie status; the stdlib fallback remains portable.
     """
     if pid <= 0:
         return False
-    try:
-        os.kill(pid, 0)
-    except (OSError, ProcessLookupError):
+    try:  # psutil is optional outside tests.
+        import psutil
+    except ImportError:  # pragma: no cover - environment dependent
+        try:
+            os.kill(pid, 0)
+        except (OSError, ProcessLookupError):
+            return False
+        return True
+
+    if not psutil.pid_exists(pid):
         return False
-    return True
+    try:
+        status = psutil.Process(pid).status()
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        return False
+    return status != psutil.STATUS_ZOMBIE
