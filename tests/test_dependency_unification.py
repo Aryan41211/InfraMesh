@@ -217,3 +217,19 @@ def test_disabled_dependency_is_skipped_by_standalone_evaluator() -> None:
 
     assert result.dependencies_evaluated == 0
     assert result.port_availabilities[b.port_id.value] == pytest.approx(1.0)
+
+
+def test_disabled_dependency_does_not_create_cycle() -> None:
+    """A disabled edge is absent from the evaluation DAG entirely."""
+    a, b = _port("a"), _port("b")
+    evaluator = DependencyEvaluator()
+    evaluator.register_port(a, 0.25)
+    evaluator.register_port(b, 1.0)
+    evaluator.add_dependency(_dependency("dep:ab", a, b))
+    evaluator.add_dependency(_dependency("dep:ba", b, a, enabled=False))
+
+    result = evaluator.evaluate(trigger_asset_id="asset:a")
+
+    assert result.cycles_detected is False
+    assert result.dependencies_evaluated == 1
+    assert result.port_availabilities[b.port_id.value] == pytest.approx(0.25)
