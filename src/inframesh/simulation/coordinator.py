@@ -29,7 +29,7 @@ from inframesh.domain.provenance import Provenance
 from inframesh.domain.serialization import model_hash
 
 from .clock import SimulationClock, microseconds_to_seconds
-from .event import EventType, SimulationEvent
+from .event import EventStatus, EventType, SimulationEvent
 from .event_queue import EventQueue
 from .run_manifest import RunManifest
 
@@ -153,6 +153,8 @@ class SimulationCoordinator:
         self.adapters_called: dict[str, int] = {}
         self._event_counter: int = 0
         self._scheduled_event_ids: set[str] = set()
+        self._internal_event_ids: set[str] = set()
+        self.executed_event_ids: set[str] = set()
         self.event_records: list[dict[str, Any]] = []
         self._dependency_state_dirty: bool = False
         self._manifest: Optional[RunManifest] = None
@@ -245,7 +247,10 @@ class SimulationCoordinator:
         Returns the event ID.
         """
         time_us = self.clock.validate_timestamp(simulation_time)
-        resolved_id = event_id or f"evt:{uuid.uuid4()}"
+        resolved_id = event_id or (
+            f"evt:{time_us}:{int(priority)}:{self._event_counter}:"
+            f"{event_type.value}"
+        )
         if resolved_id in self._scheduled_event_ids:
             raise ValueError(f"Event already scheduled: {resolved_id}")
 
@@ -298,9 +303,17 @@ class SimulationCoordinator:
         self.status = CoordinatorStatus.RUNNING
         self._last_error = None
         if not resume_from_checkpoint:
+            # Remove only coordinator-generated boundary events. Exogenous
+            # scenario events scheduled before run() must survive, while a
+            # repeated run() must never accumulate old macro/stop events.
+            for event_id in tuple(self._internal_event_ids):
+                self.event_queue.remove(event_id)
+                self._scheduled_event_ids.discard(event_id)
+            self._internal_event_ids.clear()
             self.clock = self.clock.reset()
             self.simulation_time = self.clock.current_time_seconds
             self.events_processed = 0
+            self.executed_event_ids = set()
             self.event_records = []
             self._dependency_state_dirty = False
 
@@ -347,46 +360,101 @@ class SimulationCoordinator:
         if not resume_from_checkpoint:
             t_us = self.clock.start_time_us
             while t_us <= self.clock.end_time_us:
-                self.schedule_event(
+                macro_id = self.schedule_event(
                     simulation_time=microseconds_to_seconds(t_us),
                     event_type=EventType.MACRO_BOUNDARY,
                     priority=MACRO_BOUNDARY_EVENT_PRIORITY,
+                    event_id=f"internal:macro:{t_us}",
+                    provenance="coordinator",
                 )
+                self._internal_event_ids.add(macro_id)
                 t_us += self.clock.macro_step_us
 
-            self.schedule_event(
+            stop_id = self.schedule_event(
                 simulation_time=self.clock.end_time_seconds,
                 event_type=EventType.STOP,
                 priority=STOP_EVENT_PRIORITY,
+                event_id=f"internal:stop:{self.clock.end_time_us}",
+                provenance="coordinator",
             )
+            self._internal_event_ids.add(stop_id)
 
-        # Process events in deterministic order. A failing adapter aborts
-        # the run; in that case we still build a partial run manifest so
-        # the failure and any partial results remain observable through
-        # ``manifest()`` and the API, rather than being silently lost.
+        # Process events in deterministic order. Scenario event failures are
+        # recorded and do not abort independent later events. Failures inside
+        # a macro boundary (adapter solve, coupling or dependency evaluation)
+        # remain fatal and preserve the Prompt 3 fail-closed semantics.
         try:
             while not self.event_queue.is_empty():
                 event = self.event_queue.pop()
+
+                if event.status is EventStatus.CANCELLED:
+                    self.events_processed += 1
+                    self._record_event_execution(event, EventStatus.CANCELLED)
+                    continue
+                if (
+                    event.event_id in self.executed_event_ids
+                    or event.status in (EventStatus.APPLIED, EventStatus.FAILED)
+                ):
+                    continue
+
                 self.clock = self.clock.advance_to_microseconds(
                     int(event.scheduled_time_us or 0)
                 )
                 self.simulation_time = self.clock.current_time_seconds
                 self.events_processed += 1
+                event.executed_time_us = event.scheduled_time_us
+                event.status = EventStatus.DUE
+                self._record_event_execution(event, EventStatus.DUE)
+                event.status = EventStatus.EXECUTING
 
-                if event.event_type == EventType.STOP:
-                    self.status = CoordinatorStatus.COMPLETED
-                    break
+                fatal = event.event_type in (
+                    EventType.MACRO_BOUNDARY,
+                    EventType.STOP,
+                )
+                try:
+                    if event.event_type == EventType.STOP:
+                        self.status = CoordinatorStatus.COMPLETED
+                        event.result = {
+                            "simulation_time": self.simulation_time,
+                            "step_index": self.clock.current_step_index,
+                        }
+                        self._record_event_execution(event, EventStatus.APPLIED)
+                        break
 
-                if event.event_type in (
-                    EventType.POWER_DISRUPTION,
-                    EventType.WATER_DISRUPTION,
-                    EventType.REPAIR_COMPLETE,
-                ):
-                    self._dispatch_event(event)
-                    continue
+                    if event.event_type in (
+                        EventType.POWER_DISRUPTION,
+                        EventType.WATER_DISRUPTION,
+                        EventType.REPAIR_COMPLETE,
+                    ):
+                        event.result = self._dispatch_event(event)
+                        self._dependency_state_dirty = True
+                        self._record_event_execution(event, EventStatus.APPLIED)
+                        continue
 
-                if event.event_type == EventType.MACRO_BOUNDARY:
-                    self._handle_macro_boundary(event)
+                    if event.event_type == EventType.MACRO_BOUNDARY:
+                        self._handle_macro_boundary(event)
+                        event.result = {
+                            "step_index": self.clock.current_step_index,
+                            "dependency_reevaluation_requested": (
+                                self._dependency_state_dirty
+                            ),
+                        }
+                        self._record_event_execution(event, EventStatus.APPLIED)
+                        continue
+
+                    event.result = {"ignored_event_type": event.event_type.value}
+                    self._record_event_execution(event, EventStatus.APPLIED)
+                except Exception as exc:
+                    event.failure = {
+                        "error_class": type(exc).__name__,
+                        "message": str(exc),
+                        "simulation_time": self.simulation_time,
+                    }
+                    self._record_event_execution(event, EventStatus.FAILED)
+                    if fatal:
+                        raise
+                finally:
+                    self.executed_event_ids.add(event.event_id)
         except Exception:
             self.status = CoordinatorStatus.FAILED
             self._manifest = self._build_manifest(scenario_hash)
@@ -394,6 +462,47 @@ class SimulationCoordinator:
 
         self._manifest = self._build_manifest(scenario_hash)
         return self._manifest
+
+    def _record_event_execution(
+        self,
+        event: SimulationEvent,
+        status: EventStatus,
+    ) -> None:
+        """Append or replace the observable execution record for one event."""
+        event.status = status
+        record = {
+            "event_id": event.event_id,
+            "scenario_id": event.scenario_id,
+            "event_type": event.event_type.value,
+            "scheduled_time": event.simulation_time,
+            "executed_time": (
+                microseconds_to_seconds(event.executed_time_us)
+                if event.executed_time_us is not None
+                else None
+            ),
+            "step_index": self.clock.step_index_for_microseconds(
+                int(event.scheduled_time_us or 0)
+            ),
+            "priority": event.priority,
+            "target_adapter": event.target_adapter,
+            "target_asset": event.target_asset,
+            "status": status.value,
+            "result": dict(event.result),
+            "failure": dict(event.failure) if event.failure else None,
+        }
+        self.event_records = [
+            existing
+            for existing in self.event_records
+            if existing["event_id"] != event.event_id
+        ]
+        self.event_records.append(record)
+        self.event_records.sort(
+            key=lambda item: (
+                item["scheduled_time"],
+                item["priority"],
+                item["event_id"],
+            )
+        )
 
     def _build_manifest(self, scenario_hash: str) -> RunManifest:
         """Build a run manifest from the current coordinator state.
@@ -482,6 +591,30 @@ class SimulationCoordinator:
                 for state in CouplingStatus
             },
             "coupling_status_records": list(self.coupling_status_records),
+            # Scenario/disruption/repair execution lives inside the existing
+            # condition summary so the RunManifest top-level schema is
+            # unchanged. Macro-boundary records are included for a complete
+            # deterministic timeline.
+            "event_execution": {
+                "processed": self.events_processed,
+                "scheduled": len(self.event_records),
+                "applied": sum(
+                    1
+                    for record in self.event_records
+                    if record["status"] == EventStatus.APPLIED.value
+                ),
+                "failed": sum(
+                    1
+                    for record in self.event_records
+                    if record["status"] == EventStatus.FAILED.value
+                ),
+                "cancelled": sum(
+                    1
+                    for record in self.event_records
+                    if record["status"] == EventStatus.CANCELLED.value
+                ),
+                "records": list(self.event_records),
+            },
         }
 
         config_hash = model_hash(self.config.__dict__)
@@ -959,11 +1092,15 @@ class SimulationCoordinator:
             )
         )
 
-    def _dispatch_event(self, event: SimulationEvent) -> None:
-        """Dispatch a disruption or repair event to its target adapter."""
+    def _dispatch_event(self, event: SimulationEvent) -> dict[str, Any]:
+        """Dispatch a disruption or repair event to its target adapter.
+
+        Handler failures are collected so independent target adapters still
+        receive the event. The coordinator records the failure on the event;
+        it does not convert a scenario event failure into a successful apply.
+        """
         if event.target_adapter is not None:
             if event.target_adapter not in self.adapters:
-                self.status = CoordinatorStatus.FAILED
                 raise RuntimeError(
                     "Event targets unknown adapter: "
                     f"{event.target_adapter!r}"
@@ -972,19 +1109,30 @@ class SimulationCoordinator:
         else:
             targets = list(self.adapters)
 
+        handled: list[str] = []
+        failures: list[str] = []
         for name in targets:
             handler = getattr(self.adapters[name], "handle_event", None)
             if not callable(handler):
                 continue
             try:
                 handler(event)
+                handled.append(name)
             except Exception as exc:
-                self.status = CoordinatorStatus.FAILED
-                self._last_error = (
+                failures.append(
                     f"{name} adapter failed to handle event "
                     f"{event.event_id} at t={event.simulation_time}: {exc}"
                 )
-                raise RuntimeError(self._last_error) from exc
+
+        result = {
+            "targets": list(targets),
+            "handled_by": handled,
+            "failures": failures,
+        }
+        event.result = result
+        if failures:
+            raise RuntimeError("; ".join(failures))
+        return result
 
     def _evaluate_dependencies(self) -> None:
         """Evaluate dependency edges through the shared engine.
