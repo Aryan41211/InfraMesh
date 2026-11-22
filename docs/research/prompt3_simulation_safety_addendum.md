@@ -51,10 +51,12 @@ methodology:
    `NOT_CONFIGURED`, `EXPLICITLY_DISABLED`, `SUPPLIER_MISSING`,
    `PORT_UNAVAILABLE`, `SUCCESSFULLY_APPLIED`.
 6. Power-flow service scoring requires a verified, converged result.
-   `_options=None`, malformed results and non-finite bus voltages are
-   rejected. Step wall-clock duration is recorded. The MW quantity
-   `generation - load - losses` is diagnostic only and is not physical
-   validation.
+   `_options=None`, malformed results, an all-missing bus-voltage table and
+   infinite/non-numeric voltages are rejected. A missing voltage for an
+   islanded bus is recorded as de-energized and scores zero availability; it
+   never enters metrics as a number. Step wall-clock duration is recorded.
+   The MW quantity `generation - load - losses` is diagnostic only and is not
+   physical validation.
 
 ## Comparability limits
 
