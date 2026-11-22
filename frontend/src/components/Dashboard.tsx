@@ -22,6 +22,7 @@ import { EmptyState } from './ui/EmptyState';
 import { ServiceCard } from './ui/ServiceCard';
 import { DomainServiceCard } from './ui/DomainServiceCard';
 import { MetricCard } from './ui/MetricCard';
+import { DataTable } from './ui/DataTable';
 
 export function Dashboard() {
   const {
@@ -168,40 +169,28 @@ export function Dashboard() {
               View all &rarr;
             </Link>
           } />
-          <div className="table-wrapper">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Label</th>
-                  <th>Domain</th>
-                  <th>Type</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentAssets.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
-                      No assets found
-                    </td>
-                  </tr>
-                ) : (
-                  recentAssets.map((a) => (
-                    <tr key={a.asset_id} className="border-b border-slate-100 hover:bg-slate-50">
-                      <td className="px-4 py-3 font-mono text-sm">{a.label}</td>
-                      <td className="px-4 py-3">
-                        <DomainBadge domain={a.domain} />
-                      </td>
-                      <td className="px-4 py-3">{a.asset_type}</td>
-                      <td className="px-4 py-3">
-                        <StatusBadge status={a.status} />
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            columns={[
+              { key: 'label', label: 'Label' },
+              { key: 'domain', label: 'Domain' },
+              { key: 'asset_type', label: 'Type' },
+              { key: 'status', label: 'Status' },
+            ]}
+            data={recentAssets}
+            emptyMessage="No assets found"
+            rowRenderer={(a) => (
+              <>
+                <td className="px-4 py-3 font-mono text-sm">{a.label}</td>
+                <td className="px-4 py-3">
+                  <DomainBadge domain={a.domain} />
+                </td>
+                <td className="px-4 py-3">{a.asset_type}</td>
+                <td className="px-4 py-3">
+                  <StatusBadge status={a.status} />
+                </td>
+              </>
+            )}
+          />
         </div>
 
         {/* Recent Simulations */}
@@ -211,36 +200,24 @@ export function Dashboard() {
               View all &rarr;
             </Link>
           } />
-          <div className="table-wrapper">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Run ID</th>
-                  <th>Status</th>
-                  <th>Events</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentSimulations.length === 0 ? (
-                  <tr>
-                    <td colSpan={3} className="px-4 py-8 text-center text-slate-500">
-                      No simulation runs yet
-                    </td>
-                  </tr>
-                ) : (
-                  recentSimulations.map((run) => (
-                    <tr key={run.run_id} className="border-b border-slate-100 hover:bg-slate-50">
-                      <td className="px-4 py-3 font-mono text-sm">{run.run_id}</td>
-                      <td className="px-4 py-3">
-                        <StatusBadge status={run.status} />
-                      </td>
-                      <td className="px-4 py-3">{run.events_processed}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            columns={[
+              { key: 'run_id', label: 'Run ID' },
+              { key: 'status', label: 'Status' },
+              { key: 'events_processed', label: 'Events' },
+            ]}
+            data={recentSimulations}
+            emptyMessage="No simulation runs yet"
+            rowRenderer={(run) => (
+              <>
+                <td className="px-4 py-3 font-mono text-sm">{run.run_id}</td>
+                <td className="px-4 py-3">
+                  <StatusBadge status={run.status} />
+                </td>
+                <td className="px-4 py-3">{run.events_processed}</td>
+              </>
+            )}
+          />
         </div>
       </div>
 

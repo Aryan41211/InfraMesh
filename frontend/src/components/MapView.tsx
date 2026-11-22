@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { listAssets } from '../services/api';
+import { useAssets } from '../services/query';
 import type { Asset } from '../types';
 import { assetsToGeoJsonFeatures } from './geoUtils';
 import maplibregl from 'maplibre-gl';
