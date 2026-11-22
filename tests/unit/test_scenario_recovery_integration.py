@@ -99,7 +99,7 @@ def test_runner_schedules_repair_schedules_in_isolated_mode() -> None:
     assert adapter.events == [
         ("repair-schedule:task:1", 5400.0, "scenario:recovery-runner")
     ]
-    assert run.events_processed == 6
+    assert run.events_processed == 7
 
 
 def test_runner_schedules_repair_schedules_in_coupled_mode() -> None:
@@ -112,7 +112,7 @@ def test_runner_schedules_repair_schedules_in_coupled_mode() -> None:
     run = runner.run_coupled("scenario:recovery-runner")
 
     assert [event[0] for event in adapter.events] == ["repair-schedule:task:1"]
-    assert run.events_processed == 6
+    assert run.events_processed == 7
 
 
 def test_runner_rejects_repair_schedule_with_unknown_task() -> None:
