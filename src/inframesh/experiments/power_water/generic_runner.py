@@ -216,6 +216,14 @@ def classify_run_failure(error: BaseException) -> FailureCategory:
     error. A software defect is never reported as a hydraulic finding.
     """
     chain = _exception_chain(error)
+    # A typed solver category is authoritative. The power adapter uses it
+    # to keep a non-converged Newton-Raphson solve distinct from a malformed
+    # result; both are AdapterValidationError subclasses, so the generic
+    # invalid-input fallback must not hide that distinction.
+    if any(
+        getattr(exc, "category", None) == "non_convergence" for exc in chain
+    ):
+        return FailureCategory.SOLVER_NON_CONVERGENCE
     combined = " | ".join(str(exc) for exc in chain).lower()
     if any(marker in combined for marker in _NON_CONVERGENCE_MARKERS):
         return FailureCategory.SOLVER_NON_CONVERGENCE
