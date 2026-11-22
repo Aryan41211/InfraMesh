@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MapView } from './MapView';
 import type { Asset } from '../types';
 
@@ -33,6 +34,22 @@ vi.mock('maplibre-gl', () => {
 import { listAssets } from '../services/api';
 
 const mockedListAssets = vi.mocked(listAssets);
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 0,
+    },
+  },
+});
+
+function renderMapView() {
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MapView />
+    </QueryClientProvider>
+  );
+}
 
 function mockResponse<T>(data: T) {
   return {
@@ -77,6 +94,7 @@ const mockAssets: Asset[] = [
 describe('MapView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    queryClient.clear();
   });
 
   afterEach(() => {
@@ -86,7 +104,7 @@ describe('MapView', () => {
   it('renders the map container', async () => {
     mockedListAssets.mockResolvedValue(mockResponse(mockAssets));
 
-    render(<MapView />);
+    renderMapView();
 
     expect(document.getElementById('maplibre-map')).toBeInTheDocument();
   });
@@ -94,7 +112,7 @@ describe('MapView', () => {
   it('shows loading state while map is loading', async () => {
     mockedListAssets.mockResolvedValue(mockResponse(mockAssets));
 
-    render(<MapView />);
+    renderMapView();
 
     expect(screen.getByText(/Loading map/)).toBeInTheDocument();
   });
@@ -102,7 +120,7 @@ describe('MapView', () => {
   it('shows loading state while assets are loading', async () => {
     mockedListAssets.mockImplementation(() => new Promise(() => {}));
 
-    render(<MapView />);
+    renderMapView();
 
     expect(screen.getByText(/Loading map/)).toBeInTheDocument();
   });
@@ -110,16 +128,32 @@ describe('MapView', () => {
   it('handles asset list error gracefully', async () => {
     mockedListAssets.mockRejectedValue(new Error('Server error'));
 
-    render(<MapView />);
+    renderMapView();
 
     // Component should not crash; map container should still render
     expect(document.getElementById('maplibre-map')).toBeInTheDocument();
   });
 
+  it('reports asset load failures and retries through useAssets', async () => {
+    mockedListAssets
+      .mockRejectedValueOnce(new Error('Server error'))
+      .mockResolvedValueOnce(mockResponse(mockAssets));
+
+    renderMapView();
+
+    expect(await screen.findByText('Server error')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
+
+    await waitFor(() => {
+      expect(mockedListAssets).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('renders Reset View button', async () => {
     mockedListAssets.mockResolvedValue(mockResponse(mockAssets));
 
-    render(<MapView />);
+    renderMapView();
 
     expect(screen.getByText('Reset View')).toBeInTheDocument();
   });
@@ -127,7 +161,7 @@ describe('MapView', () => {
   it('calls Reset View button click without throwing', async () => {
     mockedListAssets.mockResolvedValue(mockResponse(mockAssets));
 
-    render(<MapView />);
+    renderMapView();
 
     const resetButton = screen.getByText('Reset View');
     expect(() => fireEvent.click(resetButton)).not.toThrow();

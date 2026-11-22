@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { Component, useEffect, useRef, useState, useCallback } from 'react';
+import type { ErrorInfo, ReactNode } from 'react';
 import { useAssets } from '../services/query';
 import type { Asset } from '../types';
 import { assetsToGeoJsonFeatures } from './geoUtils';
@@ -15,51 +16,97 @@ const DOMAIN_COLORS: Record<string, string> = {
 const DEFAULT_CENTER = [73.85, 18.52] as [number, number];
 const DEFAULT_ZOOM = 11;
 
+function hasCoordinates(asset: Asset): boolean {
+  const props = asset.properties as Record<string, unknown> | undefined;
+  return (
+    !!props &&
+    typeof props.latitude === 'number' &&
+    Number.isFinite(props.latitude) &&
+    typeof props.longitude === 'number' &&
+    Number.isFinite(props.longitude)
+  );
+}
+
+function assetErrorMessage(error: unknown): string {
+  const detail = (error as { response?: { data?: { detail?: unknown } } })
+    ?.response?.data?.detail;
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (error instanceof Error && error.message) return error.message;
+  return 'Failed to load assets for the map.';
+}
+
+class MapViewErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('MapView render error:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="page p-6 md:p-8">
+          <div className="alert alert-error">
+            <p className="alert-title">Map workspace unavailable</p>
+            <p className="alert-desc">
+              The map could not be rendered. Other pages remain available.
+            </p>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function MapView() {
+  return (
+    <MapViewErrorBoundary>
+      <MapViewContent />
+    </MapViewErrorBoundary>
+  );
+}
+
+function MapViewContent() {
   const mapRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
+  const assetsRef = useRef<Asset[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
-  const [assets, setAssets] = useState<Asset[]>([]);
-  const [assetsLoading, setAssetsLoading] = useState(true);
-  const [assetsError, setAssetsError] = useState<string | null>(null);
+  const [mapInitToken, setMapInitToken] = useState(0);
   const [selectedDomain, setSelectedDomain] = useState<string>('all');
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
 
-  // Fetch assets
+  const {
+    data: assets = [],
+    isLoading: assetsLoading,
+    isError: assetsFailed,
+    error: assetsError,
+    refetch: refetchAssets,
+  } = useAssets();
+
   useEffect(() => {
-    let cancelled = false;
-    setAssetsLoading(true);
-    setAssetsError(null);
+    assetsRef.current = assets;
+  }, [assets]);
 
-    listAssets()
-      .then((r) => {
-        if (!cancelled) setAssets(r.data);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setAssetsError(
-            err.response?.data?.detail ||
-              'Failed to load assets for the map.'
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setAssetsLoading(false);
-      });
+  const assetsErrorText = assetsFailed ? assetErrorMessage(assetsError) : null;
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Initialize map
+  // Initialize map. The asset ref gives MapLibre's load callback current data
+  // without making the callback depend on the query result.
   const initMap = useCallback(() => {
-    if (!mapRef.current || mapInstanceRef.current) return;
+    const container = mapRef.current;
+    if (!container || mapInstanceRef.current) return;
 
     try {
       const map = new maplibregl.Map({
-        container: mapRef.current,
+        container,
         style:
           import.meta.env.VITE_MAPLIBRE_STYLE_URL ||
           'https://demotiles.maplibre.org/style.json',
@@ -67,27 +114,20 @@ export function MapView() {
         zoom: DEFAULT_ZOOM,
         interactive: true,
       });
+      mapInstanceRef.current = map;
 
       map.on('load', () => {
-        mapInstanceRef.current = map;
         setLoaded(true);
         setMapError(null);
-        const mappableAssetsFiltered = assets.filter(
-          (a) =>
-            a.properties &&
-            typeof a.properties === 'object' &&
-            'latitude' in a.properties &&
-            'longitude' in a.properties &&
-            typeof (a.properties as Record<string, unknown>).latitude ===
-              'number' &&
-            typeof (a.properties as Record<string, unknown>).longitude ===
-              'number'
-        );
-        if (mappableAssetsFiltered.length > 0) {
+        const mappableAssets = assetsRef.current.filter(hasCoordinates);
+        if (mappableAssets.length > 0) {
           const bounds = new maplibregl.LngLatBounds();
-          mappableAssetsFiltered.forEach((a) => {
-            const props = a.properties as Record<string, unknown>;
-            bounds.extend([props.longitude as number, props.latitude as number]);
+          mappableAssets.forEach((asset) => {
+            const props = asset.properties as Record<string, unknown>;
+            bounds.extend([
+              props.longitude as number,
+              props.latitude as number,
+            ]);
           });
           map.fitBounds(bounds, { padding: 50, duration: 0 });
         }
@@ -99,24 +139,33 @@ export function MapView() {
           'Map tiles failed to load. The map service may be unavailable.'
         );
       });
-
-      return () => {
-        if (map) {
-          map.remove();
-          mapInstanceRef.current = null;
-        }
-      };
     } catch (err) {
       console.error('Failed to initialize MapLibre:', err);
-      setMapError(
-        'Unable to initialize the map. WebGL may not be supported.'
-      );
+      setMapError('Unable to initialize the map. WebGL may not be supported.');
     }
   }, []);
 
   useEffect(() => {
     initMap();
-  }, [initMap]);
+    return () => {
+      const map = mapInstanceRef.current;
+      if (map) {
+        map.remove();
+        mapInstanceRef.current = null;
+      }
+    };
+  }, [initMap, mapInitToken]);
+
+  const retryMap = useCallback(() => {
+    const map = mapInstanceRef.current;
+    if (map) {
+      map.remove();
+      mapInstanceRef.current = null;
+    }
+    setLoaded(false);
+    setMapError(null);
+    setMapInitToken((token) => token + 1);
+  }, []);
 
   // Resize map on viewport/container changes (sidebar toggle, rotation, etc.)
   useEffect(() => {
@@ -142,7 +191,7 @@ export function MapView() {
         };
         const coords = geometry.coordinates;
         const assetId = feature.properties.id as string;
-        const asset = assets.find((a) => a.asset_id === assetId);
+        const asset = assetsRef.current.find((a) => a.asset_id === assetId);
         if (asset) {
           setSelectedAsset(asset);
           map.flyTo({
@@ -152,7 +201,7 @@ export function MapView() {
         }
       }
     },
-    [assets]
+    []
   );
 
   // Render assets when map is loaded
@@ -170,15 +219,7 @@ export function MapView() {
     }
 
     // Filter assets: only those with valid coordinates
-    const mappableAssets = assets.filter(
-      (a) =>
-        a.properties &&
-        typeof a.properties === 'object' &&
-        'latitude' in a.properties &&
-        'longitude' in a.properties &&
-        typeof (a.properties as Record<string, unknown>).latitude === 'number' &&
-        typeof (a.properties as Record<string, unknown>).longitude === 'number'
-    );
+    const mappableAssets = assets.filter(hasCoordinates);
 
     const domainFiltered =
       selectedDomain === 'all'
@@ -234,15 +275,7 @@ export function MapView() {
     };
   }, [loaded, assets, assetsLoading, selectedDomain, handleAssetClick]);
 
-  const mappableCount = assets.filter(
-    (a) =>
-      a.properties &&
-      typeof a.properties === 'object' &&
-      'latitude' in a.properties &&
-      'longitude' in a.properties &&
-      typeof (a.properties as Record<string, unknown>).latitude === 'number' &&
-      typeof (a.properties as Record<string, unknown>).longitude === 'number'
-  ).length;
+  const mappableCount = assets.filter(hasCoordinates).length;
 
   const nonMappableCount = assets.length - mappableCount;
 
@@ -294,12 +327,7 @@ export function MapView() {
               <p className="alert-title">Map unavailable</p>
               <p className="alert-desc">{mapError}</p>
               <button
-                onClick={() => {
-                  setMapError(null);
-                  mapInstanceRef.current = null;
-                  const el = mapRef.current;
-                  if (el) el.innerHTML = '';
-                }}
+                onClick={retryMap}
                 className="btn btn-primary btn-sm mt-3"
               >
                 <RefreshCwIcon className="w-4 h-4" /> Retry
@@ -310,7 +338,7 @@ export function MapView() {
       )}
 
       {/* Assets load error */}
-      {assetsError && (
+      {assetsErrorText && (
         <div className="mb-4">
           <div className="alert alert-error">
             <svg
@@ -329,7 +357,13 @@ export function MapView() {
             </svg>
             <div className="alert-content">
               <p className="alert-title">Unable to load map assets</p>
-              <p className="alert-desc">{assetsError}</p>
+              <p className="alert-desc">{assetsErrorText}</p>
+              <button
+                onClick={() => void refetchAssets()}
+                className="btn btn-primary btn-sm mt-3"
+              >
+                <RefreshCwIcon className="w-4 h-4" /> Retry
+              </button>
             </div>
           </div>
         </div>
