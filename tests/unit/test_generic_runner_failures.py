@@ -21,6 +21,7 @@ from types import SimpleNamespace
 import pytest
 
 from inframesh.adapters.base import AdapterValidationError
+from inframesh.adapters.power.power_adapter import PowerSolverError
 from inframesh.experiments.power_water import generic_runner
 from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_runner import (
@@ -69,6 +70,26 @@ def test_zero_row_result_is_solver_non_convergence():
         classify_run_failure(error)
         is FailureCategory.SOLVER_NON_CONVERGENCE
     )
+
+
+def test_typed_power_non_convergence_is_solver_failure():
+    """A typed power non-convergence is not reported as invalid input."""
+    error = PowerSolverError(
+        "non_convergence",
+        "power flow result not verified at t=0: non_convergence",
+    )
+    assert (
+        classify_run_failure(error)
+        is FailureCategory.SOLVER_NON_CONVERGENCE
+    )
+
+
+def test_typed_invalid_power_result_remains_invalid_input():
+    """A malformed power result is not silently called non-convergence."""
+    error = PowerSolverError(
+        "invalid_result", "power flow result not verified: non_finite_bus_voltage"
+    )
+    assert classify_run_failure(error) is FailureCategory.INVALID_INPUT
 
 
 def test_value_error_is_invalid_configuration():
