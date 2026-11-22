@@ -11,6 +11,7 @@ No cyclic coupling: the coordinator evaluates dependencies in DAG order
 
 from __future__ import annotations
 
+import math
 import uuid
 from dataclasses import asdict, dataclass
 from enum import Enum
@@ -22,6 +23,7 @@ from inframesh.coupling.pump_power import PumpPowerCoupling
 from inframesh.domain.dependency import Dependency, DependencyResponse
 from inframesh.domain.graph import DependencyGraph, CycleError
 from inframesh.domain.ids import AssetId, PortId
+from inframesh.domain.port import ConditionLifecycleState, CouplingStatus
 from inframesh.domain.provenance import Provenance
 from inframesh.domain.serialization import model_hash
 
@@ -38,6 +40,14 @@ class CoordinatorStatus(str, Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
+
+
+_APPLIED_CONDITION_STATES = frozenset(
+    {
+        ConditionLifecycleState.APPLIED.value,
+        ConditionLifecycleState.VERIFIED.value,
+    }
+)
 
 
 @dataclass
@@ -148,6 +158,10 @@ class SimulationCoordinator:
         # macro step. Documents whether each condition was validated,
         # applied to simulator state, and verified against observed state.
         self.condition_application_results: list[dict[str, Any]] = []
+        # Explicit coupling/dependency outcomes. Each record names one of
+        # the five CouplingStatus values so a missing supplier can never be
+        # confused with a disabled layer or a legitimately unavailable port.
+        self.coupling_status_records: list[dict[str, Any]] = []
         # Domain service availability sampled after each macro step.
         self.service_history: list[ServiceHistoryPoint] = []
         self._last_error: Optional[str] = None
@@ -254,7 +268,9 @@ class SimulationCoordinator:
         self.coupling_evaluations = []
         self.unconsumed_coupling_conditions = []
         self.condition_application_results = []
+        self.coupling_status_records = []
         self.service_history = []
+        self._record_configuration_statuses()
 
         # Validate coupling registration and adapter ordering before the
         # first step. A cycle or unknown coupling asset aborts the run.
@@ -382,6 +398,10 @@ class SimulationCoordinator:
         effect_assessed = sum(
             1 for r in condition_results if r.get("effect_verified")
         )
+        status_counts: dict[str, int] = {}
+        for record in self.coupling_status_records:
+            state = record.get("status", "")
+            status_counts[state] = status_counts.get(state, 0) + 1
         condition_summary = {
             "generated": len(self.coupling_evaluations),
             "received": len(condition_results),
@@ -400,6 +420,15 @@ class SimulationCoordinator:
                 "result_unavailable", 0
             ),
             "not_consumed": len(self.unconsumed_coupling_conditions),
+            # Coupling configuration/outcome states. These are distinct
+            # from the condition lifecycle counters above: a missing
+            # supplier port is a configuration failure, never a healthy
+            # availability of 1.0.
+            **{
+                state.value: status_counts.get(state.value, 0)
+                for state in CouplingStatus
+            },
+            "coupling_status_records": list(self.coupling_status_records),
         }
 
         config_hash = model_hash(self.config.__dict__)
@@ -534,6 +563,40 @@ class SimulationCoordinator:
                     }
                 )
 
+            # A decision only counts as successfully applied when the
+            # consumer actually consumed it and reported an applied or
+            # verified lifecycle state. A decision emitted for an adapter
+            # that ignored it is not an applied coupling.
+            if conditions:
+                consumed_keys = getattr(
+                    adapter, "consumed_condition_keys", set()
+                )
+                for decision_key, decision in conditions.items():
+                    if decision_key not in consumed_keys:
+                        continue
+                    applied = False
+                    for result in adapter_results:
+                        key = getattr(result, "condition_key", None)
+                        state = getattr(result, "lifecycle_state", None)
+                        state_value = getattr(state, "value", state)
+                        if (
+                            key == str(decision_key)
+                            and state_value in _APPLIED_CONDITION_STATES
+                        ):
+                            applied = True
+                            break
+                    if not applied:
+                        continue
+                    self._record_coupling_status(
+                        "coupling",
+                        getattr(decision, "coupling_id", str(decision_key)),
+                        CouplingStatus.SUCCESSFULLY_APPLIED,
+                        detail=(
+                            f"condition consumed and applied by {name} "
+                            f"adapter at t={t}"
+                        ),
+                    )
+
         if not terminal:
             # Couplings whose consumer is not a registered adapter are
             # still evaluated so the run records the decision.
@@ -566,6 +629,16 @@ class SimulationCoordinator:
             supplier = asset_to_adapter.get(coupling.supplier_asset_id.value)
             consumer = asset_to_adapter.get(coupling.consumer_asset_id.value)
             if supplier is None or consumer is None:
+                self._record_coupling_status(
+                    "coupling",
+                    coupling.coupling_id,
+                    CouplingStatus.SUPPLIER_MISSING,
+                    supplier_port_id=coupling.supplier_port_id,
+                    detail=(
+                        "coupling asset is not exposed by any registered "
+                        "adapter"
+                    ),
+                )
                 self.status = CoordinatorStatus.FAILED
                 raise RuntimeError(
                     "Pump coupling references an asset not exposed by any "
@@ -607,15 +680,140 @@ class SimulationCoordinator:
                 mapping[asset.asset_id.value] = name
         return mapping
 
+    def _record_coupling_status(
+        self,
+        kind: str,
+        identifier: str,
+        status: CouplingStatus,
+        *,
+        supplier_port_id: Optional[PortId] = None,
+        detail: Optional[str] = None,
+    ) -> None:
+        """Append a deterministic, JSON-serializable coupling outcome.
+
+        Duplicate records for the same outcome at the same instant are
+        suppressed so repeated evaluation phases cannot inflate manifest
+        counts.
+        """
+        record = {
+            "kind": kind,
+            "identifier": identifier,
+            "status": status.value,
+            "supplier_port_id": (
+                supplier_port_id.value if supplier_port_id is not None else None
+            ),
+            "simulation_time": float(self.simulation_time),
+            "detail": detail,
+        }
+        if record not in self.coupling_status_records:
+            self.coupling_status_records.append(record)
+
+    def _record_configuration_statuses(self) -> None:
+        """Record configuration-level coupling outcomes once per run."""
+        if not self.dependencies:
+            self._record_coupling_status(
+                "dependency_layer",
+                "dependency_layer",
+                CouplingStatus.NOT_CONFIGURED,
+                detail="no dependency edges registered",
+            )
+        elif not self.config.enable_dependencies:
+            self._record_coupling_status(
+                "dependency_layer",
+                "dependency_layer",
+                CouplingStatus.EXPLICITLY_DISABLED,
+                detail="CoordinatorConfig.enable_dependencies is false",
+            )
+        else:
+            for dep in self.dependencies:
+                if not dep.enabled:
+                    self._record_coupling_status(
+                        "dependency",
+                        dep.dependency_id.value,
+                        CouplingStatus.EXPLICITLY_DISABLED,
+                        supplier_port_id=dep.supplier_port_id,
+                        detail="Dependency.enabled is false",
+                    )
+
+        if not self.pump_couplings:
+            self._record_coupling_status(
+                "coupling_layer",
+                "coupling_layer",
+                CouplingStatus.NOT_CONFIGURED,
+                detail="no pump couplings registered",
+            )
+
+    def _supplier_availability(
+        self,
+        port_id: PortId,
+        *,
+        kind: str,
+        identifier: str,
+    ) -> float:
+        """Read a supplier port availability, failing closed when unusable.
+
+        A port that was never reported by an adapter cannot be assumed
+        healthy. Missing or malformed availability aborts the run and is
+        recorded as ``SUPPLIER_MISSING`` rather than being converted to
+        the neutral value ``1.0``.
+        """
+        if port_id not in self.port_availability:
+            self._record_coupling_status(
+                kind,
+                identifier,
+                CouplingStatus.SUPPLIER_MISSING,
+                supplier_port_id=port_id,
+                detail=(
+                    f"{kind} {identifier} requires supplier port "
+                    f"{port_id.value} which no adapter reported"
+                ),
+            )
+            self.status = CoordinatorStatus.FAILED
+            self._last_error = (
+                f"Supplier port {port_id.value} is not available for "
+                f"{kind} {identifier}"
+            )
+            raise RuntimeError(self._last_error)
+
+        value = float(self.port_availability[port_id])
+        if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+            self._record_coupling_status(
+                kind,
+                identifier,
+                CouplingStatus.SUPPLIER_MISSING,
+                supplier_port_id=port_id,
+                detail=(
+                    f"supplier port {port_id.value} has invalid availability "
+                    f"{value!r}"
+                ),
+            )
+            self.status = CoordinatorStatus.FAILED
+            self._last_error = (
+                f"Supplier port {port_id.value} has invalid availability "
+                f"{value!r} for {kind} {identifier}"
+            )
+            raise RuntimeError(self._last_error)
+        return value
+
     def _evaluate_pump_coupling(
         self, coupling: PumpPowerCoupling, simulation_time: float
     ) -> PumpPowerDecision:
         """Evaluate one pump coupling and record the decision."""
-        availability = self.port_availability.get(
-            coupling.supplier_port_id, 1.0
+        availability = self._supplier_availability(
+            coupling.supplier_port_id,
+            kind="coupling",
+            identifier=coupling.coupling_id,
         )
         decision = coupling.evaluate(simulation_time, availability)
         self.coupling_evaluations.append(decision)
+        if not decision.enabled:
+            self._record_coupling_status(
+                "coupling",
+                coupling.coupling_id,
+                CouplingStatus.PORT_UNAVAILABLE,
+                supplier_port_id=coupling.supplier_port_id,
+                detail=decision.reason,
+            )
         return decision
 
     def _step_adapter(
@@ -738,11 +936,12 @@ class SimulationCoordinator:
         restrictive (minimum) supplier availability wins, so that any
         supplier failure propagates to the consumer.
         """
-        if not self.dependencies:
+        enabled_deps = [dep for dep in self.dependencies if dep.enabled]
+        if not enabled_deps:
             return
 
         dep_graph = DependencyGraph()
-        for dep in self.dependencies:
+        for dep in enabled_deps:
             dep_graph.add_edge(
                 dep.supplier_asset_id.value,
                 dep.consumer_asset_id.value,
@@ -759,7 +958,7 @@ class SimulationCoordinator:
         # topological order (supplier before consumer).
         targets: dict[PortId, float] = {}
         for supplier_asset_id in order:
-            for dep in self.dependencies:
+            for dep in enabled_deps:
                 if dep.supplier_asset_id.value != supplier_asset_id:
                     continue
                 target = self._compute_dependency_target(dep)
@@ -776,12 +975,25 @@ class SimulationCoordinator:
 
         # Phase 2: apply all targets, recording evaluations and scheduling
         # delayed changes.
-        for dep in self.dependencies:
+        for dep in enabled_deps:
             consumer_port = dep.consumer_port_id
             target = targets[consumer_port]
-            supplier_availability = self.port_availability.get(
-                dep.supplier_port_id, 1.0
+            supplier_availability = self._supplier_availability(
+                dep.supplier_port_id,
+                kind="dependency",
+                identifier=dep.dependency_id.value,
             )
+            if supplier_availability <= 0.0:
+                self._record_coupling_status(
+                    "dependency",
+                    dep.dependency_id.value,
+                    CouplingStatus.PORT_UNAVAILABLE,
+                    supplier_port_id=dep.supplier_port_id,
+                    detail=(
+                        "supplier port availability is zero; consumer "
+                        "availability is reduced"
+                    ),
+                )
             consumer_availability_before = self.port_availability.get(
                 consumer_port, 1.0
             )
@@ -825,8 +1037,10 @@ class SimulationCoordinator:
         fail/restore thresholds with hysteresis. Returns the clamped
         target availability in [0, 1].
         """
-        supplier_availability = self.port_availability.get(
-            dep.supplier_port_id, 1.0
+        supplier_availability = self._supplier_availability(
+            dep.supplier_port_id,
+            kind="dependency",
+            identifier=dep.dependency_id.value,
         )
         consumer_availability_before = self.port_availability.get(
             dep.consumer_port_id, 1.0
@@ -931,6 +1145,7 @@ class SimulationCoordinator:
             "condition_application_results": list(
                 self.condition_application_results
             ),
+            "coupling_status_records": list(self.coupling_status_records),
             "adapter_checkpoints": {
                 name: adapter.checkpoint()
                 if hasattr(adapter, "checkpoint")
@@ -1015,6 +1230,9 @@ class SimulationCoordinator:
         )
         self.condition_application_results = list(
             checkpoint.get("condition_application_results", [])
+        )
+        self.coupling_status_records = list(
+            checkpoint.get("coupling_status_records", [])
         )
         # Restore adapter checkpoint state.
         adapter_checkpoints = checkpoint.get("adapter_checkpoints", {})
