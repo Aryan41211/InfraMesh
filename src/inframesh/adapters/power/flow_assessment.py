@@ -13,6 +13,11 @@ pandapower network:
 * PV generator set-point adherence (each PV bus must hold its ``vm_pu``
   set-point).
 * Power balance (generation vs load plus losses).
+* De-energized buses. A missing bus voltage with at least one finite voltage
+  is a topology state (for example, a bus islanded by a line outage), not a
+  malformed solve. Such buses are recorded for zero-availability scoring and
+  never contribute a numeric voltage to resilience metrics. Infinity,
+  non-numeric values or an all-missing voltage table reject the result.
 
 All voltages are in per-unit (pu) relative to each bus nominal voltage;
 line currents are in kA; transformer loading is in percent of rating.
@@ -41,6 +46,16 @@ def _finite(value: Any) -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return number if math.isfinite(number) else None
+
+
+def _is_missing(value: Any) -> bool:
+    """Return True for a missing voltage (``None`` or NaN)."""
+    if value is None:
+        return True
+    try:
+        return math.isnan(float(value))
+    except (TypeError, ValueError):
+        return False
 
 
 def _finite_sum(values: Any) -> Optional[float]:
@@ -99,10 +114,14 @@ class PowerFlowAssessment:
             is never used to accept or reject a solver result or to claim
             physical validation.
         result_verified: True only when the solver reported convergence
-            through a well-formed result object. Service scoring must be
-            gated on this flag, not on ``converged`` or ``assessment_passed``
-            alone.
+            through a well-formed result object. Missing voltages for
+            de-energized buses do not invalidate an otherwise finite solve.
+            Service scoring must be gated on this flag, not on ``converged``
+            or ``assessment_passed`` alone.
         invalid_result_reason: machine-readable reason a result was rejected.
+        deenergized_buses: buses with a missing solved voltage while at least
+            one other bus has a finite voltage. These buses score zero
+            availability; their missing value is never used numerically.
         step_duration_seconds: wall-clock solver duration recorded for the
             step that produced this assessment.
     """
@@ -113,6 +132,7 @@ class PowerFlowAssessment:
     result_verified: bool = False
     invalid_result_reason: Optional[str] = None
     step_duration_seconds: Optional[float] = None
+    deenergized_buses: list[int] = field(default_factory=list)
 
     max_voltage_pu: Optional[float] = None
     min_voltage_pu: Optional[float] = None
@@ -228,38 +248,65 @@ def assess_power_flow(
     res_ext_grid = getattr(net, "res_ext_grid", None)
 
     # --- Voltage assessment -------------------------------------------
-    if res_bus is not None and len(res_bus) > 0 and "vm_pu" in res_bus.columns:
-        vm = res_bus["vm_pu"]
-        finite_pairs = [
-            (bus, number)
-            for bus, value in vm.items()
-            if (number := _finite(value)) is not None
-        ]
-        if len(finite_pairs) != len(vm):
-            assessment.result_verified = False
-            assessment.invalid_result_reason = "non_finite_bus_voltage"
-            assessment.error_message = (
-                "invalid power-flow result: non-finite bus voltage"
-            )
-            return assessment
-        assessment.max_voltage_pu = max(value for _, value in finite_pairs)
-        assessment.min_voltage_pu = min(value for _, value in finite_pairs)
-        assessment.max_voltage_bus = int(
-            max(finite_pairs, key=lambda pair: pair[1])[0]
+    # A converged solve must expose a usable bus-voltage table. Missing
+    # voltages for individual buses are meaningful (de-energized/islanded),
+    # but an absent table or a result with no finite voltage is not.
+    if (
+        res_bus is None
+        or len(res_bus) == 0
+        or "vm_pu" not in getattr(res_bus, "columns", [])
+    ):
+        assessment.result_verified = False
+        assessment.invalid_result_reason = "bus_voltage_results_unavailable"
+        assessment.error_message = (
+            "invalid power-flow result: bus voltage results unavailable"
         )
-        assessment.min_voltage_bus = int(
-            min(finite_pairs, key=lambda pair: pair[1])[0]
-        )
+        return assessment
 
-        for band in voltage_bands:
-            violations = sorted(
-                int(bus) for bus, value in finite_pairs
-                if value < band.lower or value > band.upper
-            )
-            if band.name == "10pct":
-                assessment.voltage_violations_10pct = violations
-            elif band.name == "5pct":
-                assessment.voltage_violations_5pct = violations
+    vm = res_bus["vm_pu"]
+    finite_pairs = [
+        (bus, number)
+        for bus, value in vm.items()
+        if (number := _finite(value)) is not None
+    ]
+    missing_buses = [
+        int(bus) for bus, value in vm.items() if _is_missing(value)
+    ]
+    malformed_buses = [
+        int(bus)
+        for bus, value in vm.items()
+        if not _is_missing(value) and _finite(value) is None
+    ]
+    if malformed_buses or not finite_pairs:
+        assessment.result_verified = False
+        assessment.invalid_result_reason = "non_finite_bus_voltage"
+        assessment.error_message = (
+            "invalid power-flow result: non-finite or missing bus voltage"
+        )
+        return assessment
+
+    # At least one finite voltage exists, so missing entries are topology
+    # states rather than evidence of a malformed solve. They are scored as
+    # zero availability by the adapter and never used as numeric voltages.
+    assessment.deenergized_buses = sorted(missing_buses)
+    assessment.max_voltage_pu = max(value for _, value in finite_pairs)
+    assessment.min_voltage_pu = min(value for _, value in finite_pairs)
+    assessment.max_voltage_bus = int(
+        max(finite_pairs, key=lambda pair: pair[1])[0]
+    )
+    assessment.min_voltage_bus = int(
+        min(finite_pairs, key=lambda pair: pair[1])[0]
+    )
+
+    for band in voltage_bands:
+        violations = sorted(
+            int(bus) for bus, value in finite_pairs
+            if value < band.lower or value > band.upper
+        )
+        if band.name == "10pct":
+            assessment.voltage_violations_10pct = violations
+        elif band.name == "5pct":
+            assessment.voltage_violations_5pct = violations
 
     # --- Line thermal assessment --------------------------------------
     if res_line is not None and len(res_line) > 0:
