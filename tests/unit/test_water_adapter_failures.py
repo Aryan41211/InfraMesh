@@ -1,26 +1,27 @@
 """Failure-path regression tests for adapters/water/water_adapter.py.
 
-These tests cover realistic failure scenarios:
+These tests cover realistic failure scenarios through the injectable
+bounded solver boundary:
 
-* ``step`` raises when WNTR is unavailable.
-* ``step`` raises when no WNTR template was built.
-* WNTR simulation failure (``run_sim`` raises) propagates as an
-  ``AdapterValidationError`` and never becomes a successful result.
-* Invalid pump operating conditions (unknown pump link, non-boolean
-  enabled) are recorded as rejected/unresolved and never become
-  solver-verified.
-* ``apply_operating_conditions`` rejects conditions that do not satisfy
-  the OperatingCondition protocol.
+* ``step`` raises when WNTR is unavailable or no template was built.
+* Solver exceptions, WNTR error status, empty/partial results and NaN
+  values never become successful results.
+* Invalid pump operating conditions are rejected.
+* Disruption and repair overrides have an explicit lifecycle and do not
+  pin a coupled pump open after repair.
 
-These tests do not change solver behaviour; they verify that failures are
-reported accurately and never silently become successful results.
+The injected runner executes in-process for deterministic assertions; the
+production default remains the bounded spawn boundary covered separately.
 """
 
 from __future__ import annotations
 
 import os
+import warnings
 from types import SimpleNamespace
+from typing import Any, Callable, Optional
 
+import pandas as pd
 import pytest
 
 try:  # optional solver dependency
@@ -31,6 +32,11 @@ except ImportError:  # pragma: no cover - exercised only without WNTR
 
 from inframesh.adapters.base import AdapterValidationError
 from inframesh.adapters.water import WaterAdapter
+from inframesh.adapters.water.solver_execution import (
+    WaterSolverError,
+    WaterSolverFailureCategory,
+)
+from inframesh.domain.port import ConditionLifecycleState
 
 
 def _net3_path():
@@ -41,6 +47,59 @@ def _net3_path():
         os.path.dirname(wntr.__file__), "library", "networks", "Net3.inp"
     )
     return inp if os.path.exists(inp) else None
+
+
+def _make_result(
+    wn: Any,
+    macro_step: int,
+    *,
+    delivered: float = 1.0,
+    pressure: float = 20.0,
+    error_code: Optional[int] = None,
+    index: Optional[list[float]] = None,
+) -> Any:
+    """Build a structurally valid WNTR-like result for one macro step."""
+    names = list(wn.junction_name_list)
+    offsets = [macro_step] if index is None else index
+    demand = pd.DataFrame(
+        {name: [delivered] * len(offsets) for name in names}, index=offsets
+    )
+    pressure_frame = pd.DataFrame(
+        {name: [pressure] * len(offsets) for name in names}, index=offsets
+    )
+    head_names = list(dict.fromkeys(names + list(wn.tank_name_list)))
+    head = pd.DataFrame(
+        {name: [pressure + 10.0] * len(offsets) for name in head_names},
+        index=offsets,
+    )
+    return SimpleNamespace(
+        error_code=error_code,
+        time=list(offsets),
+        node={"demand": demand, "pressure": pressure_frame, "head": head},
+        link={},
+    )
+
+
+def _runner(factory: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    return factory
+
+
+def _build_adapter(runner: Callable[[Any], Any]) -> WaterAdapter:
+    inp = _net3_path()
+    if inp is None:
+        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
+    adapter = WaterAdapter(solver_runner=runner)
+    adapter.build(wntr.network.WaterNetworkModel(inp))
+    adapter.validate()
+    return adapter
+
+
+def _pump_asset_id(adapter):
+    """Return the canonical asset id of a pump from the adapter result."""
+    for asset in adapter.last_result().assets:
+        if asset.asset_type.value == "pump":
+            return asset.asset_id
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -67,126 +126,73 @@ def test_step_raises_when_no_template_built():
         adapter.step(0.0, 300)
 
 
+def test_invalid_solver_timeout_rejected():
+    """A non-positive timeout cannot silently disable the safety boundary."""
+    from inframesh.adapters.water import WaterAdapterConfig
+
+    with pytest.raises(ValueError, match="positive"):
+        WaterAdapterConfig(solver_timeout_seconds=0.0)
+
+
 # ---------------------------------------------------------------------------
-# WNTR simulation failure
+# WNTR simulation failure and malformed results
 # ---------------------------------------------------------------------------
 
 
-def test_wntr_simulation_failure_propagates(monkeypatch):
-    """A WNTR run_sim() exception propagates as AdapterValidationError, never success."""
-    inp = _net3_path()
-    if inp is None:
-        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
+def test_wntr_simulation_failure_propagates():
+    """A solver exception is classified and never becomes a successful result."""
 
-    adapter = WaterAdapter()
-    wn = wntr.network.WaterNetworkModel(inp)
-    adapter.build(wn)
-    adapter.validate()
+    def _failing_runner(_wn):
+        raise RuntimeError("Hydraulic solver did not converge")
 
-    # Mock WNTRSimulator.run_sim to raise, simulating a hydraulic failure.
-    class _FailingSim:
-        def __init__(self, network):
-            self.network = network
-
-        def run_sim(self):
-            raise RuntimeError("Hydraulic solver did not converge")
-
-    monkeypatch.setattr(
-        "inframesh.adapters.water.water_adapter.wntr.sim.WNTRSimulator",
-        _FailingSim,
-    )
-
-    with pytest.raises(
-        AdapterValidationError, match="WNTR simulation failed"
-    ):
+    adapter = _build_adapter(_failing_runner)
+    with pytest.raises(WaterSolverError) as exc_info:
         adapter.step(0.0, 3600)
 
-
-def test_empty_solver_result_is_rejected(monkeypatch):
-    """A zero-row WNTR result is rejected instead of crashing on iloc[-1].
-
-    WNTR can return a result object with no rows when the implied hydraulic
-    state is unsolvable (observed on KY4 after a 24 h pump outage when the
-    pump is restored). The adapter must report that as a validation error
-    naming the timestep, not as an opaque pandas IndexError.
-    """
-    inp = _net3_path()
-    if inp is None:
-        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
-
-    import pandas as pd
-
-    adapter = WaterAdapter()
-    wn = wntr.network.WaterNetworkModel(inp)
-    adapter.build(wn)
-    adapter.validate()
-
-    class _EmptyResultSim:
-        def __init__(self, network):
-            self.network = network
-
-        def run_sim(self):
-            empty = pd.DataFrame()
-            return SimpleNamespace(
-                error_code=0,
-                node={"demand": empty, "head": empty, "pressure": empty},
-                link={"flowrate": empty, "setting": empty},
-            )
-
-    monkeypatch.setattr(
-        "inframesh.adapters.water.water_adapter.wntr.sim.WNTRSimulator",
-        _EmptyResultSim,
+    assert (
+        exc_info.value.category
+        is WaterSolverFailureCategory.NON_CONVERGENCE
     )
 
-    with pytest.raises(
-        AdapterValidationError, match="no hydraulic results"
-    ):
+
+def test_generic_solver_error_is_not_non_convergence():
+    """A generic solver exception keeps its execution-error category."""
+
+    def _failing_runner(_wn):
+        raise RuntimeError("malformed network input")
+
+    adapter = _build_adapter(_failing_runner)
+    with pytest.raises(WaterSolverError) as exc_info:
+        adapter.step(0.0, 3600)
+
+    assert (
+        exc_info.value.category
+        is WaterSolverFailureCategory.EXECUTION_ERROR
+    )
+
+
+def test_empty_solver_result_is_rejected():
+    """A zero-row WNTR result cannot produce a service state."""
+    adapter = _build_adapter(
+        _runner(lambda wn: _make_result(wn, 3600, index=[]))
+    )
+
+    with pytest.raises(AdapterValidationError, match="no hydraulic results"):
         adapter.step(3600.0, 3600)
 
 
-def test_empty_solver_result_reports_status_and_warnings(monkeypatch):
-    """Zero-row diagnostics name the WNTR status and keep solver warnings.
+def test_empty_solver_result_reports_status_and_warnings():
+    """WNTR error status and solver warnings survive the boundary."""
 
-    ``ResultsStatus.error`` is 0, so a message that only prints
-    ``error_code=0`` reads as success. The diagnostic must name the
-    status, and the solver's own non-convergence warning must be kept as
-    evidence instead of being dropped.
-    """
-    inp = _net3_path()
-    if inp is None:
-        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
+    def _warning_runner(wn):
+        warnings.warn(
+            "Simulation did not converge at time 0.0. "
+            "Maximum iterations reached",
+            UserWarning,
+        )
+        return _make_result(wn, 3600, index=[], error_code=0)
 
-    import warnings
-
-    import pandas as pd
-
-    adapter = WaterAdapter()
-    wn = wntr.network.WaterNetworkModel(inp)
-    adapter.build(wn)
-    adapter.validate()
-
-    class _EmptyResultWithWarningSim:
-        def __init__(self, network):
-            self.network = network
-
-        def run_sim(self):
-            warnings.warn(
-                "Simulation did not converge at time 0.0. "
-                "Maximum iterations reached",
-                UserWarning,
-            )
-            empty = pd.DataFrame()
-            return SimpleNamespace(
-                error_code=0,
-                node={"demand": empty, "head": empty, "pressure": empty},
-                link={"flowrate": empty, "setting": empty},
-            )
-
-    monkeypatch.setattr(
-        "inframesh.adapters.water.water_adapter.wntr.sim.WNTRSimulator",
-        _EmptyResultWithWarningSim,
-    )
-
+    adapter = _build_adapter(_warning_runner)
     with pytest.raises(AdapterValidationError) as excinfo:
         adapter.step(3600.0, 3600)
 
@@ -199,43 +205,10 @@ def test_empty_solver_result_reports_status_and_warnings(monkeypatch):
     )
 
 
-def test_partial_step_result_is_rejected(monkeypatch):
-    """A step solved only to its start is not an end-of-step service state.
-
-    WNTR stops at the failing timestep and returns the rows solved before
-    it. For a one-step run that is the t=0 row: the start, not the end, of
-    the macro step. Accepting it would carry a stale tank state forward
-    and score demand that was never solved at the end of the step.
-    """
-    inp = _net3_path()
-    if inp is None:
-        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
-
-    import pandas as pd
-
-    adapter = WaterAdapter()
-    wn = wntr.network.WaterNetworkModel(inp)
-    adapter.build(wn)
-    adapter.validate()
-
-    class _PartialStepSim:
-        def __init__(self, network):
-            self.network = network
-
-        def run_sim(self):
-            row = pd.DataFrame(
-                {"j": [0.0]}, index=[0]
-            )
-            return SimpleNamespace(
-                error_code=0,
-                time=[0],
-                node={"demand": row, "head": row, "pressure": row},
-                link={"flowrate": row, "setting": row},
-            )
-
-    monkeypatch.setattr(
-        "inframesh.adapters.water.water_adapter.wntr.sim.WNTRSimulator",
-        _PartialStepSim,
+def test_partial_step_result_is_rejected():
+    """A step solved only to its start is not an end-of-step service state."""
+    adapter = _build_adapter(
+        _runner(lambda wn: _make_result(wn, 3600, index=[0]))
     )
 
     with pytest.raises(
@@ -244,41 +217,27 @@ def test_partial_step_result_is_rejected(monkeypatch):
         adapter.step(3600.0, 3600)
 
 
-def test_short_result_without_error_code_is_also_rejected(monkeypatch):
-    """A short result is rejected even when WNTR left error_code unset."""
-    inp = _net3_path()
-    if inp is None:
-        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
-
-    import pandas as pd
-
-    adapter = WaterAdapter()
-    wn = wntr.network.WaterNetworkModel(inp)
-    adapter.build(wn)
-    adapter.validate()
-
-    class _ShortStepSim:
-        def __init__(self, network):
-            self.network = network
-
-        def run_sim(self):
-            row = pd.DataFrame({"j": [0.0]}, index=[0])
-            return SimpleNamespace(
-                error_code=None,
-                time=[0],
-                node={"demand": row, "head": row, "pressure": row},
-                link={"flowrate": row, "setting": row},
-            )
-
-    monkeypatch.setattr(
-        "inframesh.adapters.water.water_adapter.wntr.sim.WNTRSimulator",
-        _ShortStepSim,
+def test_non_finite_demand_is_rejected_before_service_scoring():
+    """NaN demand must never reach service availability or metrics."""
+    adapter = _build_adapter(
+        _runner(
+            lambda wn: _make_result(wn, 3600, delivered=float("nan"))
+        )
     )
 
-    with pytest.raises(
-        AdapterValidationError, match="did not complete the macro step"
-    ):
-        adapter.step(3600.0, 3600)
+    with pytest.raises(AdapterValidationError, match="non-finite|not finite"):
+        adapter.step(0.0, 3600)
+    assert adapter.service_availability() is None
+
+
+def test_wntr_error_code_zero_is_rejected_with_populated_results():
+    """WNTR code 0 means error even when result tables are populated."""
+    adapter = _build_adapter(
+        _runner(lambda wn: _make_result(wn, 3600, error_code=0))
+    )
+
+    with pytest.raises(AdapterValidationError, match="status=error"):
+        adapter.step(0.0, 3600)
 
 
 # ---------------------------------------------------------------------------
@@ -286,28 +245,12 @@ def test_short_result_without_error_code_is_also_rejected(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def _pump_asset_id(adapter):
-    """Return the canonical asset id of a pump from the adapter result, or None."""
-    for a in adapter.last_result().assets:
-        if a.asset_type.value == "pump":
-            return a.asset_id
-    return None
-
-
 def test_apply_operating_conditions_rejects_unknown_pump():
     """apply_operating_conditions raises for unknown pump link."""
-    inp = _net3_path()
-    if inp is None:
-        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
-
-    adapter = WaterAdapter()
-    wn = wntr.network.WaterNetworkModel(inp)
-    adapter.build(wn)
-    adapter.validate()
+    adapter = _build_adapter(_runner(lambda wn: _make_result(wn, 3600)))
 
     from inframesh.domain.ids import AssetId
 
-    # Condition targets an unknown pump asset id.
     decision = SimpleNamespace(enabled=True, reason="test")
     unknown_id = AssetId("wntr:pump:nonexistent")
     with pytest.raises(AdapterValidationError, match="unknown pump"):
@@ -316,40 +259,113 @@ def test_apply_operating_conditions_rejects_unknown_pump():
 
 def test_apply_operating_conditions_rejects_non_bool_enabled():
     """apply_operating_conditions raises for non-boolean enabled."""
-    inp = _net3_path()
-    if inp is None:
-        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
-
-    adapter = WaterAdapter()
-    wn = wntr.network.WaterNetworkModel(inp)
-    adapter.build(wn)
-    adapter.validate()
+    adapter = _build_adapter(_runner(lambda wn: _make_result(wn, 3600)))
 
     pump_asset_id = _pump_asset_id(adapter)
     if pump_asset_id is None:
         pytest.skip("No pump asset found in Net3")
-
     bad_condition = SimpleNamespace(enabled="yes", reason="string not bool")
 
-    # Non-boolean enabled is rejected by the water adapter.
     with pytest.raises(AdapterValidationError, match="boolean"):
         adapter.apply_operating_conditions({pump_asset_id: bad_condition})
 
 
 def test_handle_event_unsupported_type_is_noop():
     """handle_event ignores events it does not understand (defensive)."""
-    inp = _net3_path()
-    if inp is None:
-        pytest.skip("Net3.inp not available (WNTR not installed or fixture missing)")
-
-    adapter = WaterAdapter()
-    wn = wntr.network.WaterNetworkModel(inp)
-    adapter.build(wn)
-    adapter.validate()
+    adapter = _build_adapter(_runner(lambda wn: _make_result(wn, 3600)))
 
     event = SimpleNamespace(
         event_type=SimpleNamespace(value="unknown_event"),
         parameters={},
     )
-    # Should not raise.
     adapter.handle_event(event)
+
+
+# ---------------------------------------------------------------------------
+# Pump override lifecycle
+# ---------------------------------------------------------------------------
+
+
+def _event(
+    event_type: str, link_name: str, event_id: str, simulation_time: float
+) -> Any:
+    return SimpleNamespace(
+        event_id=event_id,
+        simulation_time=simulation_time,
+        event_type=SimpleNamespace(value=event_type),
+        parameters={"element_type": "pump", "element_key": link_name},
+    )
+
+
+def _pump_port_availability(adapter):
+    pump_id = _pump_asset_id(adapter)
+    for port in adapter.last_result().ports:
+        if port.asset_id == pump_id:
+            return port.availability
+    raise AssertionError("pump port not found")
+
+
+def test_pump_override_lifecycle_restores_coupling_control():
+    """Disruption wins, repair restores one step, then coupling resumes."""
+    adapter = _build_adapter(_runner(lambda wn: _make_result(wn, 3600)))
+    pump_id = _pump_asset_id(adapter)
+    link_name = adapter._pump_link_by_asset[pump_id.value]
+    enabled = SimpleNamespace(enabled=True, reason="power available")
+    disabled = SimpleNamespace(enabled=False, reason="power unavailable")
+
+    adapter.handle_event(
+        _event("water_disruption", link_name, "event:outage", 0.0)
+    )
+    adapter.step(0.0, 3600, {pump_id: enabled})
+    assert _pump_port_availability(adapter) == 0.0
+    assert (
+        adapter._applied_condition_results[0].lifecycle_state
+        is ConditionLifecycleState.UNRESOLVED
+    )
+
+    adapter.handle_event(
+        _event("repair_complete", link_name, "event:repair", 3600.0)
+    )
+    adapter.step(3600.0, 3600, {pump_id: disabled})
+    assert _pump_port_availability(adapter) == 1.0
+    assert (
+        adapter._applied_condition_results[0].lifecycle_state
+        is ConditionLifecycleState.UNRESOLVED
+    )
+
+    adapter.step(7200.0, 3600, {pump_id: disabled})
+    assert _pump_port_availability(adapter) == 0.0
+    assert adapter._pump_overrides.records() == ()
+
+
+def test_pump_override_checkpoint_preserves_provenance():
+    """Checkpoint/restore keeps override provenance and expiry."""
+    adapter = _build_adapter(_runner(lambda wn: _make_result(wn, 3600)))
+    pump_id = _pump_asset_id(adapter)
+    link_name = adapter._pump_link_by_asset[pump_id.value]
+    adapter.handle_event(
+        _event("water_disruption", link_name, "event:outage", 0.0)
+    )
+
+    checkpoint = adapter.checkpoint()
+    restored = _build_adapter(_runner(lambda wn: _make_result(wn, 3600)))
+    restored.restore_from_checkpoint(checkpoint)
+
+    assert restored.checkpoint()["pump_overrides"] == checkpoint["pump_overrides"]
+    record = restored._pump_overrides.records()[0]
+    assert record.provenance == "scenario_event"
+    assert record.event_id == "event:outage"
+
+
+def test_legacy_link_override_checkpoint_is_converted():
+    """Old boolean override checkpoints remain loadable with explicit provenance."""
+    adapter = _build_adapter(_runner(lambda wn: _make_result(wn, 3600)))
+    legacy = adapter.checkpoint()
+    legacy.pop("pump_overrides")
+    legacy["link_overrides"] = {"335": False}
+
+    adapter.restore_from_checkpoint(legacy)
+
+    assert adapter._link_enabled("335") is False
+    record = adapter._pump_overrides.records()[0]
+    assert record.provenance == "legacy_checkpoint"
