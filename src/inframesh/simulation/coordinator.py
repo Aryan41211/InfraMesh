@@ -317,24 +317,26 @@ class SimulationCoordinator:
             self.event_records = []
             self._dependency_state_dirty = False
 
-        # Initialize port availability from adapter results (all ports start
-        # at their declared availability, default 1.0).
-        self.port_availability = {}
-        for name, adapter in self.adapters.items():
-            result = adapter.last_result()
-            if result is not None:
-                for port in result.ports:
-                    self.port_availability[port.port_id] = port.availability
+        if not resume_from_checkpoint:
+            # Initialize port availability from adapter results (all ports
+            # start at their declared availability, default 1.0). A resumed
+            # run keeps the restored availability and propagation history.
+            self.port_availability = {}
+            for name, adapter in self.adapters.items():
+                result = adapter.last_result()
+                if result is not None:
+                    for port in result.ports:
+                        self.port_availability[port.port_id] = port.availability
 
-        # Reset per-run propagation state.
-        self.dependency_evaluations = []
-        self._pending_changes = []
-        self.coupling_evaluations = []
-        self.unconsumed_coupling_conditions = []
-        self.condition_application_results = []
-        self.coupling_status_records = []
-        self.service_history = []
-        self._record_configuration_statuses()
+            # Reset per-run propagation state.
+            self.dependency_evaluations = []
+            self._pending_changes = []
+            self.coupling_evaluations = []
+            self.unconsumed_coupling_conditions = []
+            self.condition_application_results = []
+            self.coupling_status_records = []
+            self.service_history = []
+            self._record_configuration_statuses()
 
         # Validate coupling registration and adapter ordering before the
         # first step. A cycle or unknown coupling asset aborts the run.
@@ -1262,8 +1264,31 @@ class SimulationCoordinator:
         Returns:
             A dictionary containing the serializable coordinator state.
         """
+        clock_record: Optional[dict[str, int]] = self.clock.checkpoint()
+        if (
+            abs(
+                microseconds_to_seconds(clock_record["current_time_us"])
+                - float(self.simulation_time)
+            )
+            > 1e-9
+        ):
+            # A caller may have mutated the legacy float time directly. Do
+            # not present that inconsistent value as an authoritative clock.
+            clock_record = None
+
         return {
             "simulation_time": self.simulation_time,
+            # Integer microseconds and the full pending event stream are
+            # authoritative on restore. Legacy checkpoints without these
+            # keys remain loadable and derive their clock from the float time.
+            "clock": clock_record,
+            "event_queue": self.event_queue.to_dict(),
+            "event_records": list(self.event_records),
+            "executed_event_ids": sorted(self.executed_event_ids),
+            "scheduled_event_ids": sorted(self._scheduled_event_ids),
+            "internal_event_ids": sorted(self._internal_event_ids),
+            "event_counter": self._event_counter,
+            "dependency_state_dirty": self._dependency_state_dirty,
             "port_availability": {
                 pid.value: avail for pid, avail in self.port_availability.items()
             },
@@ -1319,7 +1344,27 @@ class SimulationCoordinator:
                 f"Checkpoint missing required fields: {sorted(missing)}"
             )
 
-        self.simulation_time = float(checkpoint["simulation_time"])
+        clock_record = checkpoint.get("clock")
+        if clock_record is not None:
+            self.clock = SimulationClock.from_checkpoint(clock_record)
+            self.simulation_time = self.clock.current_time_seconds
+        else:
+            base_clock = SimulationClock.from_config(
+                macro_step_seconds=self.config.macro_step_seconds,
+                horizon_seconds=self.config.horizon_seconds,
+            )
+            try:
+                self.clock = base_clock.advance_to_seconds(
+                    float(checkpoint["simulation_time"])
+                )
+            except ValueError:
+                # Legacy records could carry a time outside the configured
+                # horizon. Preserve the observable float while keeping a
+                # valid clock; event scheduling still rejects out-of-range
+                # timestamps.
+                self.clock = base_clock
+            self.simulation_time = float(checkpoint["simulation_time"])
+
         self.port_availability = {}
         for pid_str, avail in checkpoint["port_availability"].items():
             self.port_availability[PortId(pid_str)] = float(avail)
@@ -1327,16 +1372,66 @@ class SimulationCoordinator:
         self.events_processed = int(checkpoint.get("events_processed", 0))
         self.status = CoordinatorStatus(checkpoint["status"])
 
+        # Restore the event stream before any resume run so completed events
+        # cannot execute twice and pending events keep their deterministic key.
+        if "event_queue" in checkpoint:
+            self.event_queue = EventQueue.from_dict(checkpoint["event_queue"])
+        else:
+            self.event_queue = EventQueue()
+        self.event_records = [
+            dict(record) for record in checkpoint.get("event_records", [])
+        ]
+        self.executed_event_ids = set(
+            checkpoint.get("executed_event_ids", [])
+        ) | {
+            record["event_id"]
+            for record in self.event_records
+            if record.get("status")
+            in (
+                EventStatus.APPLIED.value,
+                EventStatus.FAILED.value,
+                EventStatus.CANCELLED.value,
+            )
+        }
+        queued_events = self.event_queue.events_in_order()
+        self._scheduled_event_ids = set(
+            checkpoint.get("scheduled_event_ids", [])
+        ) | {event.event_id for event in queued_events}
+        self._internal_event_ids = set(
+            checkpoint.get("internal_event_ids", [])
+        ) | {
+            event.event_id
+            for event in queued_events
+            if event.provenance == "coordinator"
+        }
+        self._event_counter = int(
+            checkpoint.get("event_counter", len(self._scheduled_event_ids))
+        )
+        self._dependency_state_dirty = bool(
+            checkpoint.get("dependency_state_dirty", False)
+        )
+
         # Restore dependency evaluation history.
         self.dependency_evaluations = [
             DependencyEvaluation(**e)
             for e in checkpoint.get("dependency_evaluations", [])
         ]
 
-        # Restore pending delayed changes.
-        self._pending_changes = [
-            PendingChange(**c) for c in checkpoint.get("pending_changes", [])
-        ]
+        # Restore pending delayed changes. Legacy checkpoints serialized
+        # PortId with asdict(), so convert the nested value back explicitly.
+        self._pending_changes = []
+        for record in checkpoint.get("pending_changes", []):
+            port_value = record["consumer_port_id"]
+            if isinstance(port_value, dict):
+                port_value = port_value["value"]
+            self._pending_changes.append(
+                PendingChange(
+                    dependency_id=record["dependency_id"],
+                    consumer_port_id=PortId(str(port_value)),
+                    target_availability=float(record["target_availability"]),
+                    effective_time=float(record["effective_time"]),
+                )
+            )
 
         # Restore pump coupling decisions and service history.
         self.coupling_evaluations = [
