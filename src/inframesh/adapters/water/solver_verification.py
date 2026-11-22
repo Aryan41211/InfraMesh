@@ -20,8 +20,12 @@ Design rules:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
+from inframesh.adapters.water.solver_execution import (
+    WaterSolverFailureCategory,
+    classify_solver_error_code,
+)
 from inframesh.domain.port import ConditionLifecycleState
 
 
@@ -37,8 +41,9 @@ class SolverVerificationResult:
         link_name: WNTR link name the condition targets.
         expected_enabled: expected pump enabled state (True = open).
         solver_executed: True if the hydraulic solver ran for the step.
-        solver_error_code: WNTR error code (0 = success), or None when the
-            solver did not run.
+        solver_error_code: WNTR result status code. WNTR 1.5.0 leaves this
+            ``None`` on success and uses ``0`` for ``ResultsStatus.error``;
+            ``1`` is ``ResultsStatus.converged``.
         status_available: True if a time-indexed status series exists for
             the link.
         status_series: solver-reported status values across the step's
@@ -114,6 +119,7 @@ def verify_pump_status(
     timestep: int,
     configuration_state: Optional[bool] = None,
     solver_error_code: Optional[int] = None,
+    solver_warnings: Iterable[Any] = (),
 ) -> SolverVerificationResult:
     """Verify a pump operating condition against time-indexed solver output.
 
@@ -121,15 +127,18 @@ def verify_pump_status(
     configured ``initial_status``) and compares every sampled timestep
     against the expected enabled state.
 
-    A failed solver run never produces a successful verification result.
+    WNTR's status convention is fixed: ``error_code=None`` is success,
+    ``error_code=0`` is ``ResultsStatus.error``, and ``error_code=1`` is
+    ``ResultsStatus.converged``. Solver warnings are passed to the shared
+    classifier so a typed non-convergence marker is preserved.
     """
-    # The verification phase is only reached when run_sim() did not raise,
-    # so the solver executed. A non-zero error_code means it did not
-    # complete successfully.
+    # The verification phase is only reached when the bounded solver
+    # boundary returned a result, but the WNTR result status still has to
+    # be checked before any output can be trusted.
     solver_executed = True
-    solver_failed = solver_error_code is not None and solver_error_code != 0
+    solver_status = classify_solver_error_code(solver_error_code, solver_warnings)
 
-    if solver_failed:
+    if solver_status is not WaterSolverFailureCategory.SUCCESS:
         return SolverVerificationResult(
             link_name=link_name,
             expected_enabled=expected_enabled,
@@ -141,7 +150,8 @@ def verify_pump_status(
             verification_passed=False,
             failure_reason=(
                 f"hydraulic solver did not complete successfully for "
-                f"link {link_name} (error_code={solver_error_code})"
+                f"link {link_name}: {solver_status.value} "
+                f"(error_code={solver_error_code})"
             ),
             lifecycle_state=ConditionLifecycleState.SOLVER_FAILED,
             verification_level=2,
