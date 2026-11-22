@@ -29,6 +29,11 @@ from inframesh.api.routes.simulations import _runs
 client = TestClient(app)
 
 
+def _failing_water_runner(wn):
+    """Inject a solver-boundary failure without relying on spawn inheritance."""
+    raise RuntimeError("Hydraulic solver did not converge")
+
+
 def _make_run(run_id, status="completed", condition_results=None,
               unconsumed=None):
     """Inject a run into the in-memory ``_runs`` store."""
@@ -341,18 +346,11 @@ def test_failed_run_stored_and_retrievable_via_api():
         seed=7,
     )
     water = build_water_network(config)
+    # Prompt 3 runs WNTR in a spawned process. Inject the failure through
+    # the adapter's supported runner boundary; a parent-process monkeypatch
+    # would not be inherited by the child solver.
+    water.solver_runner = _failing_water_runner
 
-    class _FailingSim:
-        def __init__(self, network):
-            self.network = network
-
-        def run_sim(self):
-            raise RuntimeError("Hydraulic solver did not converge")
-
-    import wntr.sim
-
-    orig = wntr.sim.WNTRSimulator
-    wntr.sim.WNTRSimulator = _FailingSim
     try:
         # Register the water adapter directly into the API's run store,
         # since the /adapters/water endpoint creates a synthetic adapter
@@ -371,7 +369,6 @@ def test_failed_run_stored_and_retrievable_via_api():
         assert "run_id" in detail
         run_id = detail["run_id"]
     finally:
-        wntr.sim.WNTRSimulator = orig
         # Clean up the adapter registration.
         from inframesh.api.routes.simulations import _adapters as _a2
         _a2.pop("water", None)
@@ -403,18 +400,8 @@ def test_failed_run_conditions_retrievable_via_api():
         seed=7,
     )
     water = build_water_network(config)
+    water.solver_runner = _failing_water_runner
 
-    class _FailingSim:
-        def __init__(self, network):
-            self.network = network
-
-        def run_sim(self):
-            raise RuntimeError("Hydraulic solver did not converge")
-
-    import wntr.sim
-
-    orig = wntr.sim.WNTRSimulator
-    wntr.sim.WNTRSimulator = _FailingSim
     try:
         from inframesh.api.routes.simulations import _adapters
         _adapters["water"] = water
@@ -427,7 +414,6 @@ def test_failed_run_conditions_retrievable_via_api():
         assert resp.status_code == 400
         run_id = resp.json()["detail"]["run_id"]
     finally:
-        wntr.sim.WNTRSimulator = orig
         from inframesh.api.routes.simulations import _adapters as _a2
         _a2.pop("water", None)
 
@@ -459,18 +445,8 @@ def test_successful_run_still_works_after_failed_run():
         seed=7,
     )
     water = build_water_network(config)
+    water.solver_runner = _failing_water_runner
 
-    class _FailingSim:
-        def __init__(self, network):
-            self.network = network
-
-        def run_sim(self):
-            raise RuntimeError("Hydraulic solver did not converge")
-
-    import wntr.sim
-
-    orig = wntr.sim.WNTRSimulator
-    wntr.sim.WNTRSimulator = _FailingSim
     try:
         from inframesh.api.routes.simulations import _adapters
         _adapters["water"] = water
@@ -482,7 +458,6 @@ def test_successful_run_still_works_after_failed_run():
         })
         assert resp.status_code == 400
     finally:
-        wntr.sim.WNTRSimulator = orig
         from inframesh.api.routes.simulations import _adapters as _a2
         _a2.pop("water", None)
 
@@ -634,19 +609,8 @@ def test_api_successful_run_still_works_after_failed_run():
         seed=7,
     )
     water = build_water_network(config)
+    water.solver_runner = _failing_water_runner
 
-    import wntr.sim
-
-    orig = wntr.sim.WNTRSimulator
-
-    class _FailingSim:
-        def __init__(self, network):
-            self.network = network
-
-        def run_sim(self):
-            raise RuntimeError("Hydraulic solver did not converge")
-
-    wntr.sim.WNTRSimulator = _FailingSim
     try:
         from inframesh.api.routes.simulations import _adapters
         _adapters["water"] = water
@@ -657,7 +621,6 @@ def test_api_successful_run_still_works_after_failed_run():
         })
         assert resp.status_code == 400
     finally:
-        wntr.sim.WNTRSimulator = orig
         from inframesh.api.routes.simulations import _adapters as _a2
         _a2.pop("water", None)
 
