@@ -210,6 +210,18 @@ class RepairTask:
             return
         self.status = RepairStatus.CANCELLED
 
+    def reset_for_reschedule(self) -> None:
+        """Clear runtime state so this job can be scheduled again."""
+        self.status = RepairStatus.PENDING
+        self.assigned_resource_id = None
+        self.start_time_hours = None
+        self.completion_time_hours = None
+        self.scheduled_start_time_hours = None
+        self.scheduled_completion_time_hours = None
+        self.failure_info = None
+        self.service_status = ServiceRestorationStatus.NOT_RESTORED
+        self.unresolved_dependencies = []
+
     @property
     def downtime_hours(self) -> Optional[float]:
         """Hours from failure to completion (None if not complete)."""
