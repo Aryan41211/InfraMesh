@@ -8,16 +8,21 @@ Domain solvers retain their own internal steps. The coordinator does not
 run competing clocks (no SimPy + custom scheduler).
 """
 
+from .clock import SimulationClock, hours_to_seconds, seconds_to_microseconds
 from .coordinator import SimulationCoordinator, CoordinatorStatus
-from .event import SimulationEvent, EventType
+from .event import EventStatus, SimulationEvent, EventType
 from .event_queue import EventQueue
 from .run_manifest import RunManifest
 
 __all__ = [
     "SimulationCoordinator",
     "CoordinatorStatus",
+    "SimulationClock",
     "SimulationEvent",
+    "EventStatus",
     "EventType",
     "EventQueue",
     "RunManifest",
+    "hours_to_seconds",
+    "seconds_to_microseconds",
 ]
