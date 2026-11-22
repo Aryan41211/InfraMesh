@@ -195,6 +195,12 @@ class RepairResource:
         self.current_task_id = first.task_id if first else None
         self.task_start_time_hours = first.start_time_hours if first else None
 
+    def reset_for_reschedule(self, available_from_hours: float = 0.0) -> None:
+        """Clear active state so the resource can be used in a new schedule."""
+        self.assignments = []
+        self.available_from_hours = available_from_hours
+        self._sync_scalar_state()
+
     def to_dict(self) -> dict[str, Any]:
         """Return a checkpointable representation of this resource."""
         return {
