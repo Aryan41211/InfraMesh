@@ -158,6 +158,33 @@ def test_legacy_checkpoint_without_event_fields_still_restores() -> None:
     assert coordinator.event_records == []
 
 
+def test_checkpoint_schema_version_rejects_unsupported() -> None:
+    coordinator = SimulationCoordinator(_config())
+    bad = {
+        "checkpoint_schema_version": 999,
+        "simulation_time": 0.0,
+        "port_availability": {},
+        "status": "running",
+    }
+    import pytest
+
+    with pytest.raises(ValueError, match="Unsupported checkpoint schema version"):
+        coordinator.restore_from_checkpoint(bad)
+
+
+def test_checkpoint_rejects_invalid_port_availability() -> None:
+    coordinator = SimulationCoordinator(_config())
+    bad = {
+        "simulation_time": 0.0,
+        "port_availability": {"port:bad": 2.0},
+        "status": "running",
+    }
+    import pytest
+
+    with pytest.raises(ValueError, match="Invalid port_availability"):
+        coordinator.restore_from_checkpoint(bad)
+
+
 def test_checkpoint_resume_matches_uninterrupted_run() -> None:
     original, original_adapter, queue = _build()
     original_manifest = original.run()

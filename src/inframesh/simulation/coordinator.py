@@ -1253,6 +1253,9 @@ class SimulationCoordinator:
         """True if the coordinator is configured for deterministic runs."""
         return self.config.seed is not None
 
+    # Current coordinator checkpoint schema version (explicit for 5C-2).
+    CHECKPOINT_SCHEMA_VERSION: int = 1
+
     def checkpoint(self) -> dict[str, Any]:
         """Create a serializable checkpoint of the coordinator state.
 
@@ -1277,6 +1280,7 @@ class SimulationCoordinator:
             clock_record = None
 
         return {
+            "checkpoint_schema_version": self.CHECKPOINT_SCHEMA_VERSION,
             "simulation_time": self.simulation_time,
             # Integer microseconds and the full pending event stream are
             # authoritative on restore. Legacy checkpoints without these
@@ -1335,14 +1339,36 @@ class SimulationCoordinator:
                 :meth:`checkpoint`.
 
         Raises:
-            ValueError: if the checkpoint is missing required fields.
+            ValueError: if the checkpoint is missing required fields, uses an
+                unsupported schema version, or contains invalid state.
         """
+        if not isinstance(checkpoint, dict):
+            raise ValueError("Checkpoint must be a dictionary")
+
         required = {"simulation_time", "port_availability", "status"}
         missing = required - set(checkpoint.keys())
         if missing:
             raise ValueError(
                 f"Checkpoint missing required fields: {sorted(missing)}"
             )
+
+        version = checkpoint.get("checkpoint_schema_version")
+        if version is not None:
+            try:
+                version_int = int(version)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"Unsupported checkpoint_schema_version: {version!r}"
+                ) from exc
+            if version_int != self.CHECKPOINT_SCHEMA_VERSION:
+                raise ValueError(
+                    "Unsupported checkpoint schema version: "
+                    f"{version_int} (expected {self.CHECKPOINT_SCHEMA_VERSION}). "
+                    "Restore refused to avoid silent incompatibility."
+                )
+
+        if not isinstance(checkpoint["port_availability"], dict):
+            raise ValueError("Checkpoint field 'port_availability' must be a dict")
 
         clock_record = checkpoint.get("clock")
         if clock_record is not None:
@@ -1367,10 +1393,28 @@ class SimulationCoordinator:
 
         self.port_availability = {}
         for pid_str, avail in checkpoint["port_availability"].items():
-            self.port_availability[PortId(pid_str)] = float(avail)
+            try:
+                avail_f = float(avail)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"Invalid port_availability for {pid_str!r}: {avail!r}"
+                ) from exc
+            if not math.isfinite(avail_f) or avail_f < 0.0 or avail_f > 1.0:
+                raise ValueError(
+                    f"Invalid port_availability for {pid_str!r}: {avail_f!r}"
+                )
+            self.port_availability[PortId(pid_str)] = avail_f
         self.adapters_called = dict(checkpoint.get("adapters_called", {}))
-        self.events_processed = int(checkpoint.get("events_processed", 0))
-        self.status = CoordinatorStatus(checkpoint["status"])
+        try:
+            self.events_processed = int(checkpoint.get("events_processed", 0))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Checkpoint field 'events_processed' is invalid") from exc
+        try:
+            self.status = CoordinatorStatus(checkpoint["status"])
+        except Exception as exc:
+            raise ValueError(
+                f"Checkpoint has invalid status: {checkpoint['status']!r}"
+            ) from exc
 
         # Restore the event stream before any resume run so completed events
         # cannot execute twice and pending events keep their deterministic key.
