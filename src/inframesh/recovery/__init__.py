@@ -7,14 +7,29 @@ for restoring failed infrastructure assets.
 Gate: feasible schedules and paired comparison under fixed resources.
 """
 
-from .repair_task import RepairTask, RepairStatus
+from .eligibility import (
+    ServiceRestorationCheck,
+    ServiceRestorationStatus,
+    apply_service_restoration,
+    evaluate_service_restoration,
+)
+from .metrics import (
+    RecoveryMeasurement,
+    RecoveryMetrics,
+    compute_recovery_metrics,
+)
+from .policy import PolicyResult, RecoveryPolicy, RepairSchedule
 from .repair_resource import RepairResource, Skill
-from .policy import RecoveryPolicy, PolicyResult, RepairSchedule
-from .scheduler import Scheduler, ScheduleResult
+from .repair_task import RepairStatus, RepairTask
+from .scheduler import ScheduleResult, Scheduler
 
 __all__ = [
     "RepairTask",
     "RepairStatus",
+    "ServiceRestorationStatus",
+    "ServiceRestorationCheck",
+    "evaluate_service_restoration",
+    "apply_service_restoration",
     "RepairResource",
     "Skill",
     "RecoveryPolicy",
@@ -22,4 +37,7 @@ __all__ = [
     "RepairSchedule",
     "Scheduler",
     "ScheduleResult",
+    "RecoveryMeasurement",
+    "RecoveryMetrics",
+    "compute_recovery_metrics",
 ]
