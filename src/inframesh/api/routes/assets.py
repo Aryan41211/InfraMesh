@@ -7,12 +7,19 @@ layer; an in-memory cache mirrors the store for test compatibility.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import field_validator
 from sqlalchemy.exc import IntegrityError
 
+from inframesh.api.schemas import (
+    AssetCreateRequest,
+    AssetResponse,
+    AssetSummaryResponse,
+    MapAssetResponse,
+    InfraMeshBaseModel,
+)
 from inframesh.domain.asset import Asset, AssetDomain, AssetStatus, AssetType
 from inframesh.domain.geospatial import is_valid_coordinate
 from inframesh.domain.ids import AssetId
@@ -34,23 +41,31 @@ MAP_CRS = "EPSG:4326"
 _assets: dict[str, Asset] = {}
 
 
-class MapAsset(BaseModel):
-    """Map-ready asset view with optional WGS 84 point coordinates.
+class AssetCreateRequestApi(AssetCreateRequest):
+    """Asset create request with preserved legacy validation messages."""
 
-    ``latitude`` and ``longitude`` are ``null`` when an asset has no
-    geographic properties or when stored values are not valid WGS 84
-    coordinates. Consumers must not render a marker for null coordinates.
-    """
+    @field_validator("asset_id")
+    @classmethod
+    def _asset_id_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("asset_id must not be empty")
+        return v.strip()
+
+    @field_validator("label")
+    @classmethod
+    def _label_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("label must not be empty")
+        return v.strip()
+
+
+class AssetCreateResponse(InfraMeshBaseModel):
+    """Preserve the legacy create response shape for frontend compatibility."""
 
     asset_id: str
-    domain: str
-    asset_type: str
+    domain: AssetDomain
+    asset_type: AssetType
     label: str
-    status: str
-    provenance: str
-    latitude: float | None = None
-    longitude: float | None = None
-    crs: Literal["EPSG:4326"] | None = None
 
 
 def _map_coordinates(
@@ -82,47 +97,41 @@ def _asset_from_persisted(a: PersistedAsset) -> Asset:
     )
 
 
-@router.get("/", response_model=list[dict[str, Any]])
+@router.get("/", response_model=list[AssetSummaryResponse])
 async def list_assets(
     domain: AssetDomain | None = None,
-) -> list[dict[str, Any]]:
+) -> list[AssetSummaryResponse]:
     """List all assets, optionally filtered by domain."""
     assets = list(_assets.values())
     if domain is not None:
         assets = [a for a in assets if a.domain == domain]
     return [
-        {
-            "asset_id": a.asset_id.value,
-            "domain": a.domain.value,
-            "asset_type": a.asset_type.value,
-            "label": a.label,
-            "status": a.status.value,
-            "provenance": a.provenance.value,
-        }
+        AssetSummaryResponse(
+            asset_id=a.asset_id.value,
+            domain=a.domain,
+            asset_type=a.asset_type,
+            label=a.label,
+            status=a.status,
+            provenance=a.provenance,
+        )
         for a in assets
     ]
 
 
-@router.get("/map", response_model=list[MapAsset])
-async def list_map_assets() -> list[MapAsset]:
-    """List map-ready assets from the same catalog as ``GET /assets/``.
-
-    Coordinates are read only from the stored ``latitude`` and ``longitude``
-    properties and interpreted as WGS 84 (EPSG:4326). Missing or invalid
-    coordinates are returned as ``null`` and must not be plotted. Assets are
-    never assigned coordinates from their IDs or metadata.
-    """
-    result: list[MapAsset] = []
+@router.get("/map", response_model=list[MapAssetResponse])
+async def list_map_assets() -> list[MapAssetResponse]:
+    """List map-ready assets from the same catalog as ``GET /assets/``."""
+    result: list[MapAssetResponse] = []
     for asset in _assets.values():
         latitude, longitude, crs = _map_coordinates(asset)
         result.append(
-            MapAsset(
+            MapAssetResponse(
                 asset_id=asset.asset_id.value,
-                domain=asset.domain.value,
-                asset_type=asset.asset_type.value,
+                domain=asset.domain,
+                asset_type=asset.asset_type,
                 label=asset.label,
-                status=asset.status.value,
-                provenance=asset.provenance.value,
+                status=asset.status,
+                provenance=asset.provenance,
                 latitude=latitude,
                 longitude=longitude,
                 crs=crs,
@@ -131,51 +140,47 @@ async def list_map_assets() -> list[MapAsset]:
     return result
 
 
-@router.get("/{asset_id}", response_model=dict[str, Any])
-async def get_asset(asset_id: str) -> dict[str, Any]:
+@router.get("/{asset_id}", response_model=AssetResponse)
+async def get_asset(asset_id: str) -> AssetResponse:
     """Get a specific asset by ID."""
     if asset_id not in _assets:
         raise HTTPException(status_code=404, detail="Asset not found")
     a = _assets[asset_id]
-    return {
-        "asset_id": a.asset_id.value,
-        "domain": a.domain.value,
-        "asset_type": a.asset_type.value,
-        "label": a.label,
-        "status": a.status.value,
-        "provenance": a.provenance.value,
-        "properties": dict(a.properties),
-    }
+    return AssetResponse(
+        asset_id=a.asset_id.value,
+        domain=a.domain,
+        asset_type=a.asset_type,
+        label=a.label,
+        status=a.status,
+        provenance=a.provenance,
+        properties=dict(a.properties),
+    )
 
 
-@router.post("/", response_model=dict[str, Any], status_code=201)
-async def create_asset(asset_data: dict[str, Any]) -> dict[str, Any]:
+@router.post("/", response_model=AssetCreateResponse, status_code=201)
+async def create_asset(asset_data: AssetCreateRequestApi) -> AssetCreateResponse:
     """Create a new asset."""
-    # Validate required fields
-    if not asset_data.get("asset_id", "").strip():
-        raise HTTPException(status_code=400, detail="asset_id must not be empty")
-    if not asset_data.get("label", "").strip():
-        raise HTTPException(status_code=400, detail="label must not be empty")
-
     try:
         asset = Asset(
-            asset_id=AssetId(asset_data["asset_id"]),
-            domain=AssetDomain(asset_data["domain"]),
-            asset_type=AssetType(asset_data["asset_type"]),
-            label=asset_data["label"],
-            status=AssetStatus(asset_data.get("status", "active")),
-            provenance=Provenance(asset_data.get("provenance", "assumed")),
-            properties=asset_data.get("properties", {}),
+            asset_id=AssetId(asset_data.asset_id),
+            domain=asset_data.domain,
+            asset_type=asset_data.asset_type,
+            label=asset_data.label,
+            status=asset_data.status,
+            provenance=asset_data.provenance,
+            properties=dict(asset_data.properties),
         )
-    except (ValueError, KeyError) as exc:
+    except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
     if asset.asset_id.value in _assets:
-        raise HTTPException(status_code=409, detail=f"Asset '{asset.asset_id.value}' already exists.")
+        raise HTTPException(
+            status_code=409,
+            detail=f"Asset '{asset.asset_id.value}' already exists.",
+        )
 
     _assets[asset.asset_id.value] = asset
 
-    # Persist durably (best effort).
     db = SessionLocal()
     try:
         try:
@@ -192,17 +197,17 @@ async def create_asset(asset_data: dict[str, Any]) -> dict[str, Any]:
                 },
             )
         except IntegrityError:
-            db.rollback()  # Already in DB from a prior run; in-memory store is authoritative.
+            db.rollback()
         db.commit()
     finally:
         db.close()
 
-    return {
-        "asset_id": asset.asset_id.value,
-        "domain": asset.domain.value,
-        "asset_type": asset.asset_type.value,
-        "label": asset.label,
-    }
+    return AssetCreateResponse(
+        asset_id=asset.asset_id.value,
+        domain=asset.domain,
+        asset_type=asset.asset_type,
+        label=asset.label,
+    )
 
 
 @router.get("/domains/", response_model=list[str])
