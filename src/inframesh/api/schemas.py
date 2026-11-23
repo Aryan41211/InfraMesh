@@ -9,23 +9,18 @@ Design notes:
   routes return a mix of string ``detail`` values and structured objects in
   some simulation paths. Error unification is handled per-endpoint migration.
 - Prefer backward-compatible, additive changes when migrating routes later.
-
-Simulation-run contract conflict (documented for Step 1, do not fix here):
-- Frontend (``frontend/src/services/api.ts``) posts JSON body to
-  ``POST /api/v1/simulations/run``.
-- Backend (``src/inframesh/api/routes/simulations.py``) currently reads query
-  parameters (``horizon_seconds``, ``macro_step_seconds``, ``seed``).
-- Existing API tests (``tests/test_api.py``) call the endpoint with query params.
-Any future migration must reconcile all three consistently and document the
-preferred JSON-body contract.
 """
 
 from __future__ import annotations
 
 import math
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
+
+from inframesh.domain.asset import AssetDomain, AssetStatus, AssetType
+from inframesh.domain.provenance import Provenance
+from inframesh.scenarios.scenario import EventType
 
 
 def _reject_bool(v: Any) -> Any:
@@ -77,3 +72,147 @@ class ErrorResponse(InfraMeshBaseModel):
     """
 
     detail: str | ErrorDetail | list[Any] | dict[str, Any]
+
+
+# ---------------------------------------------------------------------------
+# Assets
+# ---------------------------------------------------------------------------
+
+
+class AssetCreateRequest(InfraMeshBaseModel):
+    """Request body for creating an asset.
+
+    ``properties`` accepts domain-specific keys validated by the domain layer.
+    Numeric values inside ``properties`` must be finite when provided as JSON
+    numbers (NaN/Infinity are not valid JSON). Pydantic may coerce ints to
+    floats for float-typed domain fields; booleans are rejected for numeric
+    domain fields by the domain validators.
+    """
+
+    asset_id: str = Field(..., min_length=1, description="Stable asset identifier (non-empty).")
+    domain: AssetDomain
+    asset_type: AssetType
+    label: str = Field(..., min_length=1, description="Human-readable label (non-empty).")
+    status: AssetStatus = AssetStatus.ACTIVE
+    provenance: Provenance = Provenance.ASSUMED
+    properties: dict[str, Any] = Field(default_factory=dict)
+
+
+class AssetResponse(InfraMeshBaseModel):
+    asset_id: str
+    domain: AssetDomain
+    asset_type: AssetType
+    label: str
+    status: AssetStatus
+    provenance: Provenance
+    properties: dict[str, Any] | None = None
+
+
+class AssetSummaryResponse(InfraMeshBaseModel):
+    asset_id: str
+    domain: AssetDomain
+    asset_type: AssetType
+    label: str
+    status: AssetStatus
+    provenance: Provenance
+
+
+class MapAssetResponse(InfraMeshBaseModel):
+    """Map-ready asset view with optional WGS 84 point coordinates."""
+
+    asset_id: str
+    domain: AssetDomain
+    asset_type: AssetType
+    label: str
+    status: AssetStatus
+    provenance: Provenance
+    latitude: float | None = None
+    longitude: float | None = None
+    crs: Literal["EPSG:4326"] | None = None
+
+
+# ---------------------------------------------------------------------------
+# Scenarios
+# ---------------------------------------------------------------------------
+
+
+class ScenarioEventCreateRequest(InfraMeshBaseModel):
+    """Request body for adding an event to a scenario.
+
+    ``simulation_time`` is simulation time in seconds (non-negative, finite).
+    """
+
+    event_id: str = Field(..., min_length=1)
+    simulation_time: FiniteFloat = Field(..., ge=0.0, description="Simulation time in seconds (>= 0).")
+    event_type: EventType
+    target_asset_id: str = Field(..., min_length=1)
+    target_port_id: str | None = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    provenance: Provenance = Provenance.ASSUMED
+
+
+class ScenarioCreateRequest(InfraMeshBaseModel):
+    """Request body for creating a scenario.
+
+    ``horizon_seconds`` and ``macro_step_seconds`` are simulation durations in
+    seconds. ``seed`` is an optional deterministic seed for stochastic behavior.
+    """
+
+    scenario_id: str = Field(..., min_length=1)
+    version: str = Field(default="1.0", min_length=1)
+    title: str = Field(..., min_length=1)
+    description: str = ""
+    events: list[ScenarioEventCreateRequest] = Field(default_factory=list)
+    horizon_seconds: FiniteFloat = Field(default=3600.0, ge=0.0)
+    macro_step_seconds: FiniteFloat = Field(default=300.0, gt=0.0)
+    seed: int | None = None
+    provenance: Provenance = Provenance.ASSUMED
+
+
+class ScenarioSummaryResponse(InfraMeshBaseModel):
+    scenario_id: str
+    version: str
+    title: str
+    description: str
+    event_count: int
+    horizon_seconds: float
+
+
+class ScenarioEventResponse(InfraMeshBaseModel):
+    event_id: str
+    simulation_time: float
+    event_type: EventType
+    target_asset_id: str
+    target_port_id: str | None = None
+    parameters: dict[str, Any]
+    provenance: Provenance
+
+
+class ScenarioDetailResponse(InfraMeshBaseModel):
+    scenario_id: str
+    version: str
+    title: str
+    description: str
+    events: list[ScenarioEventResponse]
+    horizon_seconds: float
+
+
+class ScenarioCreateResponse(InfraMeshBaseModel):
+    scenario_id: str
+    version: str
+    title: str
+
+
+class ScenarioEventCreateResponse(InfraMeshBaseModel):
+    event_id: str
+
+
+class ScenarioRunResponse(InfraMeshBaseModel):
+    scenario_id: str
+    run_mode: str
+    simulation_end_time: float
+    port_availabilities: dict[str, float]
+    service_deficits: dict[str, float]
+    cumulative_deficit: float
+    events_processed: int
+    run_hash: str
