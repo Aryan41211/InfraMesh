@@ -2,8 +2,16 @@
 
 All durations in this module are seconds of simulation time. Wall-clock
 time is never observed. Physical repair completion is recorded separately
-from verified service restoration so a completed job is not silently
-counted as restored service.
+from verified service restoration (5C-3).
+
+Definitions (explicit):
+- Failure timestamp: when the asset/service entered failed state (simulation seconds).
+- Physical repair completion timestamp: when repair work completed (simulation seconds).
+- Verified service restoration timestamp: when service was verified restored (simulation seconds),
+  only when evidence exists.
+- Observation horizon: analysis window end (simulation seconds). No restoration invented.
+
+Units: seconds (simulation time). Horizon provided by caller.
 """
 
 from __future__ import annotations
@@ -18,8 +26,8 @@ class RecoveryMeasurement:
     """One task's recovery timeline in simulation seconds.
 
     ``service_restoration_seconds`` is only meaningful when
-    ``service_restored`` is True; otherwise the physical repair is known to
-    be complete but service restoration is unverified.
+    ``service_restored`` is True (verified evidence). Physical completion
+    does not imply service restoration.
     """
 
     task_id: str
@@ -52,19 +60,16 @@ class RecoveryMeasurement:
 
 @dataclass(frozen=True)
 class RecoveryMetrics:
-    """Aggregated recovery metrics in simulation seconds.
-
-    Downtime is measured once per task from failure to verified service
-    restoration, or to physical completion when restoration is unverified.
-    The alternative is never added, preventing double counting.
-    """
+    """Aggregated recovery metrics in simulation seconds (5C-3 semantics)."""
 
     horizon_seconds: float
     physical_repair_seconds: float
-    service_restoration_seconds: float
-    total_downtime_seconds: float
+    verified_service_restoration_seconds: float
+    total_service_downtime_seconds: float
+    unresolved_downtime_seconds: float
     verified_restorations: int
-    unverified_restorations: list[str]
+    unresolved_restorations: list[str]
+    censored_task_count: int
     double_counted_tasks: list[str]
 
 
@@ -86,42 +91,46 @@ def compute_recovery_metrics(
 ) -> RecoveryMetrics:
     """Compute deterministic recovery metrics from task timelines.
 
-    Sorting by task ID makes the aggregate independent of caller ordering.
-    A task with ``service_restored=False`` contributes physical repair time
-    and is reported as unverified rather than assumed restored.
+    Verified restorations: downtime = service_restoration - failure.
+    Unverified/censored by horizon: downtime += max(0, horizon - failure); no timestamp invented.
     """
     if horizon_seconds < 0:
         raise ValueError("horizon_seconds must be non-negative")
 
     physical_total = 0.0
-    service_total = 0.0
-    downtime_total = 0.0
+    verified_service_total = 0.0
+    verified_downtime = 0.0
+    unresolved_downtime = 0.0
     verified = 0
-    unverified: list[str] = []
+    unresolved: list[str] = []
 
     for item in sorted(measurements, key=lambda value: value.task_id):
         physical = item.physical_completion_seconds - item.failure_time_seconds
         physical_total += physical
+
         if item.service_restored:
             assert item.service_restoration_seconds is not None
-            service = (
-                item.service_restoration_seconds - item.failure_time_seconds
-            )
-            service_total += service
-            downtime_total += service
-            verified += 1
+            if item.service_restoration_seconds > horizon_seconds + 1e-9:
+                unresolved.append(item.task_id)
+                unresolved_downtime += max(0.0, horizon_seconds - item.failure_time_seconds)
+            else:
+                service = item.service_restoration_seconds - item.failure_time_seconds
+                verified_service_total += service
+                verified_downtime += service
+                verified += 1
         else:
-            # No verified restoration timestamp: do not claim any service
-            # restoration time, but still count the physical outage once.
-            downtime_total += physical
-            unverified.append(item.task_id)
+            unresolved.append(item.task_id)
+            unresolved_downtime += max(0.0, horizon_seconds - item.failure_time_seconds)
 
+    total_downtime = verified_downtime + unresolved_downtime
     return RecoveryMetrics(
         horizon_seconds=_round(horizon_seconds),
         physical_repair_seconds=_round(physical_total),
-        service_restoration_seconds=_round(service_total),
-        total_downtime_seconds=_round(downtime_total),
+        verified_service_restoration_seconds=_round(verified_service_total),
+        total_service_downtime_seconds=_round(total_downtime),
+        unresolved_downtime_seconds=_round(unresolved_downtime),
         verified_restorations=verified,
-        unverified_restorations=sorted(unverified),
+        unresolved_restorations=sorted(unresolved),
+        censored_task_count=len(unresolved),
         double_counted_tasks=[],
     )

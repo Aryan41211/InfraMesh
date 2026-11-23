@@ -32,8 +32,11 @@ def test_physical_completion_is_not_service_restoration() -> None:
     )
 
     assert metrics.physical_repair_seconds == pytest.approx(100.0)
-    assert metrics.service_restoration_seconds == 0.0
-    assert metrics.unverified_restorations == ["task:1"]
+    assert metrics.verified_service_restoration_seconds == 0.0
+    assert metrics.unresolved_restorations == ["task:1"]
+    assert metrics.censored_task_count == 1
+    assert metrics.unresolved_downtime_seconds == pytest.approx(300.0)
+    assert metrics.total_service_downtime_seconds == pytest.approx(300.0)
 
 
 def test_verified_service_restoration_uses_explicit_timestamp() -> None:
@@ -50,8 +53,8 @@ def test_verified_service_restoration_uses_explicit_timestamp() -> None:
         horizon_seconds=400.0,
     )
 
-    assert metrics.service_restoration_seconds == pytest.approx(150.0)
-    assert metrics.unverified_restorations == []
+    assert metrics.verified_service_restoration_seconds == pytest.approx(150.0)
+    assert metrics.unresolved_restorations == []
     assert metrics.double_counted_tasks == []
 
 
@@ -69,7 +72,7 @@ def test_downtime_is_not_double_counted() -> None:
         horizon_seconds=400.0,
     )
 
-    assert metrics.total_downtime_seconds == pytest.approx(100.0)
+    assert metrics.total_service_downtime_seconds == pytest.approx(100.0)
     assert metrics.double_counted_tasks == []
 
 
