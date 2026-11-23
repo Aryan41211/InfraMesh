@@ -13,8 +13,12 @@ queue; this class never reads wall-clock time.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
+from .eligibility import (
+    ServiceRestorationCheck,
+    apply_service_restoration,
+)
 from .policy import (
     CriticalityFirstPolicy,
     DependencyAwarePolicy,
@@ -57,6 +61,11 @@ _POLICY_FACTORIES: dict[PolicyType, type[RecoveryPolicy]] = {
     PolicyType.DEPENDENCY_AWARE: DependencyAwarePolicy,
 }
 
+RestorationChecker = Callable[
+    [RepairTask, float],
+    ServiceRestorationCheck,
+]
+
 
 class Scheduler:
     """Schedules repair tasks onto resources using a recovery policy.
@@ -73,10 +82,12 @@ class Scheduler:
         policy: RecoveryPolicy,
         resources: list[RepairResource],
         depot_distances_km: Optional[dict[str, dict[str, float]]] = None,
+        restoration_checker: Optional[RestorationChecker] = None,
     ) -> None:
         self.policy = policy
         self.resources = sorted(list(resources), key=lambda r: r.resource_id)
         self.depot_distances_km = dict(depot_distances_km or {})
+        self.restoration_checker = restoration_checker
         self.tasks: dict[str, RepairTask] = {}
         self.completed_task_ids: set[str] = set()
         self.failed_task_ids: set[str] = set()
@@ -342,6 +353,12 @@ class Scheduler:
                         assignment.completion_time_hours,
                         service_restored=False,
                     )
+                    if self.restoration_checker is not None:
+                        check = self.restoration_checker(
+                            task,
+                            assignment.completion_time_hours,
+                        )
+                        apply_service_restoration(task, check)
                     self.completed_task_ids.add(task.task_id)
                     resource.release(
                         task.task_id,
@@ -417,6 +434,7 @@ class Scheduler:
                     for resource in self.resources
                 ],
                 depot_distances_km=self.depot_distances_km,
+                restoration_checker=self.restoration_checker,
             )
             for task in self._sorted_tasks():
                 scheduler.add_task(RepairTask.from_dict(task.to_dict()))
