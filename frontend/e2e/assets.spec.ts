@@ -1,36 +1,28 @@
 import { test, expect } from '@playwright/test';
+import { createAssetFixture } from './support/fixtures';
 
 test.describe('Assets', () => {
   test.beforeEach(async ({ page, request }) => {
-    await request.post('http://127.0.0.1:8000/api/v1/assets/', {
-      data: {
-        asset_id: 'asset:power:bus:1',
-        domain: 'power',
-        asset_type: 'bus',
-        label: 'Bus 1',
-        status: 'active',
-        provenance: 'benchmark',
-        properties: {},
-      },
+    await createAssetFixture(request, {
+      domain: 'power',
+      asset_type: 'bus',
+      label: 'Bus 1',
     });
-    await request.post('http://127.0.0.1:8000/api/v1/assets/', {
-      data: {
-        asset_id: 'asset:water:pump:1',
-        domain: 'water',
-        asset_type: 'pump',
-        label: 'Pump 1',
-        status: 'active',
-        provenance: 'benchmark',
-        properties: {},
-      },
+    await createAssetFixture(request, {
+      domain: 'water',
+      asset_type: 'pump',
+      label: 'Pump 1',
     });
     await page.goto('/assets');
-    await page.waitForLoadState('networkidle');
-    await page.waitForSelector('table', { state: 'visible', timeout: 10000 });
+    await expect(
+      page.getByRole('heading', { name: 'Infrastructure Assets' })
+    ).toBeVisible();
   });
 
   test('should display assets heading', async ({ page }) => {
-    await expect(page.getByRole('heading', { name: 'Infrastructure Assets' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Infrastructure Assets' })
+    ).toBeVisible();
   });
 
   test('should display search and filter controls', async ({ page }) => {
@@ -52,7 +44,7 @@ test.describe('Assets', () => {
   test('should filter assets by search', async ({ page }) => {
     const searchInput = page.getByPlaceholder(/search assets/i);
     await searchInput.fill('pump');
-    await page.waitForTimeout(500);
+    await expect(page.getByText('Bus 1')).toBeHidden();
     await expect(page.getByText('Pump 1')).toBeVisible();
   });
 
