@@ -2,6 +2,11 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
+const devHost = process.env.VITE_DEV_HOST ?? '127.0.0.1';
+const devPort = Number(process.env.VITE_DEV_PORT ?? '5173');
+const apiProxyTarget =
+  process.env.VITE_API_PROXY_TARGET ?? 'http://127.0.0.1:8000';
+
 // Group large third-party libraries into separate chunks so the initial
 // page load doesn't have to parse the entire 2+ MB application bundle at
 // once. Route components and charts are loaded on demand by Vite's
@@ -32,14 +37,14 @@ export default defineConfig({
     },
   },
   server: {
-    // Bind IPv4 explicitly: on Windows "localhost" resolves to ::1 first, so a
+    // Bind IPv4 by default: on Windows "localhost" resolves to ::1 first, so a
     // default bind only listens on IPv6 and 127.0.0.1 probes fail.
-    host: '127.0.0.1',
-    port: 5173,
+    host: devHost,
+    port: devPort,
     strictPort: true,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8000',
+        target: apiProxyTarget,
         changeOrigin: true,
       },
     },
