@@ -120,10 +120,20 @@ export function ConditionObservability() {
   const {
     data: simulations = [],
     isLoading: simulationsLoading,
+    error: simulationsError,
+    refetch: refetchSimulations,
   } = useSimulations();
 
   const conditionsLoadingOrSimulationsLoading =
     conditionsLoading || simulationsLoading;
+
+  const simulationsErrorText = simulationsError
+    ? (simulationsError as Error & {
+        response?: { data?: { detail?: string } };
+      }).response?.data?.detail ||
+      (simulationsError as Error).message ||
+      null
+    : null;
 
   const conditions: ConditionResult[] = conditionsData?.conditions || [];
   const summary: ConditionSummary =
@@ -209,10 +219,28 @@ export function ConditionObservability() {
               Choose a run to inspect whether its cross-domain operating
               conditions were applied and verified against solver results.
             </p>
-            {simulations.length === 0 ? (
-              <div className="text-slate-500 text-sm">
-                No simulation runs found. Run a simulation first.
+            {simulationsLoading ? (
+              <div className="space-y-2" role="status" aria-label="Loading simulation runs">
+                <LoadingSkeleton />
+                <LoadingSkeleton width="70%" />
               </div>
+            ) : simulationsErrorText ? (
+              <ErrorState
+                title="Unable to load simulation runs"
+                description={simulationsErrorText}
+                onRetry={() => refetchSimulations()}
+              />
+            ) : simulations.length === 0 ? (
+              <EmptyState
+                icon={<List aria-hidden="true" className="w-6 h-6" />}
+                title="No simulation runs found"
+                description="Run a simulation first to inspect its condition evidence."
+                action={
+                  <Button variant="secondary" onClick={() => refetchSimulations()}>
+                    Refresh
+                  </Button>
+                }
+              />
             ) : (
               <ul className="divide-y divide-slate-100">
                 {simulations.map((s) => (
