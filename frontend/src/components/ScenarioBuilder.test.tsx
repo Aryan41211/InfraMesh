@@ -78,6 +78,9 @@ describe('ScenarioBuilder', () => {
 
     expect(screen.getByPlaceholderText('e.g. scenario:power_disruption_1')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('e.g. evt:disruption_1')).toBeInTheDocument();
+    expect(
+      screen.getByRole('option', { name: 'Physical Repair Completion' })
+    ).toBeInTheDocument();
   });
 
   it('lists existing scenarios', async () => {
