@@ -12,6 +12,9 @@ const DOMAIN_COLORS: Record<string, string> = {
   transport: '#0891b2',
   facility: '#b45309',
 };
+const HIDDEN_DOMAIN_COLOR = '#6b7280';
+const DEMO_TILE_NOTICE =
+  'Basemap uses public demo tiles unless VITE_MAPLIBRE_STYLE_URL is configured.';
 
 const DEFAULT_CENTER = [73.85, 18.52] as [number, number];
 const DEFAULT_ZOOM = 11;
@@ -28,6 +31,20 @@ function hasCoordinates(asset: MapAsset): boolean {
     asset.longitude >= -180 &&
     asset.longitude <= 180
   );
+}
+
+function nonMappableReason(asset: MapAsset): string | null {
+  if (hasCoordinates(asset)) return null;
+  if (asset.crs !== 'EPSG:4326') return 'unsupported CRS';
+  if (
+    typeof asset.latitude !== 'number' ||
+    typeof asset.longitude !== 'number' ||
+    !Number.isFinite(asset.latitude) ||
+    !Number.isFinite(asset.longitude)
+  ) {
+    return 'missing coordinates';
+  }
+  return 'out-of-range coordinates';
 }
 
 function assetErrorMessage(error: unknown): string {
@@ -246,7 +263,7 @@ function MapViewContent() {
     for (const [domain, color] of Object.entries(DOMAIN_COLORS)) {
       domainMatch.push(domain, color);
     }
-    domainMatch.push('#6b7280');
+    domainMatch.push(HIDDEN_DOMAIN_COLOR);
 
     map.addLayer({
       id: 'assets-layer',
@@ -278,6 +295,26 @@ function MapViewContent() {
 
   const nonMappableCount = assets.length - mappableCount;
 
+  const allLayersHidden = selectedDomain === 'hidden';
+  const domainAssetCount =
+    selectedDomain === 'all' || allLayersHidden
+      ? mappableCount
+      : assets.filter(
+          (asset) => hasCoordinates(asset) && asset.domain === selectedDomain
+        ).length;
+  const filterEmpty =
+    selectedDomain !== 'all' &&
+    !allLayersHidden &&
+    domainAssetCount === 0 &&
+    mappableCount > 0;
+
+  const reasonCounts = assets.reduce<Record<string, number>>((acc, asset) => {
+    const reason = nonMappableReason(asset);
+    if (reason) acc[reason] = (acc[reason] ?? 0) + 1;
+    return acc;
+  }, {});
+  const reasonEntries = Object.entries(reasonCounts).filter(([, count]) => count > 0);
+
   return (
     <div className="page p-6 md:p-8">
       <div className="page-header">
@@ -303,6 +340,8 @@ function MapViewContent() {
           </button>
         </div>
       </div>
+
+      <p className="text-xs text-slate-500 mb-3">{DEMO_TILE_NOTICE}</p>
 
       {/* Map load error */}
       {mapError && (
@@ -381,6 +420,26 @@ function MapViewContent() {
             <div className="flex flex-col items-center gap-2 text-slate-500">
               <RefreshCwIcon className="w-6 h-6 animate-spin" />
               <span className="text-sm">Loading map…</span>
+            </div>
+          </div>
+        )}
+        {loaded && !mapError && allLayersHidden && (
+          <div className="absolute inset-0 flex items-center justify-center bg-white/90 backdrop-blur-sm z-10">
+            <div className="text-center text-slate-500">
+              <p className="text-sm">All asset layers are hidden.</p>
+              <p className="text-xs mt-1">
+                Select a domain layer to show registered assets again.
+              </p>
+            </div>
+          </div>
+        )}
+        {loaded && !mapError && filterEmpty && (
+          <div className="absolute inset-0 flex items-center justify-center bg-white/90 backdrop-blur-sm z-10">
+            <div className="text-center text-slate-500">
+              <p className="text-sm">No assets match this domain filter.</p>
+              <p className="text-xs mt-1">
+                Choose “All Domains” or another layer.
+              </p>
             </div>
           </div>
         )}
@@ -524,6 +583,12 @@ function MapViewContent() {
             })}
             <div className="mt-1 pt-1 border-t border-slate-200 flex items-center gap-2">
               <span className="text-xs font-semibold text-slate-600">Hidden</span>
+              <span
+                role="img"
+                aria-label="Hidden domain marker color"
+                className="w-4 h-4 rounded-full border border-slate-300"
+                style={{ backgroundColor: HIDDEN_DOMAIN_COLOR }}
+              />
               <div className="flex items-center gap-1">
                 <label className="flex items-center gap-1 cursor-pointer select-none">
                   <input
@@ -547,11 +612,16 @@ function MapViewContent() {
             {mappableCount} mappable{assets.length > 0 ? ` of ${assets.length}` : ''}
           </span>
           {nonMappableCount > 0 && (
-            <span className="flex items-center gap-1 text-amber-700">
+            <span className="flex flex-wrap items-center gap-1 text-amber-700">
               <svg xmlns="http://www.w3.org/2000/svg" className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              {nonMappableCount} without coordinates
+              {nonMappableCount} not mappable
+              {reasonEntries.map(([reason, count]) => (
+                <span key={reason} className="ml-2">
+                  {count} {reason}
+                </span>
+              ))}
             </span>
           )}
         </div>
