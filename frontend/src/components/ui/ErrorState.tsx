@@ -1,5 +1,4 @@
 import { AlertTriangle, RefreshCw } from 'lucide-react';
-import { Button } from './Button';
 
 interface ErrorStateProps {
   title: string;
