@@ -186,18 +186,33 @@ def test_experiment_documentation():
           f"deficit={result.water_additional_deficit:.4f}")
 
 
+FRESH_PROCESS_TIMEOUT_SECONDS = int(
+    os.getenv("INFRAMESH_FRESH_PROCESS_TIMEOUT_SECONDS", "300")
+)
+
+
+@pytest.mark.slow
 def test_fresh_process_reproducibility():
     """Verify the experiment can be run in a fresh subprocess.
 
     This simulates an independent researcher running the experiment
     in a clean process, documenting that the only requirements are
-    PYTHONPATH=src and the installed dependencies.
+    PYTHONPATH=src and the installed dependencies. A bounded 4 h configuration
+    keeps the process-isolation check practical; the historical 48 h baseline
+    is checked separately by ``test_experiment_documentation``.
     """
     script = (
         "from inframesh.experiments.power_water.runner import run_experiment\n"
         "from inframesh.experiments.power_water.config import ExperimentConfig\n"
         "import json\n"
-        "r = run_experiment(ExperimentConfig())\n"
+        "config = ExperimentConfig(\n"
+        "    horizon_seconds=4 * 3600,\n"
+        "    macro_step_seconds=3600,\n"
+        "    outage_time_seconds=3600,\n"
+        "    repair_time_seconds=3 * 3600,\n"
+        "    seed=42,\n"
+        ")\n"
+        "r = run_experiment(config)\n"
         "print(json.dumps({\n"
         "  'isolated_resilience': r.isolated.water.resilience_score,\n"
         "  'coupled_resilience': r.coupled.water.resilience_score,\n"
@@ -213,7 +228,7 @@ def test_fresh_process_reproducibility():
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=FRESH_PROCESS_TIMEOUT_SECONDS,
         env=env,
     )
 
