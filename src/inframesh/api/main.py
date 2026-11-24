@@ -23,6 +23,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
 from inframesh.api.routes import assets, conditions, scenarios, simulations, metrics, recovery
+from inframesh.api.schemas import HealthResponse, ReadyResponse, RootResponse
 from inframesh.persistence.bootstrap import database_is_ready, upgrade_database
 
 logger = logging.getLogger(__name__)
@@ -122,14 +123,14 @@ app.include_router(
 )
 
 
-@app.get("/health", tags=["system"])
-async def health() -> dict[str, str]:
+@app.get("/health", response_model=HealthResponse, tags=["system"])
+async def health() -> HealthResponse:
     """Health check endpoint."""
-    return {"status": "healthy"}
+    return HealthResponse(status="healthy")
 
 
-@app.get("/ready", tags=["system"])
-async def ready() -> dict[str, str]:
+@app.get("/ready", response_model=ReadyResponse, tags=["system"])
+async def ready() -> ReadyResponse:
     """Readiness check: report 503 until the database schema exists."""
     try:
         schema_ready = database_is_ready()
@@ -140,15 +141,15 @@ async def ready() -> dict[str, str]:
         ) from exc
     if not schema_ready:
         raise HTTPException(status_code=503, detail="Database schema is not ready")
-    return {"status": "ready"}
+    return ReadyResponse(status="ready")
 
 
-@app.get("/", tags=["system"])
-async def root() -> dict[str, str]:
+@app.get("/", response_model=RootResponse, tags=["system"])
+async def root() -> RootResponse:
     """Root endpoint with API information."""
-    return {
-        "name": "InfraMesh API",
-        "version": "1.0.0",
-        "docs": "/docs",
-        "health": "/health",
-    }
+    return RootResponse(
+        name="InfraMesh API",
+        version="1.0.0",
+        docs="/docs",
+        health="/health",
+    )
