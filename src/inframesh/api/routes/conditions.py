@@ -25,7 +25,7 @@ from inframesh.api.schemas import (
     FiniteFloat,
 )
 from inframesh.api.routes.simulations import _runs
-from inframesh.persistence.database import SessionLocal
+from inframesh.persistence.database import session_scope
 from inframesh.persistence.repository import get_run
 
 router = APIRouter()
@@ -143,15 +143,12 @@ async def list_conditions(
             run.get("unconsumed_coupling_conditions", []) or manifest_records
         )
     else:
-        db = SessionLocal()
-        try:
+        with session_scope(commit=False) as db:
             run = get_run(db, run_id)
             if run is None:
                 raise HTTPException(status_code=404, detail="Run not found")
             results = list(run.condition_application_results or [])
             unconsumed_count = len(run.unconsumed_coupling_conditions or [])
-        finally:
-            db.close()
 
     if condition_key is not None:
         results = [
@@ -222,14 +219,11 @@ async def get_condition(run_id: str, condition_key: str) -> ConditionDetailRespo
             else []
         )
     else:
-        db = SessionLocal()
-        try:
+        with session_scope(commit=False) as db:
             run = get_run(db, run_id)
             if run is None:
                 raise HTTPException(status_code=404, detail="Run not found")
             results = list(run.condition_application_results or [])
-        finally:
-            db.close()
     entries = [
         r for r in results if r.get("condition_key") == condition_key
     ]
