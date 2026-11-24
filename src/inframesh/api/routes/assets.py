@@ -24,7 +24,7 @@ from inframesh.domain.asset import Asset, AssetDomain, AssetStatus, AssetType
 from inframesh.domain.geospatial import is_valid_coordinate
 from inframesh.domain.ids import AssetId
 from inframesh.domain.provenance import Provenance
-from inframesh.persistence.database import SessionLocal
+from inframesh.persistence.database import session_scope
 from inframesh.persistence.models import Asset as PersistedAsset
 from inframesh.persistence.repository import (
     create_asset as repo_create_asset,
@@ -179,11 +179,8 @@ async def create_asset(asset_data: AssetCreateRequestApi) -> AssetCreateResponse
             detail=f"Asset '{asset.asset_id.value}' already exists.",
         )
 
-    _assets[asset.asset_id.value] = asset
-
-    db = SessionLocal()
     try:
-        try:
+        with session_scope() as db:
             repo_create_asset(
                 db,
                 {
@@ -196,11 +193,15 @@ async def create_asset(asset_data: AssetCreateRequestApi) -> AssetCreateResponse
                     "properties": dict(asset.properties),
                 },
             )
-        except IntegrityError:
-            db.rollback()
-        db.commit()
-    finally:
-        db.close()
+    except IntegrityError:
+        # Legacy compatibility: a durable row from a prior process already
+        # satisfies this asset ID. Mirror the requested asset into the cache
+        # without mutating the existing immutable record.
+        pass
+
+    # The in-memory catalog is only a compatibility cache. Do not publish the
+    # asset there until its durable record has committed.
+    _assets[asset.asset_id.value] = asset
 
     return AssetCreateResponse(
         asset_id=asset.asset_id.value,
