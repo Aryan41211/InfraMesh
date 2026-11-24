@@ -13,9 +13,14 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect
+from alembic.script import ScriptDirectory
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from inframesh.persistence.database import DATABASE_URL, engine
+
+# Importing the models registers their tables on Base.metadata.
+from inframesh.persistence.models import Base
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +28,18 @@ logger = logging.getLogger(__name__)
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_INI = REPOSITORY_ROOT / "alembic.ini"
 
-# Tables required before the API can serve its read/write routes.
-REQUIRED_TABLES = frozenset(
-    {"adapters", "assets", "scenarios", "simulation_runs"}
-)
+# Tables required before the API can serve its read/write routes. Derived
+# from the ORM metadata so a new model cannot silently be omitted.
+REQUIRED_TABLES = frozenset(Base.metadata.tables)
+
+
+def _alembic_config() -> Config:
+    """Build an Alembic config pointing at the active database URL."""
+    if not ALEMBIC_INI.is_file():
+        raise FileNotFoundError(f"Alembic configuration not found: {ALEMBIC_INI}")
+    config = Config(str(ALEMBIC_INI))
+    config.set_main_option("sqlalchemy.url", DATABASE_URL)
+    return config
 
 
 def upgrade_database() -> None:
@@ -40,11 +53,7 @@ def upgrade_database() -> None:
     Migration failures are deliberately propagated so API startup fails
     visibly instead of serving requests against an incomplete schema.
     """
-    if not ALEMBIC_INI.is_file():
-        raise FileNotFoundError(f"Alembic configuration not found: {ALEMBIC_INI}")
-
-    config = Config(str(ALEMBIC_INI))
-    config.set_main_option("sqlalchemy.url", DATABASE_URL)
+    config = _alembic_config()
 
     logger.info("Applying Alembic migrations to the configured database")
     command.upgrade(config, "head")
@@ -52,7 +61,42 @@ def upgrade_database() -> None:
 
 
 def database_is_ready() -> bool:
-    """Return whether every table required by the API exists."""
-    with engine.connect() as connection:
-        existing_tables = set(inspect(connection).get_table_names())
-    return REQUIRED_TABLES.issubset(existing_tables)
+    """Return whether schema, columns and Alembic revision are all current.
+
+    Table presence alone is insufficient: a partially migrated or stale
+    database can pass that check and fail at request time. This check is
+    deliberately conservative and never raises for an unreachable database;
+    the API translates ``False`` into a 503 readiness response.
+    """
+    expected_heads = frozenset(
+        ScriptDirectory.from_config(_alembic_config()).get_heads()
+    )
+    try:
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            existing_tables = set(inspector.get_table_names())
+            if not REQUIRED_TABLES.issubset(existing_tables):
+                return False
+            if "alembic_version" not in existing_tables:
+                return False
+
+            for table_name in REQUIRED_TABLES:
+                actual_columns = {
+                    column["name"] for column in inspector.get_columns(table_name)
+                }
+                expected_columns = {
+                    column.name for column in Base.metadata.tables[table_name].columns
+                }
+                if not expected_columns.issubset(actual_columns):
+                    return False
+
+            versions = {
+                row[0]
+                for row in connection.execute(
+                    text("SELECT version_num FROM alembic_version")
+                )
+            }
+            return versions == expected_heads
+    except SQLAlchemyError:
+        logger.exception("Database readiness check failed")
+        return False
