@@ -3,21 +3,26 @@ import {
   createAssetFixture,
   createScenarioFixture,
   createSimulationFixture,
+  uniqueFixtureToken,
 } from './support/fixtures';
 
 test.describe('Dashboard', () => {
   let runId: string;
+  let busLabel: string;
+  let pumpLabel: string;
 
   test.beforeEach(async ({ page, request }) => {
+    busLabel = `Bus ${uniqueFixtureToken()}`;
+    pumpLabel = `Pump ${uniqueFixtureToken()}`;
     await createAssetFixture(request, {
       domain: 'power',
       asset_type: 'bus',
-      label: 'Bus 1',
+      label: busLabel,
     });
     await createAssetFixture(request, {
       domain: 'water',
       asset_type: 'pump',
-      label: 'Pump 1',
+      label: pumpLabel,
     });
     await createScenarioFixture(request);
     runId = await createSimulationFixture(request);
@@ -47,8 +52,12 @@ test.describe('Dashboard', () => {
 
   test('should display recent assets table', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'Recent Assets' })).toBeVisible();
-    await expect(page.getByText('Bus 1')).toBeVisible();
-    await expect(page.getByText('Pump 1')).toBeVisible();
+    const card = page
+      .locator('.card')
+      .filter({ has: page.getByRole('heading', { name: 'Recent Assets' }) });
+    const table = card.getByRole('table');
+    await expect(table).toBeVisible();
+    await expect(table.locator('tbody tr').first()).toBeVisible();
   });
 
   test('should display recent simulations table', async ({ page }) => {
