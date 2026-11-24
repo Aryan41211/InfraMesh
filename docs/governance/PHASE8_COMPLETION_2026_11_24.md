@@ -85,6 +85,10 @@ Evidence additions made after the initial completion record was created:
 
 - `706fe2e` `docs(research): record full baseline rerun`
 - `bd289e4` `docs(research): record baseline rerun outcome`
+- `3d5c614` `docs(governance): include full baseline evidence`
+- `02af50d` `test(provenance): cover clean-tree Git probe`
+- `3be35f5` `fix(provenance): report clean Git checkouts correctly`
+- `cf82c98` `docs(research): trace historical dirty-flag gap`
 
 Immediately before this completion record:
 `HEAD == origin/main == 4b6179a8d57df8a7e99a590b4d4840ba076f0f2d`.
@@ -147,9 +151,10 @@ All commands ran from the repository root unless noted.
   and frozen provenance, peer-reviewed novelty/superiority, and a
   clean-release artefact bundle with matching git SHA/config hash/standalone
   provenance.
-- `working_tree_dirty` remains `null` in the bounded provenance because the
-  Git status probe was unavailable; a dirty/unknown checkout is not presented
-  as a reproducible release.
+- `working_tree_dirty` was `null` in the Phase 8 artefacts. Phase 9 traced
+  this to `_git()` treating successful empty `git status` output as a failed
+  probe and fixed it in `3be35f5`; historical artefacts were not rewritten,
+  and a dirty/unknown checkout is not presented as a reproducible release.
 - The `config_hash` differs between bounded runs because `output_dir` is part
   of the hashed configuration. Equality of scientific sections and simulation
   manifest hashes, not equality of `config_hash`, is the numerical identity
