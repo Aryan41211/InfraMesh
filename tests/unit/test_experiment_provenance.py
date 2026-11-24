@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -41,6 +42,66 @@ def _result() -> SimpleNamespace:
         water_resilience_loss=0.1,
         cascade_summary="synthetic test result",
     )
+
+
+def test_git_probe_distinguishes_empty_success_from_failure(
+    monkeypatch: Any,
+) -> None:
+    """A successful empty Git result must not be reported as unavailable."""
+    success = subprocess.CompletedProcess(
+        args=["git"], returncode=0, stdout="", stderr=""
+    )
+    monkeypatch.setattr(
+        reproducibility,
+        "subprocess",
+        SimpleNamespace(
+            run=lambda *_args, **_kwargs: success,
+            SubprocessError=subprocess.SubprocessError,
+        ),
+    )
+    assert reproducibility._git("status", "--porcelain") == ""
+
+    failure = subprocess.CompletedProcess(
+        args=["git"], returncode=1, stdout="", stderr="fatal"
+    )
+    monkeypatch.setattr(
+        reproducibility,
+        "subprocess",
+        SimpleNamespace(
+            run=lambda *_args, **_kwargs: failure,
+            SubprocessError=subprocess.SubprocessError,
+        ),
+    )
+    assert reproducibility._git("status", "--porcelain") is None
+
+    def raise_timeout(*_args: Any, **_kwargs: Any) -> None:
+        raise subprocess.TimeoutExpired(cmd="git", timeout=15)
+
+    monkeypatch.setattr(
+        reproducibility,
+        "subprocess",
+        SimpleNamespace(
+            run=raise_timeout,
+            SubprocessError=subprocess.SubprocessError,
+        ),
+    )
+    assert reproducibility._git("status", "--porcelain") is None
+
+
+def test_working_tree_dirty_distinguishes_clean_from_unavailable(
+    monkeypatch: Any,
+) -> None:
+    """A clean checkout is False; only a failed Git probe is None."""
+    monkeypatch.setattr(reproducibility, "_git", lambda *_args: "")
+    assert reproducibility.working_tree_dirty() is False
+
+    monkeypatch.setattr(
+        reproducibility, "_git", lambda *_args: " M src/inframesh/module.py"
+    )
+    assert reproducibility.working_tree_dirty() is True
+
+    monkeypatch.setattr(reproducibility, "_git", lambda *_args: None)
+    assert reproducibility.working_tree_dirty() is None
 
 
 def test_config_hash_is_stable_and_order_independent() -> None:
