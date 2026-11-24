@@ -1,34 +1,27 @@
 import { test, expect } from '@playwright/test';
+import {
+  createAssetFixture,
+  createScenarioFixture,
+} from './support/fixtures';
 
 test.describe('Simulations', () => {
   test.beforeEach(async ({ page, request }) => {
-    await request.post('http://127.0.0.1:8000/api/v1/assets/', {
-      data: {
-        asset_id: 'asset:power:bus:1',
-        domain: 'power',
-        asset_type: 'bus',
-        label: 'Bus 1',
-        status: 'active',
-        provenance: 'benchmark',
-        properties: {},
-      },
+    await createAssetFixture(request, {
+      domain: 'power',
+      asset_type: 'bus',
+      label: 'Bus 1',
     });
-    await request.post('http://127.0.0.1:8000/api/v1/scenarios/', {
-      data: {
-        scenario_id: 'scenario:test:1',
-        title: 'Test Scenario',
-        description: 'A test scenario',
-        horizon_seconds: 3600,
-        macro_step_seconds: 300,
-      },
-    });
+    await createScenarioFixture(request);
     await page.goto('/simulations');
-    await page.waitForLoadState('networkidle');
-    await page.waitForSelector('text=Simulation Control', { state: 'visible', timeout: 10000 });
+    await expect(
+      page.getByRole('heading', { name: 'Simulation Control' })
+    ).toBeVisible();
   });
 
   test('should display simulations heading', async ({ page }) => {
-    await expect(page.getByRole('heading', { name: 'Simulation Control' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Simulation Control' })
+    ).toBeVisible();
   });
 
   test('should display run simulation button', async ({ page }) => {
