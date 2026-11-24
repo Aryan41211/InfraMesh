@@ -50,3 +50,19 @@ completion claim:
 
 Artefact provenance from Phase 6 establishes traceability for new CLI runs; it
 does not retroactively validate historical reports that predate that schema.
+
+## Phase 8 local evidence (2026-11-24)
+
+The engineering scope of Phase 8 has a local, repository-only evidence path:
+`docs/research/PHASE8_REPRODUCIBILITY_2026_11_24.md` records two seeded
+bounded CLI reruns with identical scientific metric sections and manifest
+hashes, plus provenance fields (`git_sha`, seed-bearing config and
+`config_hash`, timestamp, explicit rerun command, package versions). The
+fresh-process check was bounded to 4 h with an explicit configurable timeout
+and passed, but it does not replace the historical 48 h baseline. This is
+**numerical reproducibility verification**, not external validation.
+
+Phase 8 classification remains **COMPLETE WITH DOCUMENTED LIMITATIONS for
+local engineering evidence only**. The five unmet evidence items above remain
+unevidenced, and external validation remains **NOT COMPLETE**. No novelty,
+superiority, publication readiness or calibrated real-city claim is made.
