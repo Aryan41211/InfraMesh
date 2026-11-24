@@ -8,7 +8,6 @@ import {
 import { PageHeader } from './ui/PageHeader';
 import { StatusBadge } from './ui/StatusBadge';
 import { DomainBadge } from './ui/DomainBadge';
-import { EmptyState } from './ui/EmptyState';
 import { ErrorState } from './ui/ErrorState';
 import { Button } from './ui/Button';
 
