@@ -52,6 +52,46 @@ because the Git status probe was unavailable at run time; this is a
 documented Phase 6 limitation and is not presented as a clean release
 artefact.
 
+## Full standard baseline rerun
+
+After the provenance fix, the standard 48 h baseline was rerun with the
+current code and recorded at the pushed commit that was `HEAD` when the run
+started:
+
+```powershell
+$env:PYTHONPATH = 'src'
+python -m inframesh.experiments.power_water.cli --horizon-hours 48 --macro-step-minutes 60 --outage-hour 6 --repair-hour 30 --seed 42 --output outputs/phase8/full_baseline_2026_11_24
+```
+
+The command exited 0 in 1039.26 s. It reproduced the historical baseline
+values recorded in `tests/unit/test_reproducibility_independent.py`:
+
+| Field | Value |
+|---|---|
+| Horizon / macro step | 48 h / 60 min |
+| Outage / physical repair | 6 h / 30 h |
+| Seed | 42 |
+| Power mean service (isolated / coupled) | 0.9833 / 0.9833 |
+| Water mean service (isolated / coupled) | 1.0 / 0.6656 |
+| Water resilience (isolated / coupled) | 1.0 / 0.6656 |
+| Water cumulative deficit increase | 57788.7454 service-seconds |
+| Water resilience loss | 0.3344 |
+| Isolated / coupled water T90 | 0.0 / 111240.0 simulation seconds |
+| Isolated manifest hash | `45bd5bccda56d0e5373b839318724c2b8b6861f246f0002cf24a4748935049e0` |
+| Coupled manifest hash | `e01d5d23e17bcefba14763ca85407c1152f601999b33b4192ead276b7e683956` |
+
+Coupled T90 is verified service restoration timing, not physical repair
+completion; physical repair was configured at 30 h. The provenance record
+identifies `git_sha = 4b6179a8d57df8a7e99a590b4d4840ba076f0f2d`,
+`config_hash = dbb714e85543c4981ba8df862db984a993e5727912ebf54edbdd3af885ae8747`,
+`generated_at_utc = 2026-11-24T14:31:55.424753+00:00`, and the effective
+standard rerun command shown above. The standalone artefact SHA-256 values
+are `d64c0e10c270a84732da5813e99073ae33d493837ce8dd56bcca9ae20ffb059c` for
+`experiment_report.json` and
+`dbe7854f46143f55108d734f2b7f3da165e60d662821b4856fcdb023d39c17b2` for
+`provenance.json`. `working_tree_dirty` is `null`, so this is a local
+reproducibility record, not a clean-release artefact bundle.
+
 ## Interpretation and limits
 
 - This is a bounded numerical reproducibility check for one seeded
@@ -64,6 +104,9 @@ artefact.
 - No statistical significance, superiority, physical accuracy, calibrated
   city twin, SCADA/OT, expert review or external validation claim is
   supported by these runs.
+- The full baseline reproduces the historical metrics with current code, but
+  it remains a repository-local numerical rerun. It does not validate physical
+  accuracy or compare InfraMesh against an independent implementation.
 - The test suite contract for effective rerun commands is covered by
   `tests/unit/test_experiment_provenance.py`; the fresh-process check uses a
   bounded 4 h configuration with an explicit, environment-configurable
@@ -71,6 +114,8 @@ artefact.
 
 ## Verification commands
 
+- Standard 48 h baseline CLI command shown above → **exit 0 in 1039.26 s** at
+  commit `4b6179a`.
 - `python -m pytest tests/unit/test_experiment_provenance.py -q` →
   **9 passed in 4.67s** at commit `b6317df`.
 - `python -m pytest tests/unit/test_reproducibility_independent.py::test_fresh_process_reproducibility -q`
