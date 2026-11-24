@@ -91,6 +91,24 @@ def test_error_no_internal_paths():
 
 
 # ---------------------------------------------------------------------------
+# Security headers
+# ---------------------------------------------------------------------------
+
+
+def test_security_headers_present_on_success_and_error():
+    """Defensive headers are attached to both successful and error responses."""
+    from inframesh.api.main import SECURITY_HEADERS
+
+    success = client.get("/health")
+    error = client.get("/api/v1/assets/asset:nonexistent")
+    assert success.status_code == 200
+    assert error.status_code == 404
+    for response in (success, error):
+        for name, value in SECURITY_HEADERS.items():
+            assert response.headers[name] == value
+
+
+# ---------------------------------------------------------------------------
 # CORS configuration
 # ---------------------------------------------------------------------------
 
