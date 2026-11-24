@@ -32,21 +32,23 @@ All simulation-time durations in recovery/metrics code follow **seconds of simul
 - If a restoration timestamp is beyond horizon under current rules, treat as not observed within horizon per `RECOVERY_5C3_NOTES.md` (verify implementation).
 
 ### 1.2 Other metric modules (`inframesh.metrics.*`)
-For each module touched in Phase 6, the implementer must document in-code and/or in `PHASE_6_10_TECHNICAL_SPECIFICATIONS.md` updates:
-- Mathematical formula, inputs, units, aggregation level, missing-data behavior, numerical edge cases, validation method.
-
-(Exact function signatures vary by file; enumerate during P6-A.)
+The verified inventory, formulas, units, aggregation levels, horizon behavior,
+missing-data rules and edge cases are recorded in
+`docs/architecture/METRICS_AND_EXPERIMENT_CONTRACT.md`. Any future change to a
+metric producer must update that contract in the same change set.
 
 ## 2. Experiment contracts (Phase 8)
 
 ### 2.1 Provenance (minimum)
-Experiment outputs SHOULD include (JSON sidecar or embedded fields, format agreed in P6-C):
-- `config` (or `config_hash`)
-- `seed` / seed derivation notes
-- `git_sha` (or explicit `"unknown"` for dirty/unavailable environments, documented)
-- `timestamp_utc`
-- `experiment_id` / name
-- Dataset/input identifiers and versions where applicable (licenses noted in docs, not silently assumed)
+Experiment outputs MUST include the version-1 provenance schema defined in
+`docs/architecture/METRICS_AND_EXPERIMENT_CONTRACT.md` and emitted by
+`inframesh.experiments.reproducibility.build_provenance()`. In summary:
+`schema_version`, `generated_at_utc`, `git_sha` (nullable),
+`working_tree_dirty` (nullable), `config_hash`, `rerun`, `runtime` and
+`source_dataset_hashes`. Seed and dataset identifiers are covered by the
+hashed config/inputs bundle; the rerun command names the concrete CLI
+invocation. A dirty or unavailable checkout is reported as-is, never as a
+clean reproducible release.
 
 ### 2.2 Reproducibility rules
 - Same config + same seeds + same code/data inputs => bitwise or numerically equivalent results within documented floating-point tolerance (state tolerance).
