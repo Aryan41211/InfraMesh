@@ -38,7 +38,6 @@ def _run_data(run_id: str) -> dict:
         scenario_id="scenario:transactions",
         scenario_version="1.0",
         scenario_hash="hash:transactions",
-        manifest_hash="manifest:hash",
     )
     return manifest.to_dict()
 
