@@ -1,25 +1,26 @@
 import { test, expect } from '@playwright/test';
+import { createAssetFixture, uniqueFixtureId } from './support/fixtures';
 
 test.describe('Scenarios', () => {
+  let scenarioId: string;
+
   test.beforeEach(async ({ page, request }) => {
-    await request.post('http://127.0.0.1:8000/api/v1/assets/', {
-      data: {
-        asset_id: 'asset:power:bus:1',
-        domain: 'power',
-        asset_type: 'bus',
-        label: 'Bus 1',
-        status: 'active',
-        provenance: 'benchmark',
-        properties: {},
-      },
+    await createAssetFixture(request, {
+      domain: 'power',
+      asset_type: 'bus',
+      label: 'Bus 1',
     });
+    scenarioId = uniqueFixtureId('scenario:e2e:ui');
     await page.goto('/scenarios');
-    await page.waitForLoadState('networkidle');
-    await page.waitForSelector('text=Scenario Builder', { state: 'visible', timeout: 10000 });
+    await expect(
+      page.getByRole('heading', { name: 'Scenario Builder' })
+    ).toBeVisible();
   });
 
   test('should display scenario builder heading', async ({ page }) => {
-    await expect(page.getByRole('heading', { name: 'Scenario Builder' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Scenario Builder' })
+    ).toBeVisible();
   });
 
   test('should display scenario creation form', async ({ page }) => {
@@ -31,7 +32,7 @@ test.describe('Scenarios', () => {
   });
 
   test('should create a scenario', async ({ page }) => {
-    await page.locator('input[name="scenario_id"]').fill('scenario:e2e_test');
+    await page.locator('input[name="scenario_id"]').fill(scenarioId);
     await page.locator('input[name="title"]').fill('E2E Test Scenario');
     await page.locator('textarea[name="description"]').fill('An E2E test scenario');
     await page.locator('input[name="horizon_seconds"]').fill('3600');
@@ -39,7 +40,7 @@ test.describe('Scenarios', () => {
 
     await page.getByRole('button', { name: 'Create Scenario' }).click();
 
-    await expect(page.getByText('scenario:e2e_test • 0 events')).toBeVisible();
+    await expect(page.getByText(`${scenarioId} • 0 events`)).toBeVisible();
   });
 
   test('should show validation errors for empty required fields', async ({ page }) => {
