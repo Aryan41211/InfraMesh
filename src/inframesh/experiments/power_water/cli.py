@@ -13,6 +13,12 @@ import os
 import sys
 from typing import Optional
 
+from ..reproducibility import (
+    build_provenance,
+    python_environment_snapshot,
+    write_dependency_lock_snapshot,
+    write_provenance,
+)
 from .config import ExperimentConfig
 from .runner import ExperimentResult, run_experiment
 from .uncertainty import (
@@ -245,6 +251,16 @@ def _write_artefacts(
         },
     }
 
+    provenance = build_provenance(
+        config=result.config,
+        inputs={
+            "declared_provenance": result.config.provenance,
+            "input_benchmarks": ["IEEE 30-bus power", "Net3 water"],
+        },
+        environment=python_environment_snapshot(),
+    )
+    report["provenance"] = provenance
+
     with open(os.path.join(output_dir, "experiment_report.json"), "w") as fh:
         json.dump(report, fh, indent=2)
 
@@ -261,6 +277,9 @@ def _write_artefacts(
             os.path.join(output_dir, f"{mode}_water_service_curve.json"), "w"
         ) as fh:
             json.dump(curve_points, fh, indent=2)
+
+    write_provenance(output_dir, provenance)
+    write_dependency_lock_snapshot(output_dir)
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -371,10 +390,31 @@ def _run_uncertainty_cli(args: argparse.Namespace) -> int:
         },
     }
 
+    no_baseline_flag = " --no-baseline" if args.no_baseline else ""
+    rerun_command = (
+        "python -m inframesh.experiments.power_water.cli uncertainty "
+        f"--samples {args.samples} --seed {args.seed} "
+        f"--output {args.output}{no_baseline_flag}"
+    )
+    provenance = build_provenance(
+        config={
+            "n_trials": args.samples,
+            "master_seed": args.seed,
+            "baseline_enabled": not args.no_baseline,
+        },
+        inputs={"uncertain_parameters": report["uncertain_parameters"]},
+        environment=python_environment_snapshot(),
+        rerun_command=rerun_command,
+    )
+    report["provenance"] = provenance
+
     with open(
         os.path.join(args.output, "uncertainty_report.json"), "w"
     ) as fh:
         json.dump(report, fh, indent=2)
+
+    write_provenance(args.output, provenance)
+    write_dependency_lock_snapshot(args.output)
 
     print(f"\nArtefacts written to: {args.output}")
     return 0
