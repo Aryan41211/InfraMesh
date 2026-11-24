@@ -108,6 +108,17 @@ def test_security_headers_present_on_success_and_error():
             assert response.headers[name] == value
 
 
+def test_hsts_is_only_advertised_for_https_requests():
+    """Plain local HTTP must not claim HSTS; proxied HTTPS may advertise it."""
+    plain = client.get("/health")
+    assert "strict-transport-security" not in plain.headers
+
+    proxied = client.get("/health", headers={"x-forwarded-proto": "https"})
+    assert proxied.headers["strict-transport-security"] == (
+        "max-age=31536000; includeSubDomains"
+    )
+
+
 # ---------------------------------------------------------------------------
 # CORS configuration
 # ---------------------------------------------------------------------------
