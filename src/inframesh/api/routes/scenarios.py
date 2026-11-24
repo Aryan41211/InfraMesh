@@ -18,10 +18,9 @@ from inframesh.api.schemas import (
     ScenarioRunResponse,
     ScenarioSummaryResponse,
 )
-from inframesh.domain.provenance import Provenance
-from inframesh.scenarios.scenario import Scenario, ScenarioEvent, EventType
+from inframesh.scenarios.scenario import Scenario, ScenarioEvent
 from inframesh.scenarios.runner import ScenarioRunner
-from inframesh.persistence.database import SessionLocal
+from inframesh.persistence.database import session_scope
 from inframesh.persistence.repository import (
     create_scenario as repo_create_scenario,
     get_scenario as repo_get_scenario,
@@ -88,12 +87,8 @@ async def create_scenario(scenario_data: ScenarioCreateRequest) -> ScenarioCreat
             detail=f"Scenario '{scenario.scenario_id}' already exists.",
         )
 
-    _scenarios[scenario.scenario_id] = scenario
-    runner.register_scenario(scenario)
-
-    db = SessionLocal()
     try:
-        try:
+        with session_scope() as db:
             repo_create_scenario(
                 db,
                 {
@@ -119,11 +114,14 @@ async def create_scenario(scenario_data: ScenarioCreateRequest) -> ScenarioCreat
                     "provenance": scenario.provenance.value,
                 },
             )
-        except IntegrityError:
-            db.rollback()
-        db.commit()
-    finally:
-        db.close()
+    except IntegrityError:
+        # Legacy compatibility: a durable row from a prior process already
+        # satisfies this scenario ID. Do not duplicate it.
+        pass
+
+    # Publish to the compatibility cache only after the durable write.
+    _scenarios[scenario.scenario_id] = scenario
+    runner.register_scenario(scenario)
 
     return ScenarioCreateResponse(
         scenario_id=scenario.scenario_id,
@@ -177,11 +175,7 @@ async def add_scenario_event(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    scenario = _scenarios[scenario_id]
-    scenario.events.append(event)
-
-    db = SessionLocal()
-    try:
+    with session_scope() as db:
         scenario_to_update = repo_get_scenario(db, scenario_id)
         if scenario_to_update is not None:
             events_list = list(scenario_to_update.events or [])
@@ -198,12 +192,9 @@ async def add_scenario_event(
             )
             scenario_to_update.events = events_list
             db.add(scenario_to_update)
-            try:
-                db.commit()
-            except IntegrityError:
-                db.rollback()
-    finally:
-        db.close()
+
+    # Keep the compatibility cache aligned only after the durable update.
+    _scenarios[scenario_id].events.append(event)
 
     return ScenarioEventCreateResponse(event_id=event.event_id)
 
