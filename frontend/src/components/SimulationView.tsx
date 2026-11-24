@@ -9,26 +9,45 @@ import {
   useSimulation,
   useSimulations,
 } from '../services/query';
+import type { SimulationDetail } from '../types';
 import { PageHeader } from './ui/PageHeader';
-import { SectionHeader } from './ui/SectionHeader';
-import { StatusBadge } from './ui/StatusBadge';
-import { Button } from './ui/Button';
-import { EmptyState } from './ui/EmptyState';
 import { ErrorState } from './ui/ErrorState';
 import { LoadingSkeleton } from './ui/LoadingSkeleton';
+
+function getErrorMessage(error: unknown): string | null {
+  if (!error) return null;
+  const candidate = error as {
+    response?: { data?: { detail?: string } };
+    message?: string;
+  };
+  return (
+    candidate.response?.data?.detail ??
+    candidate.message ??
+    (typeof error === 'string' ? error : null)
+  );
+}
 
 export function SimulationView() {
   const {
     data: simulations = [],
     isLoading: simulationsLoading,
+    error: simulationsError,
     refetch: refetchSimulations,
   } = useSimulations();
   const [selectedRunId, setSelectedRunId] = useState<string>('');
-  const { data: runDetail } = useSimulation(selectedRunId);
+  const {
+    data: runDetail,
+    isLoading: detailLoading,
+    error: detailError,
+    refetch: refetchDetail,
+  } = useSimulation(selectedRunId);
   const runSimulationMutation = useRunSimulation();
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const simulationsErrorText = getErrorMessage(simulationsError);
+  const detailErrorText = getErrorMessage(detailError);
 
   const handleRunSimulation = async () => {
     setError(null);
@@ -39,11 +58,10 @@ export function SimulationView() {
         macro_step_seconds: 300,
         seed: 42,
       });
-      const runId = res.run_id;
-      setSelectedRunId(runId);
-    } catch (err: any) {
+      setSelectedRunId(res.run_id);
+    } catch (err) {
       setError(
-        err.response?.data?.detail || 'Failed to run simulation. Please try again.'
+        getErrorMessage(err) ?? 'Failed to run simulation. Please try again.'
       );
     } finally {
       setLoading(false);
@@ -82,6 +100,16 @@ export function SimulationView() {
       {error && (
         <div className="mb-4">
           <ErrorState title="Simulation error" description={error} />
+        </div>
+      )}
+
+      {simulationsErrorText && (
+        <div className="mb-4">
+          <ErrorState
+            title="Unable to load simulation runs"
+            description={simulationsErrorText}
+            onRetry={() => refetchSimulations()}
+          />
         </div>
       )}
 
@@ -159,15 +187,14 @@ export function SimulationView() {
                     <tr>
                       <th>Run ID</th>
                       <th>Status</th>
-                      <th>End Time</th>
-                      <th>Events</th>
+                      <th>Manifest Hash</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {simulations.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                        <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
                           No simulation runs yet
                         </td>
                       </tr>
@@ -196,10 +223,9 @@ export function SimulationView() {
                               {run.status}
                             </span>
                           </td>
-                          <td className="px-4 py-3">
-                            {run.simulation_end_time?.toFixed(0)}s
+                          <td className="px-4 py-3 font-mono text-xs">
+                            {run.manifest_hash}
                           </td>
-                          <td className="px-4 py-3">{run.events_processed}</td>
                           <td className="px-4 py-3">
                             {selectedRunId === run.run_id ? (
                               <span className="text-xs text-blue-600">
@@ -223,78 +249,102 @@ export function SimulationView() {
       </div>
 
       {/* Run Detail */}
-      {selectedRunId && runDetail && (
+      {selectedRunId && (
         <div className="mt-8 card">
           <div className="card-header flex justify-between items-center mb-4">
             <h2 className="card-title">Run Details</h2>
             <button
-              onClick={() => {
-                setSelectedRunId('');
-              }}
+              onClick={() => setSelectedRunId('')}
               className="text-xs text-slate-500 hover:text-slate-900"
             >
               Close
             </button>
           </div>
           <div className="card-body">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-3">
-                <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
-                  Run Information
-                </h3>
-                <div className="space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Run ID</span>
-                    <span className="font-mono">
-                      {runDetail.run_id || selectedRunId}
-                    </span>
+            {detailLoading ? (
+              <div className="space-y-3" role="status" aria-label="Loading run details">
+                <LoadingSkeleton width="40%" />
+                <LoadingSkeleton width="70%" />
+                <LoadingSkeleton height="160px" />
+              </div>
+            ) : detailErrorText ? (
+              <ErrorState
+                title="Unable to load run details"
+                description={detailErrorText}
+                onRetry={() => refetchDetail()}
+              />
+            ) : runDetail ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="space-y-3">
+                  <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
+                    Run Information
+                  </h3>
+                  <div className="space-y-2 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Run ID</span>
+                      <span className="font-mono">
+                        {runDetail.run_id || selectedRunId}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Status</span>
+                      <span
+                        className={`font-medium ${
+                          runDetail.status === 'completed'
+                            ? 'text-green-600'
+                            : runDetail.status === 'failed'
+                              ? 'text-red-600'
+                              : 'text-blue-600'
+                        }`}
+                      >
+                        {runDetail.status}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">
+                        Dependency Evaluations
+                      </span>
+                      <span className="font-mono">
+                        {runDetail.dependency_evaluations}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">
+                        Reduced-availability Ports
+                      </span>
+                      <span className="font-mono">
+                        {Object.keys(runDetail.port_availability).length}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Simulation End Time</span>
+                      <span className="font-mono">
+                        {runDetail.simulation_end_time}s
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Status</span>
-                    <span
-                      className={`font-medium ${
-                        runDetail.status === 'completed'
-                          ? 'text-green-600'
-                          : runDetail.status === 'failed'
-                            ? 'text-red-600'
-                            : 'text-blue-600'
-                      }`}
-                    >
-                      {runDetail.status}
-                    </span>
+                </div>
+                <div className="space-y-3">
+                  <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
+                    Manifest Hash
+                  </h3>
+                  <div className="bg-slate-100 p-3 rounded-lg font-mono text-xs break-all">
+                    {runDetail.manifest_hash}
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Events Processed</span>
-                    <span className="font-mono">{runDetail.events_processed}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Simulation End Time</span>
-                    <span className="font-mono">
-                      {runDetail.simulation_end_time}s
-                    </span>
+                </div>
+                <div className="space-y-3">
+                  <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
+                    Run Metrics
+                  </h3>
+                  <div className="h-64 w-full">
+                    <ReactECharts
+                      option={runMetricsOption(runDetail)}
+                      style={{ height: '200px', width: '100%' }}
+                    />
                   </div>
                 </div>
               </div>
-              <div className="space-y-3">
-                <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
-                  Manifest Hash
-                </h3>
-                <div className="bg-slate-100 p-3 rounded-lg font-mono text-xs break-all">
-                  {runDetail.manifest_hash}
-                </div>
-              </div>
-              <div className="space-y-3">
-                <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
-                  Run Metrics
-                </h3>
-                <div className="h-64 w-full">
-                  <ReactECharts
-                    option={runMetricsOption(runDetail)}
-                    style={{ height: '200px', width: '100%' }}
-                  />
-                </div>
-              </div>
-            </div>
+            ) : null}
           </div>
         </div>
       )}
@@ -302,7 +352,7 @@ export function SimulationView() {
   );
 }
 
-function runMetricsOption(runDetail: any): any {
+function runMetricsOption(runDetail: SimulationDetail): any {
   return {
     title: {
       text: 'Simulation Run Metrics',
@@ -312,7 +362,7 @@ function runMetricsOption(runDetail: any): any {
     tooltip: { trigger: 'axis' },
     xAxis: {
       type: 'category',
-      data: ['Events Processed', 'Simulation End Time (s)'],
+      data: ['Dependency Evaluations', 'Simulation End Time (s)'],
       axisLabel: { fontSize: 12 },
     },
     yAxis: {
@@ -325,7 +375,7 @@ function runMetricsOption(runDetail: any): any {
         type: 'bar',
         data: [
           {
-            value: runDetail.events_processed,
+            value: runDetail.dependency_evaluations,
             itemStyle: { color: '#2563eb' },
           },
           {
