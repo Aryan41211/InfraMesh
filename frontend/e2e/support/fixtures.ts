@@ -31,6 +31,10 @@ export function uniqueFixtureId(prefix: string): string {
   return `${prefix}:${randomUUID()}`;
 }
 
+export function uniqueFixtureToken(): string {
+  return randomUUID().replace(/-/g, '').slice(0, 12);
+}
+
 async function postFixture(
   request: APIRequestContext,
   path: string,
