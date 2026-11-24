@@ -108,6 +108,26 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _build_rerun_command(args: argparse.Namespace) -> str:
+    """Return an explicit CLI command for the effective run arguments.
+
+    Using parsed arguments instead of the default provenance string keeps
+    artefacts for bounded or custom runs reproducible.
+    """
+    return " ".join(
+        [
+            "python -m inframesh.experiments.power_water.cli",
+            f"--horizon-hours {args.horizon_hours:g}",
+            f"--macro-step-minutes {args.macro_step_minutes:g}",
+            f"--outage-hour {args.outage_hour:g}",
+            f"--repair-hour {args.repair_hour:g}",
+            f"--seed {args.seed}",
+            f"--output {args.output}",
+            "--no-coupled" if args.no_coupled else "",
+        ]
+    ).replace("  ", " ").strip()
+
+
 def _format_uncertainty_result(result: UncertaintyResult) -> str:
     """Format the uncertainty quantification result for CLI output."""
     lines = [
@@ -213,7 +233,7 @@ def _format_result(result: ExperimentResult) -> str:
 
 
 def _write_artefacts(
-    result: ExperimentResult, output_dir: str
+    result: ExperimentResult, output_dir: str, rerun_command: str
 ) -> None:
     """Write run artefacts to the output directory."""
     os.makedirs(output_dir, exist_ok=True)
@@ -258,6 +278,7 @@ def _write_artefacts(
             "input_benchmarks": ["IEEE 30-bus power", "Net3 water"],
         },
         environment=python_environment_snapshot(),
+        rerun_command=rerun_command,
     )
     report["provenance"] = provenance
 
@@ -311,7 +332,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     print(_format_result(result))
 
     if not args.no_coupled:
-        _write_artefacts(result, args.output)
+        _write_artefacts(result, args.output, _build_rerun_command(args))
         print(f"\nArtefacts written to: {args.output}")
 
     return 0
