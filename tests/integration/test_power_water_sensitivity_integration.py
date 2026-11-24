@@ -14,6 +14,7 @@ from inframesh.experiments.power_water.sensitivity import run_oat_sensitivity_an
 
 pytestmark = [
     pytest.mark.subprocess_isolated(timeout=600),
+    pytest.mark.slow,
 ]
 
 
