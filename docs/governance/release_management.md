@@ -1,8 +1,7 @@
 # Release Management — InfraMesh
 
-**Status:** Plan  
-**Purpose:** Define versioned release process, reproducibility steps, and  
-release criteria for InfraMesh.
+**Status:** Plan; current release decision is recorded in `governance/PHASE10_RELEASE_READINESS_2026_11_24.md`
+**Purpose:** Define versioned release process, reproducibility steps, and release criteria for InfraMesh. No release, tag, branch or deployment is authorized by this plan alone.
 
 ---
 
@@ -20,7 +19,7 @@ MAJOR.MINOR.PATCH
 | MINOR | New features, adapters, metrics, or non-breaking additions |
 | PATCH | Bug fixes, documentation, security patches |
 
-Current version: **1.0.0-dev** (pre-release)
+Repository version label: **1.0.0-dev** (pre-release, not tagged or published). `frontend/package.json` and the API metadata report `1.0.0`; align these values only in an authorized release-preparation change.
 
 ---
 
@@ -28,27 +27,29 @@ Current version: **1.0.0-dev** (pre-release)
 
 ### 2.1 Pre-release Checklist
 
-- [ ] All tests pass (254+ tests)
+- [ ] All tests pass with exact commands and totals recorded in phase evidence; do not use a fixed headline count
 - [ ] Frontend build succeeds (`npm run build`)
-- [ ] Backend API starts and health check passes
-- [ ] Security tests pass
+- [ ] Backend API starts and `/health` and `/ready` return 200
+- [ ] Security tests pass and unresolved critical advisories are upgraded or explicitly accepted
 - [ ] SBOM is current (`governance/sbom.md`)
 - [ ] Pack manifest is current (`pack_manifest.json`)
 - [ ] Reproducible installation verified (`governance/reproducible_installation.md`)
-- [ ] At least one result is reproducible from release artifacts
+- [ ] At least one result is reproducible from a clean-release artefact bundle
 - [ ] No secrets or prohibited datasets committed
 
 ### 2.2 Release Steps
 
-1. Create release branch or tag on `main`
-2. Update version in `pack_manifest.json`
-3. Generate SBOM (`governance/sbom.md`)
-4. Run full test suite
-5. Build frontend (`npm run build` in frontend/)
-6. Tag the release: `git tag v1.0.0`
-7. Push tag: `git push origin v1.0.0`
-8. Create GitHub release with changelog
-9. Announce release
+1. Obtain explicit authorization for the release, branch/tag and publication actions
+2. Confirm the release-readiness record has no `NOT READY` blocker
+3. Update version in `pack_manifest.json`
+4. Refresh SBOM (`governance/sbom.md`)
+5. Run full test suite and record exact commands and totals
+6. Build frontend (`npm run build` in frontend/)
+7. Only after authorization, create the agreed tag on `main`
+8. Only after authorization, push the tag and publish the GitHub release notes
+9. Announce only the published release
+
+As of 2026-11-24, steps 1–6 are assessment work only; steps 7–9 have not been authorized or performed.
 
 ### 2.3 Release Artifacts
 
@@ -83,7 +84,7 @@ A release is approved only when:
 
 ## 4. Changelog
 
-### v1.0.0-dev (current)
+### v1.0.0-dev (current, unpublished)
 
 - P0: Feasibility evidence, simulator compatibility, dataset governance
 - P1: Canonical infrastructure model (IDs, provenance, units, assets, ports, topology, dependencies, DAG validation, serialization, synthetic fixtures)
@@ -94,7 +95,8 @@ A release is approved only when:
 - P6: Metrics (service curves, resilience integrals, T90, deficit, sensitivity analysis)
 - P7: FastAPI backend API + React/TypeScript/Vite frontend with MapLibre
 - P8: Research validation documents (related-work, statistical analysis, negative results, external review plan)
-- P9: Hardening documents (security tests, SBOM, backup/restore, quotas, artifact review, reproducible installation)
+- P9: Provenance correctness fix, security-header/HSTS regression coverage, dependency advisory triage and frontend build baseline; classified complete with documented limitations
+- P10: Local install/migration/startup evidence, readiness table and release gate assessment; no tag, release or deployment performed
 
 ---
 
