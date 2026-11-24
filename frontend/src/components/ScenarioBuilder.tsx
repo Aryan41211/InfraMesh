@@ -9,7 +9,11 @@ import {
   useAddScenarioEvent,
   useRunScenario,
 } from '../services/query';
-import { scenarioSchema, scenarioEventSchema } from '../services/validation';
+import {
+  scenarioSchema,
+  scenarioEventSchema,
+  SCENARIO_EVENT_TYPE_LABELS,
+} from '../services/validation';
 import type { ScenarioFormData, ScenarioEventFormData } from '../services/validation';
 import type { ScenarioEvent } from '../types';
 import { PageHeader } from './ui/PageHeader';
@@ -365,14 +369,16 @@ export function ScenarioBuilder() {
                       }`}
                     >
                       <option value="power_disruption">
-                        Power Disruption
+                        {SCENARIO_EVENT_TYPE_LABELS.power_disruption}
                       </option>
                       <option value="water_disruption">
-                        Water Disruption
+                        {SCENARIO_EVENT_TYPE_LABELS.water_disruption}
                       </option>
-                      <option value="road_closure">Road Closure</option>
+                      <option value="road_closure">
+                        {SCENARIO_EVENT_TYPE_LABELS.road_closure}
+                      </option>
                       <option value="repair_complete">
-                        Repair Complete
+                        {SCENARIO_EVENT_TYPE_LABELS.repair_complete}
                       </option>
                     </select>
                     {eventForm.formState.errors.event_type && (
@@ -402,6 +408,8 @@ export function ScenarioBuilder() {
                 <div className="form-hint text-slate-500">
                   Events are applied to the scenario in simulation-time order.
                   Select the target asset that experiences the disruption.
+                  Physical Repair Completion marks the repair event only; it
+                  does not assert verified service restoration.
                 </div>
                 <button
                   type="submit"
