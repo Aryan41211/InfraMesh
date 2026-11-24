@@ -75,6 +75,32 @@ class ErrorResponse(InfraMeshBaseModel):
 
 
 # ---------------------------------------------------------------------------
+# System endpoints
+# ---------------------------------------------------------------------------
+
+
+class HealthResponse(InfraMeshBaseModel):
+    """Liveness response."""
+
+    status: Literal["healthy"]
+
+
+class ReadyResponse(InfraMeshBaseModel):
+    """Readiness response."""
+
+    status: Literal["ready"]
+
+
+class RootResponse(InfraMeshBaseModel):
+    """API metadata returned by the root endpoint."""
+
+    name: str
+    version: str
+    docs: str
+    health: str
+
+
+# ---------------------------------------------------------------------------
 # Assets
 # ---------------------------------------------------------------------------
 
