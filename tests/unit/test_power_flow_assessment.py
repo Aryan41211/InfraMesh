@@ -385,6 +385,27 @@ def test_assess_power_flow_records_partial_nan_bus_voltage_as_deenergized():
     assert a.min_voltage_pu == pytest.approx(1.0)
 
 
+def test_assess_power_flow_tolerates_deenergized_pv_bus():
+    """An islanded generator bus is de-energized, not a malformed PV setpoint."""
+    net = SimpleNamespace(
+        converged=True,
+        _options={"iterations": 5},
+        res_bus=pd.DataFrame({"vm_pu": [1.0, float("nan")]}),
+        res_line=pd.DataFrame(),
+        res_trafo=pd.DataFrame(),
+        res_gen=pd.DataFrame({"p_mw": [0.0]}),
+        res_ext_grid=pd.DataFrame(),
+        line=pd.DataFrame(),
+        load=pd.DataFrame(),
+        gen=pd.DataFrame({"bus": [1], "vm_pu": [1.0]}),
+    )
+    a = assess_power_flow(net)
+    assert a.result_verified is True
+    assert a.invalid_result_reason is None
+    assert a.deenergized_buses == [1]
+    assert a.pv_setpoint_violations == []
+
+
 def test_assess_power_flow_rejects_all_non_finite_bus_voltages():
     """A solve with no finite bus voltage cannot support service scoring."""
     net = SimpleNamespace(
