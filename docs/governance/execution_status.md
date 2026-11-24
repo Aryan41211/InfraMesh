@@ -1,114 +1,80 @@
 # InfraMesh Execution Status
 
-**Last updated:** 2026-11-16  
-**Current branch:** main  
-**HEAD / origin/main:** synchronized (verify with `git rev-parse HEAD origin/main`)  
-**Working tree:** clean
+**Last updated:** 2026-11-25  
+**Current branch:** `main`  
+**HEAD / origin/main:** synchronized at the final verification recorded in the Phase 10 boundary report (verify with `git rev-parse HEAD origin/main`)  
+**Working tree:** tracked files clean; known untracked evidence artifacts preserved.
 
-## Phase Summary — All 11 Phases Implemented
+## Phase Summary — verified current state
 
-The roadmap defines exactly **11 phases, P0–P10**. The P1 hardening sprint was a
-workstream *within* P1, not a separate phase.
+The roadmap defines exactly 11 phases, P0–P10. The P1 hardening sprint was a
+workstream *within* P1, not a separate phase. These are engineering
+classifications, not release approvals.
 
-| Phase | Status | Description | Tests |
-|-------|--------|-------------|-------|
-| P0 — Feasibility and research validation | COMPLETE (conditions open) | Evidence pack, simulator compatibility, dataset governance, security review | — |
-| P1 — Canonical infrastructure model | COMPLETE | IDs, provenance (incl. SYNTHETIC), units, assets, ports, topology, dependencies, DAG validation, serialization, synthetic fixtures. Hardening sub-workstream: typed property schemas, model/scenario/run/result hashes, unit hardening (offset/gauge/power-energy/flow-volume), dependency invariants, immutability | 93 |
-| P2 — Independent domain adapters | COMPLETE | Power (pandapower), Water (WNTR/EPANET), Transport (NetworkX) adapters | 55 |
-| P3 — Co-simulation coordinator | COMPLETE | One clock, deterministic event ordering, macro-step policy, adapter calls, run manifest | 18 |
-| P3-H — Solver-level verification & condition observability | COMPLETE | WNTR time-indexed solver-result verification, verification levels 0-5, configuration vs solver verification distinction, physical-effect assessment, condition observability API, React dashboard | 34 |
-| P4 — Dependencies and first scenario | COMPLETE | Service-port DAG, response curves, thresholds, delays, hysteresis, backup endurance, causal explanations, isolated-vs-coupled comparison | 23 |
-| P5 — Recovery policies | COMPLETE | Repair-task/resource model, travel-time, FIFO/shortest-duration/criticality-first/dependency-aware greedy policies | 19 |
-| P6 — Metrics, sensitivity and optimization | COMPLETE | Service curves, resilience integrals, T90 with dwell, deficits, sensitivity and uncertainty | 21 |
-| P7 — UI and mapping | COMPLETE | FastAPI backend API + React/TypeScript/Vite frontend with MapLibre. Frontend: 40 vitest tests across 6 components (ConditionObservability, Dashboard, AssetList, SimulationView, MetricsView, Navbar). | 18 (API) + 40 (frontend) |
-| P8 — Research validation | COMPLETE | Related-work matrix, statistical analysis, negative results, external review plan, benchmark generalization experiments (IEEE 14/30/118-bus + WNTR Net1/3) | — |
-| P9 — Hardening and safe release | COMPLETE | Security tests (9), SBOM, backup/restore, quotas, resource limits, artifact review, reproducible installation | 9 |
-| P10 — Release and maintenance | COMPLETE | Versioned release, reproducibility steps, issue process, provenance and update policy | — |
+| Phase | Status | Evidence / limitation |
+|-------|--------|-----------------------|
+| P0 — Feasibility and research validation | COMPLETE WITH DOCUMENTED LIMITATIONS | Evidence pack, solver compatibility, dataset provenance and security review are recorded. No real-city calibration or external validation. |
+| P1 — Canonical infrastructure model | COMPLETE | IDs, provenance (including SYNTHETIC), units, assets, ports, topology, dependencies, DAG validation and serialization. P1 hardening was a sub-workstream. |
+| P2 — Independent domain adapters | COMPLETE | Power (pandapower), Water (WNTR/EPANET), Transport (NetworkX) adapters with solver-backed and synthetic-build coverage. |
+| P3 — Co-simulation coordinator | COMPLETE | One clock, deterministic event ordering, macro-step policy, adapter calls, run manifest. Solver-level verification and condition observability were a P3 sub-workstream. |
+| P4 — Dependencies and first scenario | COMPLETE | Service-port DAG, response curves, thresholds, delays, hysteresis, backup endurance, causal explanations and isolated-vs-coupled comparison. |
+| P5 — Recovery policies | COMPLETE | Repair-task/resource model, travel time and FIFO/shortest-duration/criticality-first/dependency-aware policies. |
+| P6 — Metrics, sensitivity and optimization | COMPLETE | Service curves, resilience integrals, T90 with dwell, deficits, sensitivity and uncertainty. |
+| P7 — UI and mapping | COMPLETE | FastAPI backend and React/TypeScript/Vite frontend; contract alignment was frontend-only. Exact frontend results are in the Phase 7 record. |
+| P8 — Research validation | COMPLETE WITH DOCUMENTED LIMITATIONS | Bounded and full reproducible reruns are recorded. External validation, independent comparison, Prompt 3 comparability rerun and novelty/superiority evidence remain unevidenced. |
+| P9 — Hardening and safe release | COMPLETE WITH DOCUMENTED LIMITATIONS | Security/provenance regressions and SBOM evidence are recorded. Critical and moderate dependency advisories remain unresolved. |
+| P10 — Release and maintenance | ENGINEERING ASSESSMENT COMPLETE WITH DOCUMENTED LIMITATIONS; release decision **NOT READY FOR PUBLICATION OR DEPLOYMENT** | Fresh installs, migrations, startup probes and readiness matrix are recorded in `PHASE10_RELEASE_READINESS_2026_11_24.md`. No tag, release, branch or deployment was created. |
 
-## Test Suite
+## Test Evidence (current)
 
-- **Total tests:** 633 (566 backend + 67 frontend, all passing locally); full backend suite runs in ~6 minutes; frontend suite runs in ~5 seconds.
-- **Research validation Phase 3 (new):** 56 new unit tests
-  (`test_experiment_config.py` 8, `test_robustness.py` 31,
-  `test_phase3_experiments.py` 17, plus `test_generic_fixtures.py`
-  extended). All Phase 3 unit tests pass; `ruff`, `tsc --noEmit`,
-  `vitest` and `vite build` pass. `test_serialization.py` is not
-  collected because the `hypothesis` module is not installed in the
-  environment (pre-existing, unrelated to Phase 3 changes).
-- Backend:
-  - test_adapter_base.py: 9
-  - test_api.py: 35
-  - test_api_failures.py: 9
-  - test_coordinator.py: 29
-  - test_coordinator_failures.py: 5
-  - test_condition_verification.py: 13
-  - test_dependency_evaluator.py: 14
-  - test_dependency_propagation.py: 17
-  - test_domain.py: 22
-  - test_end_to_end_failure.py: 7
-  - test_geospatial.py: 11
-  - test_hydraulic_assessment.py: 15
-  - test_metrics.py: 21
-  - test_monte_carlo.py: 12
-  - test_p1_audit.py: 10
-  - test_power_adapter.py: 17
-  - test_power_adapter_failures.py: 7
-  - test_power_flow_assessment.py: 28
-  - test_pump_coupling.py: 12
-  - test_recovery.py: 19
-  - test_scenario.py: 9
-  - test_security.py: 12
-  - test_serialization.py: 61
-  - test_solver_numerics.py: 11
-  - test_solver/test_water_solver_verification.py: 6
-  - test_transport_accessibility.py: 13
-  - test_transport_adapter.py: 14
-  - test_transport_adapter_failures.py: 6
-  - test_water_adapter.py: 15
-  - test_water_adapter_failures.py: 6
-- Frontend (vitest):
-  - src/components/ConditionObservability.test.tsx: 9
-  - src/components/Dashboard.test.tsx: 6
-  - src/components/AssetList.test.tsx: 6
-  - src/components/SimulationView.test.tsx: 8
-  - src/components/MetricsView.test.tsx: 8
-  - src/components/Navbar.test.tsx: 3
-  - src/components/ScenarioBuilder.test.tsx: 12
-  - src/components/MapView.test.tsx: 6
-  - src/components/geoUtils.test.ts: 9
+Historical per-file counts were removed because they described the
+2026-11-16 checkout. Use the phase records and the exact commands below.
 
-### Cross-domain integration test
+| Scope | Command | Observed result |
+|---|---|---|
+| Phase 5 boundary suite | Phase 5 record | 115 passed in 33.29s |
+| Phase 6 focused suites | Phase 6 record | 7, 10, 67 and 48 passed; Ruff clean |
+| Phase 7 frontend | `npm test` | 85 passed in 11.26s (12 test files) |
+| Phase 7 typecheck | `npx tsc --noEmit` | exit 0 |
+| Phase 7 production build | `npx vite build` | 2219 modules, 13.51s, exit 0 |
+| Phase 7 E2E | Playwright suite | 41 passed in 30.3s |
+| Security/provenance regression (fresh venv) | `python -m pytest tests/unit/test_security.py tests/unit/test_experiment_provenance.py -q` | 25 passed, 1 warning in 8.63s |
+| Fresh backend install | `pip install -r requirements.txt`; `pip check` | exit 0; `No broken requirements found.` |
+| Fresh frontend install | `npm ci` in a temporary copy | 546 packages added, exit 0 |
+| Scoped production audit | `npm audit --omit=dev --audit-level=high` | exit 1; 3 vulnerabilities (2 moderate, 1 critical) |
 
-`test_coordinator.py` includes two cross-domain integration tests that
-register the real (synthetic-build) power, water and transport adapters
-with the coordinator and verify each adapter is invoked at every macro
-boundary, and that the run is reproducible. No solver installations are
-required.
+### Full non-slow backend suite (2026-11-25)
 
-### Dependency propagation (simulation/coordinator.py)
+`python -m pytest tests/ -q -m "not slow"` was run to completion before the
+two regression fixes below. Exact result: **7 failed, 1022 passed, 1
+deselected, 106 warnings in 17385.72s (4:49:45)**. This is not a clean pass
+and is not claimed as one.
 
-The coordinator's `_evaluate_dependencies()` stub has been replaced with
-actual supplier-to-consumer dependency evaluation (ADR-006). At each macro
-boundary, dependencies are evaluated in topological order:
+- Three `test_generic_runner.py` cases failed because an islanded PV bus in
+  the IEEE 118 setup was classified as `non_finite_pv_setpoint` instead of
+  de-energized.
+- Three subprocess-isolated research cases reached the test harness timeout.
+  The marker helper read positional arguments but not `timeout=` keyword
+  arguments, so the effective timeout was 600s in those cases.
+- `test_persistence_across_restart.py` failed because the process-global API
+  adapter registry leaked from earlier tests in the same pytest process.
 
-* Port availability registry tracks each service port's availability
-  fraction [0,1], initialized from adapter results.
-* Response functions: PROPORTIONAL (consumer tracks supplier), STEP
-  (fail/restore thresholds with hysteresis), LINEAR (scaled by
-  demand/capacity ratio), ASSUMED_CUSTOM (no propagation, explicitly
-  assumed).
-* `delay_seconds` schedules availability changes as pending changes
-  applied when the delay elapses.
-* Results are recorded per evaluation (supplier/consumer availability,
-  triggered flag) and summarized in the run manifest
-  (`dependency_evaluations`, `failed_ports`, `ports_reduced_availability`).
-* Cyclic dependencies still fail the run (ADR-006).
+### Regressions added and fixes applied
 
-Tests in `test_dependency_propagation.py` (17 tests) verify proportional,
-step-with-hysteresis, linear, assumed-custom, delayed, cyclic and
-manifest behaviors, plus cross-domain power-to-water cascades using the
-real synthetic power and water adapters (full, partial, multi-supplier
-and delayed propagation; restoration recovers the consumer).
+1. `tests/test_persistence_restart.py` now clears and restores the global
+   adapter registry around the simulated restart. Verification:
+   `python -m pytest tests/test_api.py tests/test_persistence_restart.py -q`
+   → **39 passed in 6.31s**. Ruff clean.
+2. `tests/unit/test_power_flow_assessment.py` now covers an islanded PV bus
+   as a red test. Verification after the fix:
+   `python -m pytest tests/unit/test_power_flow_assessment.py -q` →
+   **35 passed, 96 warnings in 24.28s**. Ruff clean.
+3. `src/inframesh/adapters/power/flow_assessment.py` now skips PV set-point
+   verification for a missing (islanded/de-energized) bus voltage; the bus
+   is still recorded as de-energized and scored as zero availability.
+
+A clean full non-slow suite has not yet been recorded after these fixes. The
+final Phase 10 boundary report records the exact targeted rerun outcome.
 
 ## Solver Status (verified by actual execution)
 
