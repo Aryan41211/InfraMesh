@@ -1,9 +1,9 @@
 # Project Status — Source of Truth
 
-**Last pack audit:** 2026-11-12  
-**Implementation status:** P0–P10 implemented and locally verified — canonical domain model, independent adapters, co-simulation coordinator, dependencies/scenarios, recovery policies, metrics, FastAPI backend and React/TypeScript frontend. The full test suite passes locally (267 tests; see `governance/execution_status.md` for the breakdown). The P1 hardening sprint was a **workstream within P1**, not a separate phase.  
-**Active phase:** P10 — release and maintenance. Implementation is complete; open scientific/provenance conditions remain (licensed benchmark selection, calibration, external review).  
-**Current deliverable:** a locally runnable research testbed launched with `.\start.ps1` (FastAPI on :8000, Vite frontend on :5173), plus the audited numerical baselines recorded in `governance/execution_status.md`.
+**Last pack audit:** 2026-11-24
+**Implementation status:** P0–P4 implemented; P5–P9 are documented as `COMPLETE WITH DOCUMENTED LIMITATIONS`; P10 release readiness is evidenced in `governance/PHASE10_RELEASE_READINESS_2026_11_24.md`. Test totals are scope-specific and are recorded with exact commands in the phase completion records; this file does not assert a single current headline count. The P1 hardening sprint was a **workstream within P1**, not a separate phase.
+**Active phase:** P10 — release and maintenance assessment. Dependency security is `NOT READY` because of the unresolved critical MapLibre advisory; external research validation remains unevidenced. No release, tag or deployment is authorized or performed.
+**Current deliverable:** a locally runnable research testbed launched with `.\start.ps1` (FastAPI on :8000, Vite frontend on :5173), plus the reproducible local evidence in the phase completion records.
 
 ## Confirmed in this pack
 
@@ -17,7 +17,7 @@
 - P2 adapters implemented in `adapters/`: power (pandapower), water (WNTR/EPANET) and transport (NetworkX), each with synthetic and real-solver builds.
 - P3–P6 implemented: deterministic macro-step coordinator and run manifest; service-port dependency DAG with response curves; repair-resource recovery policies; resilience, deficit and T90 metrics.
 - P7 implemented: 17 custom REST endpoints and the React/TypeScript/Vite frontend with MapLibre mapping.
-- P9/P10 implemented: security tests, SBOM, backup/restore, quotas, resource limits, versioned release and maintenance process.
+- P9 complete with limitations: provenance/security fixes, dependency advisory triage and frontend build baseline. P10 readiness evidence is recorded separately; release publication and deployment remain unauthorized.
 - Numerical baselines audited: IEEE 30-bus (`pn.case_ieee30`) and WNTR Net3 reproduce with the documented configuration; see the numerical sign-off in `governance/execution_status.md`.
 
 ## Phase 3 — Solver-level verification and condition observability
@@ -52,7 +52,8 @@ configured:
   loading/empty/error states; `/conditions/:runId` route.
 - Tests: unit tests for the verification model and consistency invariants;
   solver-backed tests for pump enabled/disabled/restored verification; API
-  tests; coordinator checkpoint/restore test. Full suite: 487 passed.
+  tests; coordinator checkpoint/restore test. The historical Phase 3 full
+  suite result was 487 passed; it is not the current suite total.
 
 ## QA Phase 3 — End-to-end failure and recovery testing
 
@@ -81,8 +82,11 @@ run manifest → API):
 - Frontend tests: MapView, ScenarioBuilder, Dashboard, AssetList,
   SimulationView, MetricsView, Navbar, ConditionObservability, geoUtils.
   Full frontend suite: 67 passed.
-- Full backend suite: 527 passed; frontend suite: 67 passed; total 594.
-- Ruff: clean; TypeScript: clean; frontend production build: passes.
+- Historical QA Phase 3 results were 527 backend and 67 frontend tests passing
+  (594 combined); the current frontend suite is 85 passing tests, and current
+  backend results are recorded in the Phase 5–9 completion records.
+- Ruff, TypeScript and frontend production build have passed at their recorded
+  phase checkpoints; no broader claim is made here.
 
 ## Remaining conditions and limitations — do not overclaim
 
@@ -93,6 +97,8 @@ run manifest → API):
 - PostGIS is deferred; the prototype uses SQLite/file storage per ADR-008.
 - No SCADA/OT integration, control action or exact critical-asset disclosure is in scope.
 - No live deployment is claimed; the application is verified for local execution only, and remote CI results are not claimed unless observed.
+- Critical `maplibre-gl` advisory GHSA-jrc7-96c5-q579 is unresolved; its fix is a breaking major upgrade. Dependency security is therefore `NOT READY`.
+- No clean-release artefact bundle exists with a matching git SHA, config hash and standalone provenance for the reported experiments.
 
 ## P0 exit deliverables (complete)
 
