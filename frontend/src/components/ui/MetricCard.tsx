@@ -2,7 +2,6 @@ import { Card } from './Card';
 import { CardHeader } from './Card';
 import { CardContent } from './Card';
 import { CardTitle } from './Card';
-import { CardDescription } from './Card';
 
 interface MetricCardProps {
   title: string;
