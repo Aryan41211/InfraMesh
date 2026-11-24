@@ -16,7 +16,8 @@ Schema changes are applied exclusively by Alembic through
 from __future__ import annotations
 
 import os
-from typing import Generator
+from contextlib import contextmanager
+from typing import Generator, Iterator
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -36,9 +37,40 @@ class Base(DeclarativeBase):
 
 
 def get_db() -> Generator[Session, None, None]:
-    """Yield a SQLAlchemy session and ensure it is closed after use."""
+    """Yield a SQLAlchemy session and ensure it is closed after use.
+
+    Kept for FastAPI dependency-injection consumers. Routes that open their
+    own session should use :func:`session_scope` instead so the transaction
+    boundary is explicit.
+    """
     db = SessionLocal()
     try:
         yield db
+    finally:
+        db.close()
+
+
+@contextmanager
+def session_scope(*, commit: bool = True) -> Iterator[Session]:
+    """Own one database transaction and always close the session.
+
+    Args:
+        commit: Commit on clean exit. ``False`` is for read-only units of
+            work and rolls back instead.
+
+    Any exception from the caller rolls the transaction back before being
+    re-raised. Repository functions only flush; this helper is the single
+    commit boundary for API routes.
+    """
+    db = SessionLocal()
+    try:
+        yield db
+        if commit:
+            db.commit()
+        else:
+            db.rollback()
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
