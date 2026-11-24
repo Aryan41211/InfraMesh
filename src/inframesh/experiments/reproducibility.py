@@ -18,7 +18,12 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _git(*args: str) -> str | None:
-    """Return trimmed Git output, or None outside a Git checkout."""
+    """Return trimmed Git output, or None when the probe fails.
+
+    An empty successful result is meaningful: ``git status --porcelain``
+    returns no text for a clean checkout. It must not be confused with a
+    failed or unavailable Git probe.
+    """
     try:
         result = subprocess.run(
             ["git", *args],
@@ -32,7 +37,7 @@ def _git(*args: str) -> str | None:
         return None
     if result.returncode != 0:
         return None
-    return result.stdout.strip() or None
+    return result.stdout.strip()
 
 
 def _stable_hash(value: Any) -> str:
@@ -52,7 +57,7 @@ def _package_versions(names: tuple[str, ...]) -> dict[str, str]:
 
 def current_git_sha() -> str | None:
     """Return the checked-out commit when available."""
-    return _git("rev-parse", "HEAD")
+    return _git("rev-parse", "HEAD") or None
 
 
 def working_tree_dirty() -> bool | None:
