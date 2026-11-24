@@ -14,14 +14,6 @@ import type { ScenarioFormData, ScenarioEventFormData } from '../services/valida
 import type { ScenarioEvent } from '../types';
 import { PageHeader } from './ui/PageHeader';
 import { ErrorState } from './ui/ErrorState';
-import { EmptyState } from './ui/EmptyState';
-import { Button } from './ui/Button';
-import { ServiceCard } from './ui/ServiceCard';
-
-enum ScenarioStep {
-  BUILD = 'build',
-  REVIEW = 'review',
-}
 
 export function ScenarioBuilder() {
   const {
@@ -55,7 +47,6 @@ export function ScenarioBuilder() {
     },
   });
 
-  const [step, setStep] = useState<ScenarioStep>('build');
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>('');
   const [events, setEvents] = useState<ScenarioEvent[]>([]);
   const [loading, setLoading] = useState(false);
@@ -125,15 +116,7 @@ export function ScenarioBuilder() {
   };
 
   const deleteEvent = (eventId: string) => {
-    setEvents((prev) => events.filter((e) => e.event_id !== eventId));
-  };
-
-  const goToReview = () => {
-    setStep('review');
-  };
-
-  const goToBuild = () => {
-    setStep('build');
+    setEvents((prev) => prev.filter((e) => e.event_id !== eventId));
   };
 
   if (scenariosLoading && scenarios.length === 0) {
