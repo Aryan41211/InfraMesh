@@ -59,14 +59,16 @@ def _build_summary(
     """Compute summary statistics over condition results."""
     lifecycle_counts: dict[str, int] = {}
     for result in results:
-        state = result.get("lifecycle_state", "received")
+        state = result.get("lifecycle_state") or "received"
         lifecycle_counts[state] = lifecycle_counts.get(state, 0) + 1
-    solver_verified = sum(
-        1 for result in results if result.get("verification_level") >= 4
-    )
-    configuration_verified = sum(
-        1 for result in results if result.get("verification_level") >= 3
-    )
+    levels = [
+        result["verification_level"]
+        for result in results
+        if isinstance(result.get("verification_level"), (int, float))
+        and not isinstance(result["verification_level"], bool)
+    ]
+    solver_verified = sum(1 for level in levels if level >= 4)
+    configuration_verified = sum(1 for level in levels if level >= 3)
     effect_assessed = sum(
         1 for result in results if result.get("effect_verified")
     )
@@ -129,7 +131,10 @@ async def list_conditions(
             if manifest is not None
             else []
         )
-        unconsumed_count = len(run.get("unconsumed_coupling_conditions", []) or [])
+        manifest_records = getattr(manifest, "unconsumed_coupling_conditions", None) or []
+        unconsumed_count = len(
+            run.get("unconsumed_coupling_conditions", []) or manifest_records
+        )
     else:
         db = SessionLocal()
         try:
