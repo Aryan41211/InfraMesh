@@ -18,3 +18,10 @@ export const scenarioEventSchema = z.object({
 });
 
 export type ScenarioEventFormData = z.infer<typeof scenarioEventSchema>;
+
+export const SCENARIO_EVENT_TYPE_LABELS = {
+  power_disruption: 'Power Disruption',
+  water_disruption: 'Water Disruption',
+  road_closure: 'Road Closure',
+  repair_complete: 'Physical Repair Completion',
+} as const;
