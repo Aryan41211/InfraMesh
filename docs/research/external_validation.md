@@ -6,7 +6,7 @@
 
 ## 1. Objective
 
-Prepare the evidence required for independent research review and external validation. P8 (research validation) has not been conducted; no novelty or paper-readiness claim is made. This document does not declare external validation complete — it prepares the package for a future independent review.
+Prepare the evidence required for independent research review and external validation. P8 (research validation) has not been conducted; no novelty or paper-readiness claim is made. This document does not declare external validation complete — it prepares the package for a future independent review. The consolidated research-question status is tracked in `docs/research/RQ_REGISTRY.md`.
 
 ## 2. Related-work matrix
 
@@ -169,9 +169,14 @@ All experiments use:
 
 External reviewers can reproduce the default 48h power→water experiment using:
 ```powershell
-python -m experiments.power_water.cli --horizon-hours 48 --outage-hour 6 --repair-hour 30
+python -m inframesh.experiments.power_water.cli --horizon-hours 48 --macro-step-minutes 60 --outage-hour 6 --repair-hour 30 --seed 42 --output outputs/power_water
 ```
-Expected result: coupled water resilience 0.6656, isolated 1.0, loss 0.3344.
+The run writes `experiment_report.json`, service-curve JSON files and a
+standalone `provenance.json` containing the Git SHA (when available), config
+hash, UTC timestamp and rerun command. Its schema is defined in
+`docs/architecture/METRICS_AND_EXPERIMENT_CONTRACT.md`. Expected result for the
+historical configuration: coupled water resilience ~0.6656, isolated 1.0,
+loss ~0.3344. This is a reproducibility check, not external validation.
 
 ---
 
