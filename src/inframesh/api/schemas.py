@@ -499,7 +499,7 @@ class ServiceCurvePointRequest(InfraMeshBaseModel):
     """One observed or simulated availability sample."""
 
     time: FiniteFloat = Field(..., ge=0.0)
-    availability: FiniteFloat = Field(..., ge=0.0)
+    availability: FiniteFloat = Field(..., ge=0.0, le=1.0)
 
 
 class ServiceCurveRequest(InfraMeshBaseModel):
