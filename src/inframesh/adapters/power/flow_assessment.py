@@ -378,7 +378,13 @@ def assess_power_flow(
         for _, gen_row in gen_net.iterrows():
             bus_idx = _finite(gen_row["bus"])
             setpoint = _finite(gen_row["vm_pu"])
-            actual = _finite(vm.get(bus_idx)) if bus_idx is not None else None
+            raw_actual = vm.get(bus_idx) if bus_idx is not None else None
+            # A NaN voltage means the generator bus is islanded/de-energized.
+            # It was already recorded in ``deenergized_buses`` and scored as
+            # zero availability; it is not a malformed PV set-point.
+            if _is_missing(raw_actual):
+                continue
+            actual = _finite(raw_actual)
             if setpoint is None or actual is None:
                 assessment.result_verified = False
                 assessment.invalid_result_reason = "non_finite_pv_setpoint"
