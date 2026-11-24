@@ -29,6 +29,19 @@ interface ComputedMetric {
   recovered?: boolean;
 }
 
+function getErrorMessage(error: unknown): string | null {
+  if (!error) return null;
+  const candidate = error as {
+    response?: { data?: { detail?: string } };
+    message?: string;
+  };
+  return (
+    candidate.response?.data?.detail ??
+    candidate.message ??
+    (typeof error === 'string' ? error : null)
+  );
+}
+
 // Domain colors consistent with the design system (FRONTEND_DOCS.md).
 // Used for chart marks (lines, bars, areas). Text labels use DOMAIN_TEXT_COLORS
 // for sufficient contrast against white backgrounds.
@@ -64,6 +77,7 @@ export function MetricsView() {
     data: simulationDetail,
     isLoading: detailLoading,
     error: detailError,
+    refetch: refetchDetail,
   } = useSimulationDetail(selectedRunId);
 
   const computeResilienceMutation = useComputeResilience();
@@ -71,7 +85,8 @@ export function MetricsView() {
   const computeT90Mutation = useComputeT90();
 
   const loading = simulationsLoading || detailLoading;
-  const error = simulationsError || detailError || computeError;
+  const simulationsErrorText = getErrorMessage(simulationsError);
+  const detailErrorText = getErrorMessage(detailError);
 
   // Extract service curve data per domain from the run manifest's
   // service_history. Each entry is { simulation_time, services: {adapter: availability} }.
@@ -242,6 +257,23 @@ export function MetricsView() {
     );
   }
 
+  // A failed request is not the same as an empty run list.
+  if (simulationsErrorText && simulations.length === 0) {
+    return (
+      <div className="page p-6 md:p-8">
+        <PageHeader
+          title="Metrics & Resilience"
+          subtitle="Simulation runs could not be loaded."
+        />
+        <ErrorState
+          title="Unable to load simulation runs"
+          description={simulationsErrorText}
+          onRetry={() => refetchSimulations()}
+        />
+      </div>
+    );
+  }
+
   // No runs exist yet — direct the user to run a simulation first.
   if (simulations.length === 0 && !selectedRunId) {
     return (
@@ -254,8 +286,9 @@ export function MetricsView() {
           icon={<Play className="w-8 h-8 text-slate-400" />}
           title="No simulation runs"
           description={
-            'Run a co-simulation first. Metrics (resilience score, service deficit, T90 recovery) are ' +
-            'computed from the service history recorded during each run.'
+            'Run a co-simulation first. Metrics (resilience score, service deficit, ' +
+            'T90 verified service restoration timing) are computed from the service ' +
+            'history recorded during each run.'
           }
           action={
             <button
@@ -267,6 +300,39 @@ export function MetricsView() {
             </button>
           }
         />
+      </div>
+    );
+  }
+
+  if (selectedRunId && detailErrorText) {
+    return (
+      <div className="page p-6 md:p-8">
+        <PageHeader
+          title="Metrics & Resilience"
+          subtitle={`Run ${selectedRunId} details could not be loaded.`}
+        />
+        <ErrorState
+          title="Unable to load run details"
+          description={detailErrorText}
+          onRetry={() => refetchDetail()}
+        />
+      </div>
+    );
+  }
+
+  if (selectedRunId && detailLoading && !simulationDetail) {
+    return (
+      <div className="page p-6 md:p-8">
+        <PageHeader
+          title="Metrics & Resilience"
+          subtitle={`Loading details for run ${selectedRunId}…`}
+        />
+        <div className="flex items-center justify-center h-[400px]">
+          <div className="flex items-center gap-2 text-slate-500">
+            <RefreshCw aria-hidden="true" className="w-5 h-5 animate-spin" />
+            Loading run details…
+          </div>
+        </div>
       </div>
     );
   }
@@ -287,22 +353,6 @@ export function MetricsView() {
             'Metrics cannot be computed without real service curve data.'
           }
         />
-      </div>
-    );
-  }
-
-  if (error && !selectedRunId) {
-    return (
-      <div className="page p-6 md:p-8">
-        <PageHeader
-          title="Metrics & Resilience"
-          subtitle="Unable to load simulation runs."
-          onRefresh={() => {
-            refetchSimulations();
-            window.location.reload();
-          }}
-        />
-        <ErrorState title="Load error" description={String(error)} />
       </div>
     );
   }
@@ -443,7 +493,7 @@ export function MetricsView() {
         <div className="lg:col-span-2">
           <SectionHeader
             title="Computed Metrics"
-            subtitle="Resilience, deficit, and T90 recovery computed from real service curves."
+            subtitle="Resilience, deficit, and T90 verified service restoration timing computed from real service curves."
             action={
               <button
                 onClick={() => setComputedMetrics([])}
@@ -458,7 +508,8 @@ export function MetricsView() {
             <div className="bg-white p-6 rounded-lg shadow border border-slate-200 text-center">
               <p className="text-slate-500 text-sm">
                 Click &ldquo;Compute Metrics&rdquo; to calculate resilience,
-                deficit, and T90 recovery from this run&rsquo;s service curves.
+                deficit, and T90 verified service restoration timing from this
+                run&rsquo;s service curves.
               </p>
             </div>
           ) : (
@@ -505,7 +556,11 @@ export function MetricsView() {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-sm text-slate-600">
-                          {isResilience ? 'Resilience Score' : isDeficit ? 'Cumulative Deficit' : 'T90 Recovery'}
+                          {isResilience
+                            ? 'Resilience Score'
+                            : isDeficit
+                              ? 'Cumulative Deficit'
+                              : 'T90 Verified Service Restoration'}
                         </td>
                         <td className="px-4 py-3 text-sm font-mono">
                           {isResilience
@@ -581,7 +636,9 @@ export function MetricsView() {
                     {hasData ? (
                       <>
                         <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-                          <p className="text-xs text-slate-500">T90</p>
+                          <p className="text-xs text-slate-500">
+                            T90 Verified Restoration
+                          </p>
                           <p className="text-sm font-mono text-slate-600">
                             {t90?.t90_seconds !== undefined
                               ? t90.t90_seconds.toFixed(0) + ' s'
