@@ -47,8 +47,14 @@ Two fresh CLI invocations used the same scientific configuration and seed,
 with different output directories. Both exited 0 in 90.95 s and 91.63 s.
 Their `config`, `isolated`, `coupled`, `comparison` and `manifest_hashes`
 sections were identical. The isolated and coupled water manifest hashes were
-`8d9b20ad…503f5c` and `11fad78f…d20291` respectively. Full values, commands,
-provenance timestamps and interpretation are in
+`8d9b20ad…503f5c` and `11fad78f…d20291` respectively.
+
+The standard 48 h baseline was also rerun with current code and exited 0 in
+1039.26 s. It reproduced the historical metrics: isolated/coupled water
+resilience `1.0`/`0.6656`, resilience loss `0.3344`, additional deficit
+`57788.7454` service-seconds and coupled T90 `111240.0` simulation seconds.
+Those values are local numerical reproducibility evidence only. Full values,
+commands, provenance hashes and interpretation are in
 `docs/research/PHASE8_REPRODUCIBILITY_2026_11_24.md`.
 
 ### Documentation alignment
@@ -74,6 +80,11 @@ Phase 8 implementation and evidence after the Phase 7 gate:
 - `13e76c6` `style(tests): remove redundant f-string prefixes`
 - `21e171c` `docs(research): classify phase 8 local evidence`
 - `4b6179a` `docs(architecture): align provenance verification evidence`
+
+Evidence additions made after the initial completion record was created:
+
+- `706fe2e` `docs(research): record full baseline rerun`
+- `bd289e4` `docs(research): record baseline rerun outcome`
 
 Immediately before this completion record:
 `HEAD == origin/main == 4b6179a8d57df8a7e99a590b4d4840ba076f0f2d`.
@@ -106,9 +117,12 @@ All commands ran from the repository root unless noted.
 - Both bounded runs produced identical scientific sections and manifest
   hashes; their `rerun.command` values name the effective bounded arguments
   and their own output directories.
-- A full 48 h baseline rerun was launched after the provenance fix but had
-  not completed when this record was written; it is **not counted as Phase 8
-  evidence**.
+- Standard 48 h baseline CLI command:
+  `PYTHONPATH=src python -m inframesh.experiments.power_water.cli --horizon-hours 48 --macro-step-minutes 60 --outage-hour 6 --repair-hour 30 --seed 42 --output outputs/phase8/full_baseline_2026_11_24`
+  → **exit 0 in 1039.26 s** at commit `4b6179a`.
+- Full baseline report/provenance SHA-256:
+  `d64c0e10c270a84732da5813e99073ae33d493837ce8dd56bcca9ae20ffb059c` and
+  `dbe7854f46143f55108d734f2b7f3da165e60d662821b4856fcdb023d39c17b2`.
 
 ## Acceptance criteria reviewed
 
@@ -142,8 +156,8 @@ All commands ran from the repository root unless noted.
   evidence here.
 - Numerical reproducibility uses the documented `1e-4` tolerance; no bitwise
   identity claim is made.
-- The fresh-process check uses a bounded 4 h configuration and does not
-  replace the historical 48 h baseline.
+- The fresh-process check uses a bounded 4 h configuration. The standard 48 h
+  baseline was rerun separately; neither check is external validation.
 - No calibrated city twin, physical accuracy claim, SCADA/OT integration,
   expert review, publication claim or production-readiness claim was
   introduced.
