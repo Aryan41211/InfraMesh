@@ -1,7 +1,7 @@
 # Software Bill of Materials (SBOM) — InfraMesh
 
-**Status:** Evidence snapshot for the current `main` checkout  
-**Date:** 2026-11-24  
+**Status:** Evidence snapshot for the current `main` checkout
+**Date:** 2026-11-24
 **Purpose:** Record declared direct dependencies, installed versions and observed license metadata for transparency and release triage. `requirements.txt` and `frontend/package-lock.json` remain the authoritative dependency pins; this document is not a complete transitive dependency inventory.
 
 Sources: `requirements.txt`, `frontend/package.json`, `frontend/package-lock.json`, installed package metadata from Python 3.12.10 and Node v22.17.1, `npm audit`, and `python -m pip_audit`.
