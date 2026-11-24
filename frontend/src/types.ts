@@ -24,12 +24,20 @@ export interface ScenarioEvent {
   target_asset_id: string;
 }
 
+/** Row returned by GET /simulations/ (SimulationRunSummaryResponse). */
 export interface SimulationRun {
   run_id: string;
   status: string;
-  simulation_end_time: number;
-  events_processed: number;
   manifest_hash: string;
+}
+
+/** Raw response returned by GET /simulations/{run_id}. */
+export interface SimulationRunDetailResponse {
+  run_id: string;
+  status: string;
+  manifest: Record<string, unknown>;
+  dependency_evaluations: number | null;
+  port_availability: Record<string, number> | null;
 }
 
 export interface ConditionResult {
@@ -115,12 +123,14 @@ export interface ServiceCurveData {
   baseline_availability: number;
 }
 
+/** UI-facing detail adapted from SimulationRunDetailResponse.manifest. */
 export interface SimulationDetail {
   run_id: string;
   status: string;
   simulation_end_time: number;
-  events_processed: number;
   manifest_hash: string;
+  dependency_evaluations: number;
+  port_availability: Record<string, number>;
   service_history: ServiceHistoryEntry[];
 }
 
