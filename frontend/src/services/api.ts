@@ -5,6 +5,8 @@ import type {
   Scenario,
   ScenarioEvent,
   SimulationRun,
+  SimulationRunResponse,
+  SimulationRunDetailResponse,
   MetricsResult,
   ConditionListResponse,
   ConditionDetailResponse,
@@ -59,10 +61,13 @@ export const runSimulation = (params?: {
   horizon_seconds?: number;
   macro_step_seconds?: number;
   seed?: number;
-}) => api.post<{ run_id: string; status: string; simulation_end_time: number; events_processed: number; manifest_hash: string }>('/simulations/run', params);
+}) =>
+  params
+    ? api.post<SimulationRunResponse>('/simulations/run', undefined, { params })
+    : api.post<SimulationRunResponse>('/simulations/run');
 
 export const getSimulation = (runId: string) =>
-  api.get(`/simulations/${runId}`);
+  api.get<SimulationRunDetailResponse>(`/simulations/${runId}`);
 
 export const listSimulations = () => api.get<SimulationRun[]>('/simulations/');
 
