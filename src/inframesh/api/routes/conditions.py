@@ -17,6 +17,13 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
+from inframesh.api.schemas import (
+    ConditionDetailResponse,
+    ConditionEntryResponse,
+    ConditionListResponse,
+    ConditionSummaryResponse,
+    FiniteFloat,
+)
 from inframesh.api.routes.simulations import _runs
 from inframesh.persistence.database import SessionLocal
 from inframesh.persistence.repository import get_run
@@ -24,13 +31,13 @@ from inframesh.persistence.repository import get_run
 router = APIRouter()
 
 
-def _condition_entry(result: dict[str, Any]) -> dict[str, Any]:
+def _condition_entry(result: dict[str, Any]) -> ConditionEntryResponse:
     """Serialize one condition result for an API response.
 
     Only JSON-compatible primitives are included: booleans, numbers,
     strings and nested dicts/lists of primitives.
     """
-    return {
+    return ConditionEntryResponse.model_validate({
         "condition_key": result.get("condition_key"),
         "source_asset_id": result.get("source_asset_id"),
         "target_asset_id": result.get("target_asset_id"),
@@ -49,13 +56,13 @@ def _condition_entry(result: dict[str, Any]) -> dict[str, Any]:
         "simulation_time": result.get("simulation_time"),
         "timestep": result.get("timestep"),
         "adapter": result.get("adapter"),
-    }
+    })
 
 
 def _build_summary(
     results: list[dict[str, Any]],
     unconsumed_count: int = 0,
-) -> dict[str, Any]:
+) -> ConditionSummaryResponse:
     """Compute summary statistics over condition results."""
     lifecycle_counts: dict[str, int] = {}
     for result in results:
@@ -72,7 +79,7 @@ def _build_summary(
     effect_assessed = sum(
         1 for result in results if result.get("effect_verified")
     )
-    return {
+    return ConditionSummaryResponse.model_validate({
         "total": len(results),
         "received": len(results),
         "applied": lifecycle_counts.get("applied", 0),
@@ -85,10 +92,10 @@ def _build_summary(
         "solver_failed": lifecycle_counts.get("solver_failed", 0),
         "result_unavailable": lifecycle_counts.get("result_unavailable", 0),
         "not_consumed": unconsumed_count,
-    }
+    })
 
 
-@router.get("/{run_id}/conditions", response_model=dict[str, Any])
+@router.get("/{run_id}/conditions", response_model=ConditionListResponse)
 async def list_conditions(
     run_id: str,
     condition_key: str | None = Query(
@@ -107,15 +114,15 @@ async def list_conditions(
     verification_level: int | None = Query(
         None, ge=0, le=5, description="Filter by verification level"
     ),
-    min_simulation_time: float | None = Query(
-        None, description="Minimum simulation time (seconds)"
+    min_simulation_time: FiniteFloat | None = Query(
+        None, ge=0.0, description="Minimum simulation time (seconds)"
     ),
-    max_simulation_time: float | None = Query(
-        None, description="Maximum simulation time (seconds)"
+    max_simulation_time: FiniteFloat | None = Query(
+        None, ge=0.0, description="Maximum simulation time (seconds)"
     ),
     limit: int = Query(50, ge=1, le=1000, description="Page size"),
     offset: int = Query(0, ge=0, description="Page offset"),
-) -> dict[str, Any]:
+) -> ConditionListResponse:
     """List condition-application results for a run.
 
     Supports filtering by condition key, asset, adapter, lifecycle state,
@@ -139,12 +146,12 @@ async def list_conditions(
         db = SessionLocal()
         try:
             run = get_run(db, run_id)
+            if run is None:
+                raise HTTPException(status_code=404, detail="Run not found")
+            results = list(run.condition_application_results or [])
+            unconsumed_count = len(run.unconsumed_coupling_conditions or [])
         finally:
             db.close()
-        if run is None:
-            raise HTTPException(status_code=404, detail="Run not found")
-        results = list(run.condition_application_results or [])
-        unconsumed_count = len(run.unconsumed_coupling_conditions or [])
 
     if condition_key is not None:
         results = [
@@ -186,18 +193,20 @@ async def list_conditions(
     total = len(results)
     page = results[offset : offset + limit]
 
-    return {
-        "run_id": run_id,
-        "summary": _build_summary(results, unconsumed_count),
-        "conditions": [_condition_entry(r) for r in page],
-        "total": total,
-        "limit": limit,
-        "offset": offset,
-    }
+    return ConditionListResponse(
+        run_id=run_id,
+        summary=_build_summary(results, unconsumed_count),
+        conditions=[_condition_entry(r) for r in page],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
-@router.get("/{run_id}/conditions/{condition_key}", response_model=dict[str, Any])
-async def get_condition(run_id: str, condition_key: str) -> dict[str, Any]:
+@router.get(
+    "/{run_id}/conditions/{condition_key}", response_model=ConditionDetailResponse
+)
+async def get_condition(run_id: str, condition_key: str) -> ConditionDetailResponse:
     """Retrieve all condition-application entries for one condition key.
 
     A condition may be applied across several macro steps, so this returns
@@ -216,11 +225,11 @@ async def get_condition(run_id: str, condition_key: str) -> dict[str, Any]:
         db = SessionLocal()
         try:
             run = get_run(db, run_id)
+            if run is None:
+                raise HTTPException(status_code=404, detail="Run not found")
+            results = list(run.condition_application_results or [])
         finally:
             db.close()
-        if run is None:
-            raise HTTPException(status_code=404, detail="Run not found")
-        results = list(run.condition_application_results or [])
     entries = [
         r for r in results if r.get("condition_key") == condition_key
     ]
@@ -230,9 +239,9 @@ async def get_condition(run_id: str, condition_key: str) -> dict[str, Any]:
             detail=f"No condition results for key '{condition_key}' in run '{run_id}'",
         )
     entries.sort(key=lambda r: (r.get("simulation_time") or 0.0, r.get("timestep") or 0))
-    return {
-        "run_id": run_id,
-        "condition_key": condition_key,
-        "summary": _build_summary(entries),
-        "entries": [_condition_entry(r) for r in entries],
-    }
+    return ConditionDetailResponse(
+        run_id=run_id,
+        condition_key=condition_key,
+        summary=_build_summary(entries),
+        entries=[_condition_entry(r) for r in entries],
+    )
