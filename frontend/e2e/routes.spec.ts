@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 const ROUTES = [
   { path: '/', heading: 'Infrastructure Overview' },
@@ -8,6 +8,13 @@ const ROUTES = [
   { path: '/simulations', heading: 'Simulation Control' },
   { path: '/conditions', heading: 'Condition Observability' },
 ];
+
+interface PageDiagnostics {
+  jsErrors: string[];
+  failedRequests: string[];
+}
+
+const diagnostics = new WeakMap<Page, PageDiagnostics>();
 
 test.describe('All routes render actual content (backend available, empty data)', () => {
   test.beforeEach(async ({ page }) => {
@@ -20,46 +27,42 @@ test.describe('All routes render actual content (backend available, empty data)'
     page.on('requestfailed', (req) =>
       failedRequests.push(`${req.url()} ${req.failure()?.errorText}`)
     );
-    (page as any)._diag = { jsErrors, failedRequests };
+    diagnostics.set(page, { jsErrors, failedRequests });
   });
 
   for (const { path, heading } of ROUTES) {
     test(`renders ${path} with visible heading and no blank screen`, async ({
       page,
-    }) => {
-      const diag = (page as any)._diag;
-      await page.goto(path, { waitUntil: 'networkidle' });
-      await page.waitForTimeout(2000);
-
-      // Main content heading visible
+    }, testInfo) => {
+      const diag = diagnostics.get(page)!;
+      await page.goto(path, { waitUntil: 'domcontentloaded' });
       await expect(page.getByRole('heading', { name: heading })).toBeVisible();
 
-      // Sidebar present and navigable
       await expect(page.getByRole('link', { name: 'Overview' })).toBeVisible();
 
-      // Content is not hidden behind the sidebar: main content area visible
       const main = page.locator('.page').last();
       await expect(main).toBeVisible();
 
-      // No horizontal clipping: body not overflowing
       const bodyWidth = await page.evaluate(() => document.body.scrollWidth);
       const viewportWidth = page.viewportSize()!.width;
       expect(bodyWidth).toBeLessThanOrEqual(viewportWidth + 2);
 
-      // No uncaught JS exceptions or failed network requests
-      expect(diag.jsErrors).toEqual([]);
-      expect(diag.failedRequests).toEqual([]);
+      await expect.poll(() => diag.jsErrors).toEqual([]);
+      await expect.poll(() => diag.failedRequests).toEqual([]);
 
+      const name = path.replace(/^\//, '').replace(/\//g, '-') || 'root';
       await page.screenshot({
-        path: `test-results/verify-${path.replace(/\//g, '') || 'root'}.png`,
+        path: testInfo.outputPath(`verify-${name}.png`),
         fullPage: true,
       });
     });
   }
 
   test('sidebar navigation works across routes', async ({ page }) => {
-    await page.goto('/', { waitUntil: 'networkidle' });
-    await page.waitForTimeout(1000);
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(
+      page.getByRole('heading', { name: 'Infrastructure Overview' })
+    ).toBeVisible();
 
     const sidebar = page.locator('nav[aria-label="Main navigation"]');
 
