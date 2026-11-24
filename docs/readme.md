@@ -2,7 +2,7 @@
 
 **Purpose:** a research-oriented, simulation-first platform for studying cross-sector dependencies and cascading service disruptions across urban critical infrastructure.
 
-**Status:** the full local implementation is present — canonical domain model, power/water/transport adapters, co-simulation coordinator, dependencies and scenarios, recovery policies, metrics, FastAPI backend and React/TypeScript frontend. All **11 roadmap phases (P0–P10)** are implemented and the local test suite passes (**457 tests**). This is **not** a validated city model, a live operational digital twin, or an operational infrastructure dataset; benchmark selection, calibration and external review remain open.
+**Status:** the full local implementation is present — canonical domain model, power/water/transport adapters, co-simulation coordinator, dependencies and scenarios, recovery policies, metrics, FastAPI backend and React/TypeScript frontend. Engineering phases P5–P9 are documented as complete with limitations; Phase 10 release readiness is recorded in [`governance/PHASE10_RELEASE_READINESS_2026_11_24.md`](governance/PHASE10_RELEASE_READINESS_2026_11_24.md). This is **not** a validated city model, a live operational digital twin, or an operational infrastructure dataset; benchmark selection, calibration, external review and the critical frontend dependency upgrade remain open. Test totals vary by marker and scope; use the exact commands and results in the phase records rather than a single headline number.
 
 ## Quick start (Windows)
 
