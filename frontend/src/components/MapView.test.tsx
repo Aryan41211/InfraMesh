@@ -130,6 +130,15 @@ const mockAssets: MapAsset[] = [
     latitude: 999,
     longitude: 73.86,
   }),
+  makeAsset({
+    asset_id: 'asset:water:missing',
+    domain: 'water',
+    asset_type: 'junction',
+    label: 'Missing coordinates',
+    latitude: null,
+    longitude: null,
+    crs: 'EPSG:4326',
+  }),
 ];
 
 async function finishMapLoad() {
@@ -317,5 +326,60 @@ describe('MapView', () => {
       expect(screen.getByText(/0 mappable of 1/)).toBeInTheDocument();
     });
     expect(mockMap.addSource).not.toHaveBeenCalled();
+  });
+
+  it('explains when a domain filter has no mappable assets', async () => {
+    mockedListMapAssets.mockResolvedValue(mockResponse(mockAssets));
+
+    renderMapView();
+    await finishMapLoad();
+
+    fireEvent.change(screen.getByLabelText('Filter by domain'), {
+      target: { value: 'power' },
+    });
+
+    expect(
+      screen.getByText('No assets match this domain filter.')
+    ).toBeInTheDocument();
+  });
+
+  it('explains when all layers are hidden', async () => {
+    mockedListMapAssets.mockResolvedValue(mockResponse(mockAssets));
+
+    renderMapView();
+    await finishMapLoad();
+
+    fireEvent.click(screen.getByLabelText('Hide all'));
+
+    expect(screen.getByText('All asset layers are hidden.')).toBeInTheDocument();
+  });
+
+  it('explains why registered assets are not mappable', async () => {
+    mockedListMapAssets.mockResolvedValue(mockResponse(mockAssets));
+
+    renderMapView();
+    await finishMapLoad();
+
+    expect(screen.getByText(/1 missing coordinates/)).toBeInTheDocument();
+    expect(screen.getByText(/1 unsupported CRS/)).toBeInTheDocument();
+    expect(screen.getByText(/1 out-of-range coordinates/)).toBeInTheDocument();
+  });
+
+  it('shows the documented demo basemap source', async () => {
+    mockedListMapAssets.mockResolvedValue(mockResponse(mockAssets));
+
+    renderMapView();
+
+    expect(screen.getByText(/public demo tiles/i)).toBeInTheDocument();
+  });
+
+  it('labels the color used for hidden-domain markers', async () => {
+    mockedListMapAssets.mockResolvedValue(mockResponse(mockAssets));
+
+    renderMapView();
+
+    expect(
+      screen.getByLabelText('Hidden domain marker color')
+    ).toHaveStyle({ backgroundColor: '#6b7280' });
   });
 });
