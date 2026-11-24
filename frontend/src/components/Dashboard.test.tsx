@@ -69,8 +69,6 @@ const mockSimulations: SimulationRun[] = [
   {
     run_id: 'run:1',
     status: 'completed',
-    simulation_end_time: 3600,
-    events_processed: 10,
     manifest_hash: 'abc123',
   },
 ];
