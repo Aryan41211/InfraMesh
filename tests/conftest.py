@@ -15,7 +15,7 @@ src_path = Path(__file__).parent.parent / "src"
 if str(src_path) not in sys.path:
     sys.path.insert(0, str(src_path))
 
-import pytest  # noqa: E402
+import pytest  # noqa: E402, F401
 
 
 def _subprocess_worker(func_pickle, args_pickle, kwargs_pickle, result_queue):
@@ -106,6 +106,6 @@ def pytest_pyfunc_call(pyfuncitem):
     if marker is None:
         return  # Run normally via pytest's default mechanism
 
-    timeout = marker.args[0] if marker.args else 600.0
+    timeout = marker.args[0] if marker.args else marker.kwargs.get("timeout", 600.0)
     run_test_in_subprocess_or_raise(pyfuncitem.obj, timeout=timeout)
     return True  # Prevent default test execution
