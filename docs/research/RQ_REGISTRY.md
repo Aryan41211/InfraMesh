@@ -57,9 +57,11 @@ The engineering scope of Phase 8 has a local, repository-only evidence path:
 `docs/research/PHASE8_REPRODUCIBILITY_2026_11_24.md` records two seeded
 bounded CLI reruns with identical scientific metric sections and manifest
 hashes, plus provenance fields (`git_sha`, seed-bearing config and
-`config_hash`, timestamp, explicit rerun command, package versions). The
-fresh-process check was bounded to 4 h with an explicit configurable timeout
-and passed, but it does not replace the historical 48 h baseline. This is
+`config_hash`, timestamp, explicit rerun command, package versions). It also
+records a standard 48 h baseline rerun with current code that reproduced the
+historical metrics (`coupled water resilience 0.6656`, `loss 0.3344`,
+`additional deficit 57788.7454 service-seconds`). The fresh-process check was
+bounded to 4 h with an explicit configurable timeout and passed. This is
 **numerical reproducibility verification**, not external validation.
 
 Phase 8 classification remains **COMPLETE WITH DOCUMENTED LIMITATIONS for
