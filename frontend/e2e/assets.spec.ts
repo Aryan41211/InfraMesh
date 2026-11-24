@@ -1,17 +1,24 @@
 import { test, expect } from '@playwright/test';
-import { createAssetFixture } from './support/fixtures';
+import { createAssetFixture, uniqueFixtureToken } from './support/fixtures';
 
 test.describe('Assets', () => {
+  let busLabel: string;
+  let pumpLabel: string;
+  let pumpToken: string;
+
   test.beforeEach(async ({ page, request }) => {
+    busLabel = `Bus ${uniqueFixtureToken()}`;
+    pumpToken = uniqueFixtureToken();
+    pumpLabel = `Pump ${pumpToken}`;
     await createAssetFixture(request, {
       domain: 'power',
       asset_type: 'bus',
-      label: 'Bus 1',
+      label: busLabel,
     });
     await createAssetFixture(request, {
       domain: 'water',
       asset_type: 'pump',
-      label: 'Pump 1',
+      label: pumpLabel,
     });
     await page.goto('/assets');
     await expect(
@@ -33,8 +40,8 @@ test.describe('Assets', () => {
 
   test('should display assets table', async ({ page }) => {
     await expect(page.getByRole('table')).toBeVisible();
-    await expect(page.getByText('Bus 1')).toBeVisible();
-    await expect(page.getByText('Pump 1')).toBeVisible();
+    await expect(page.getByText(busLabel)).toBeVisible();
+    await expect(page.getByText(pumpLabel)).toBeVisible();
   });
 
   test('should have add asset button', async ({ page }) => {
@@ -43,9 +50,9 @@ test.describe('Assets', () => {
 
   test('should filter assets by search', async ({ page }) => {
     const searchInput = page.getByPlaceholder(/search assets/i);
-    await searchInput.fill('pump');
-    await expect(page.getByText('Bus 1')).toBeHidden();
-    await expect(page.getByText('Pump 1')).toBeVisible();
+    await searchInput.fill(pumpToken);
+    await expect(page.getByText(busLabel)).toBeHidden();
+    await expect(page.getByText(pumpLabel)).toBeVisible();
   });
 
   test('should open create asset modal', async ({ page }) => {
