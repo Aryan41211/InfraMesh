@@ -3,11 +3,9 @@ import {
   List,
   AlertTriangle,
   Clock,
-  RefreshCw,
   Map,
   PanelLeft,
   Activity,
-  Settings,
 } from 'lucide-react';
 import {
   useAssets,
@@ -18,8 +16,7 @@ import { PageHeader } from './ui/PageHeader';
 import { SectionHeader } from './ui/SectionHeader';
 import { StatusBadge } from './ui/StatusBadge';
 import { DomainBadge } from './ui/DomainBadge';
-import { EmptyState } from './ui/EmptyState';
-import { ServiceCard } from './ui/ServiceCard';
+import { ErrorState } from './ui/ErrorState';
 import { DomainServiceCard } from './ui/DomainServiceCard';
 import { MetricCard } from './ui/MetricCard';
 import { DataTable } from './ui/DataTable';
@@ -34,11 +31,14 @@ export function Dashboard() {
   const {
     data: scenarios = [],
     isLoading: scenariosLoading,
+    error: scenariosError,
+    refetch: refetchScenarios,
   } = useScenarios();
   const {
     data: simulations = [],
     isLoading: simulationsLoading,
     error: simulationsError,
+    refetch: refetchSimulations,
   } = useSimulations();
 
   const loading = assetsLoading || scenariosLoading || simulationsLoading;
@@ -49,7 +49,17 @@ export function Dashboard() {
     };
     return axiosErr.response?.data?.detail || axiosErr.message || null;
   };
-  const error = getErrorMessage(assetsError) || getErrorMessage(simulationsError);
+  const error =
+    getErrorMessage(assetsError) ||
+    getErrorMessage(scenariosError) ||
+    getErrorMessage(simulationsError);
+
+  const refetchAll = () => {
+    refetchAssets();
+    refetchScenarios();
+    refetchSimulations();
+    window.dispatchEvent(new Event('tanstack-query-refetch'));
+  };
 
   const powerAssets = assets.filter((a) => a.domain === 'power').length;
   const waterAssets = assets.filter((a) => a.domain === 'water').length;
@@ -75,10 +85,7 @@ export function Dashboard() {
         <PageHeader
           title="Infrastructure Overview"
           subtitle="Summary of assets, scenarios, and simulation runs across power, water, and transport domains."
-          onRefresh={() => {
-            refetchAssets();
-            window.dispatchEvent(new Event('tanstack-query-refetch'));
-          }}
+          onRefresh={refetchAll}
         />
         <div className="flex items-center justify-center h-[400px]">
           <div className="flex items-center gap-2 text-slate-500">
@@ -96,7 +103,7 @@ export function Dashboard() {
         <PageHeader
           title="Infrastructure Overview"
           subtitle="Summary of assets, scenarios, and simulation runs across power, water, and transport domains."
-          onRefresh={() => window.location.reload()}
+          onRefresh={refetchAll}
         />
         <div className="alert alert-error">
           <AlertTriangle aria-hidden="true" className="alert-icon text-red-600" />
@@ -119,6 +126,16 @@ export function Dashboard() {
           window.dispatchEvent(new Event('tanstack-query-refetch'));
         }}
       />
+
+      {error && (
+        <div className="mb-6">
+          <ErrorState
+            title="Some dashboard data is unavailable"
+            description={error}
+            onRetry={refetchAll}
+          />
+        </div>
+      )}
 
       {/* KPI Section */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
