@@ -178,8 +178,8 @@ def test_experiment_documentation():
         f"not within 0.01 of historical 0.3344"
     )
 
-    print(f"  Historical baseline: isolated=1.0000, coupled=0.6656, "
-          f"loss=0.3344, deficit=57788.7454")
+    print("  Historical baseline: isolated=1.0000, coupled=0.6656, "
+          "loss=0.3344, deficit=57788.7454")
     print(f"  Reproduced: isolated={result.isolated.water.resilience_score:.4f}, "
           f"coupled={result.coupled.water.resilience_score:.4f}, "
           f"loss={result.water_resilience_loss:.4f}, "
