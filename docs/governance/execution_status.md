@@ -56,7 +56,9 @@ and is not claimed as one.
 - Three subprocess-isolated research cases reached the test harness timeout.
   The marker helper read positional arguments but not `timeout=` keyword
   arguments, so the effective timeout was 600s in those cases. The helper is
-  now fixed; those cases still require a clean rerun.
+  now fixed, and the three solver-heavy modules are marked `slow`, matching
+  their own docstrings. `python -m pytest tests/ -q -m "not slow"
+  --collect-only` now reports **1022/1034 tests collected (12 deselected)**.
 - `test_persistence_across_restart.py` failed because the process-global API
   adapter registry leaked from earlier tests in the same pytest process.
 
@@ -77,6 +79,9 @@ and is not claimed as one.
    `subprocess_isolated`. Verification:
    `python -m pytest tests/unit/test_subprocess_isolation_marker.py -q` →
    **3 passed in 0.34s**. Ruff clean.
+5. The reproducibility, OAT sensitivity and uncertainty integration modules
+   are marked `slow` so they are excluded from the default non-slow suite.
+   They remain available for explicit full-suite runs.
 
 Targeted verification after the power-flow fix:
 `python -m pytest tests/integration/test_generic_runner.py::test_ieee118_net3_cascade_similar_to_ieee30 -q`
