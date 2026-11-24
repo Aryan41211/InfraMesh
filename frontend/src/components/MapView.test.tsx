@@ -333,6 +333,9 @@ describe('MapView', () => {
 
     renderMapView();
     await finishMapLoad();
+    await waitFor(() => {
+      expect(screen.getByText(/2 mappable of 5/)).toBeInTheDocument();
+    });
 
     fireEvent.change(screen.getByLabelText('Filter by domain'), {
       target: { value: 'power' },
@@ -360,9 +363,11 @@ describe('MapView', () => {
     renderMapView();
     await finishMapLoad();
 
-    expect(screen.getByText(/1 missing coordinates/)).toBeInTheDocument();
-    expect(screen.getByText(/1 unsupported CRS/)).toBeInTheDocument();
-    expect(screen.getByText(/1 out-of-range coordinates/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/1 missing coordinates/)).toBeInTheDocument();
+      expect(screen.getByText(/1 unsupported CRS/)).toBeInTheDocument();
+      expect(screen.getByText(/1 out-of-range coordinates/)).toBeInTheDocument();
+    });
   });
 
   it('shows the documented demo basemap source', async () => {
