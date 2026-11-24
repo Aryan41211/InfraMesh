@@ -1,52 +1,36 @@
 import { test, expect } from '@playwright/test';
+import {
+  createAssetFixture,
+  createScenarioFixture,
+  createSimulationFixture,
+} from './support/fixtures';
 
 test.describe('Dashboard', () => {
+  let runId: string;
+
   test.beforeEach(async ({ page, request }) => {
-    await request.post('http://127.0.0.1:8000/api/v1/assets/', {
-      data: {
-        asset_id: 'asset:power:bus:1',
-        domain: 'power',
-        asset_type: 'bus',
-        label: 'Bus 1',
-        status: 'active',
-        provenance: 'benchmark',
-        properties: {},
-      },
+    await createAssetFixture(request, {
+      domain: 'power',
+      asset_type: 'bus',
+      label: 'Bus 1',
     });
-    await request.post('http://127.0.0.1:8000/api/v1/assets/', {
-      data: {
-        asset_id: 'asset:water:pump:1',
-        domain: 'water',
-        asset_type: 'pump',
-        label: 'Pump 1',
-        status: 'active',
-        provenance: 'benchmark',
-        properties: {},
-      },
+    await createAssetFixture(request, {
+      domain: 'water',
+      asset_type: 'pump',
+      label: 'Pump 1',
     });
-    await request.post('http://127.0.0.1:8000/api/v1/scenarios/', {
-      data: {
-        scenario_id: 'scenario:test:1',
-        title: 'Test Scenario',
-        description: 'A test scenario',
-        horizon_seconds: 3600,
-        macro_step_seconds: 300,
-      },
-    });
-    await request.post('http://127.0.0.1:8000/api/v1/simulations/', {
-      data: {
-        horizon_seconds: 3600,
-        macro_step_seconds: 300,
-        seed: 42,
-      },
-    });
+    await createScenarioFixture(request);
+    runId = await createSimulationFixture(request);
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
-    await page.waitForSelector('text=Infrastructure Overview', { state: 'visible', timeout: 10000 });
+    await expect(
+      page.getByRole('heading', { name: 'Infrastructure Overview' })
+    ).toBeVisible();
   });
 
   test('should display dashboard heading', async ({ page }) => {
-    await expect(page.getByRole('heading', { name: 'Infrastructure Overview' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Infrastructure Overview' })
+    ).toBeVisible();
   });
 
   test('should display summary metric cards', async ({ page }) => {
@@ -63,10 +47,13 @@ test.describe('Dashboard', () => {
 
   test('should display recent assets table', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'Recent Assets' })).toBeVisible();
+    await expect(page.getByText('Bus 1')).toBeVisible();
+    await expect(page.getByText('Pump 1')).toBeVisible();
   });
 
   test('should display recent simulations table', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'Recent Simulations' })).toBeVisible();
+    await expect(page.getByText(runId)).toBeVisible();
   });
 
   test('should have quick action buttons', async ({ page }) => {
