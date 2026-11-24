@@ -26,7 +26,9 @@ import type {
   Asset,
   ScenarioEvent,
   ServiceCurveData,
+  ServiceHistoryEntry,
   SimulationDetail,
+  SimulationRunDetailResponse,
 } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -97,11 +99,7 @@ export function useSimulations() {
 }
 
 export function useSimulation(runId: string) {
-  return useQuery({
-    queryKey: queryKeys.simulation(runId),
-    queryFn: () => getSimulation(runId).then((r) => r.data),
-    enabled: !!runId,
-  });
+  return useSimulationDetail(runId);
 }
 
 export function useConditions(runId: string) {
@@ -255,25 +253,42 @@ export function useComputeT90() {
 // ---------------------------------------------------------------------------
 // Simulation detail query (read: GET /simulations/{run_id})
 //
-// Returns the full manifest including service_history, which provides
-// direct simulation output: domain service availability over time.
+// The backend nests content-describing fields in `manifest`. This adapter
+// exposes them to the UI without inventing fields the API does not return.
 // ---------------------------------------------------------------------------
+
+export function adaptSimulationDetail(
+  response: SimulationRunDetailResponse
+): SimulationDetail {
+  const manifest = response.manifest ?? {};
+  const serviceHistory = Array.isArray(manifest.service_history)
+    ? (manifest.service_history as ServiceHistoryEntry[])
+    : [];
+  const simulationEndTime =
+    typeof manifest.simulation_end_time === 'number'
+      ? manifest.simulation_end_time
+      : 0;
+  const manifestHash =
+    typeof manifest.manifest_hash === 'string' ? manifest.manifest_hash : '';
+
+  return {
+    run_id: response.run_id,
+    status: response.status,
+    simulation_end_time: simulationEndTime,
+    manifest_hash: manifestHash,
+    dependency_evaluations: response.dependency_evaluations ?? 0,
+    port_availability: response.port_availability ?? {},
+    service_history: serviceHistory,
+  };
+}
 
 export function useSimulationDetail(runId: string) {
   return useQuery({
-    queryKey: [...queryKeys.simulation(runId), 'detail'],
-    queryFn: async () => {
-      const res = await getSimulation(runId);
-      const data = res.data as any;
-      return {
-        run_id: data.run_id,
-        status: data.status,
-        simulation_end_time: data.simulation_end_time,
-        events_processed: data.events_processed,
-        manifest_hash: data.manifest_hash,
-        service_history: data.manifest?.service_history || [],
-      } as SimulationDetail;
-    },
+    queryKey: queryKeys.simulation(runId),
+    queryFn: () =>
+      getSimulation(runId).then((response) =>
+        adaptSimulationDetail(response.data)
+      ),
     enabled: !!runId,
   });
 }
