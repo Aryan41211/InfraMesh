@@ -216,3 +216,330 @@ class ScenarioRunResponse(InfraMeshBaseModel):
     cumulative_deficit: float
     events_processed: int
     run_hash: str
+
+
+# ---------------------------------------------------------------------------
+# Simulation endpoints
+# ---------------------------------------------------------------------------
+
+
+class AdapterRegistrationResponse(InfraMeshBaseModel):
+    """Response returned after a synthetic adapter is built and registered."""
+
+    name: str
+    status: str
+    asset_count: int = Field(ge=0)
+    port_count: int = Field(ge=0)
+    solver_name: str
+
+
+class AdapterPortResponse(InfraMeshBaseModel):
+    """JSON view of one adapter port."""
+
+    port_id: str
+    asset_id: str
+    service_type: str
+    direction: str
+    availability: FiniteFloat
+
+
+class AdapterSummaryResponse(InfraMeshBaseModel):
+    """JSON view of one registered adapter."""
+
+    name: str
+    solver_name: str
+    domain: str
+    status: str
+    port_count: int = Field(ge=0)
+    ports: list[AdapterPortResponse]
+
+
+class DependencyCreateRequest(InfraMeshBaseModel):
+    """Request body for registering a cross-sector dependency.
+
+    The explicit defaults preserve the legacy route contract while making
+    every field type-visible in OpenAPI. Port identifiers remain strings so
+    that existing clients can submit the values returned by ``/adapters``.
+    """
+
+    supplier_adapter: str = Field(..., min_length=1)
+    supplier_port_id: str = Field(..., min_length=1)
+    consumer_adapter: str = Field(..., min_length=1)
+    consumer_port_id: str = Field(..., min_length=1)
+    service_type: str = Field(default="power", min_length=1)
+    unit: str = Field(default="kW", min_length=1)
+    response_function: str = Field(default="proportional", min_length=1)
+    delay_seconds: FiniteFloat = Field(default=0.0, ge=0.0)
+    fail_threshold: FiniteFloat | None = None
+    restore_threshold: FiniteFloat | None = None
+    backup_endurance_hours: FiniteFloat | None = Field(default=None, ge=0.0)
+    horizon_seconds: int = Field(default=3600, ge=0)
+    macro_step_seconds: int = Field(default=300, gt=0)
+    seed: int | None = None
+
+
+class DependencyRunResponse(InfraMeshBaseModel):
+    """Simulation response produced by the dependency registration route."""
+
+    run_id: str
+    status: str
+    simulation_end_time: float
+    events_processed: int = Field(ge=0)
+    manifest_hash: str
+    dependency_evaluations: int = Field(ge=0)
+    ports_reduced_availability: dict[str, Any]
+    failed_ports: list[Any]
+
+
+class SimulationRunResponse(InfraMeshBaseModel):
+    """Response returned when a coordinated simulation is executed."""
+
+    run_id: str
+    status: str
+    simulation_end_time: float
+    events_processed: int = Field(ge=0)
+    manifest_hash: str
+
+
+class SimulationRunSummaryResponse(InfraMeshBaseModel):
+    """One row in the simulation-run list."""
+
+    run_id: str
+    status: str
+    manifest_hash: str
+
+
+class SimulationRunDetailResponse(InfraMeshBaseModel):
+    """Detailed simulation-run view backed by in-memory or durable state."""
+
+    run_id: str
+    status: str
+    manifest: dict[str, Any]
+    dependency_evaluations: int | None = Field(default=None, ge=0)
+    port_availability: dict[str, float] | None = None
+
+
+# ---------------------------------------------------------------------------
+# Condition observability endpoints
+# ---------------------------------------------------------------------------
+
+
+class ConditionSummaryResponse(InfraMeshBaseModel):
+    """Counts describing the verification state of condition applications."""
+
+    total: int = Field(ge=0)
+    received: int = Field(ge=0)
+    applied: int = Field(ge=0)
+    configuration_verified: int = Field(ge=0)
+    solver_verified: int = Field(ge=0)
+    effect_assessed: int = Field(ge=0)
+    rejected: int = Field(ge=0)
+    unresolved: int = Field(ge=0)
+    verification_failed: int = Field(ge=0)
+    solver_failed: int = Field(ge=0)
+    result_unavailable: int = Field(ge=0)
+    not_consumed: int = Field(ge=0)
+
+
+class ConditionEntryResponse(InfraMeshBaseModel):
+    """One JSON-safe condition-application observation."""
+
+    condition_key: str | None = None
+    source_asset_id: str | None = None
+    target_asset_id: str | None = None
+    condition_type: str | None = None
+    expected_state: bool | None = None
+    configuration_state: bool | None = None
+    solver_state: bool | None = None
+    actual_state: bool | None = None
+    lifecycle_state: str | None = None
+    verification_level: int | None = None
+    failure_reason: str | None = None
+    solver_executed: bool | None = None
+    solver_error_code: str | None = None
+    effect_verified: bool | None = None
+    effect_measure: dict[str, Any] | None = None
+    simulation_time: float | None = None
+    timestep: int | None = None
+    adapter: str | None = None
+
+
+class ConditionListResponse(InfraMeshBaseModel):
+    """Paginated condition list with a summary over all matching entries."""
+
+    run_id: str
+    summary: ConditionSummaryResponse
+    conditions: list[ConditionEntryResponse]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1)
+    offset: int = Field(ge=0)
+
+
+class ConditionDetailResponse(InfraMeshBaseModel):
+    """All condition entries for one condition key."""
+
+    run_id: str
+    condition_key: str
+    summary: ConditionSummaryResponse
+    entries: list[ConditionEntryResponse]
+
+
+# ---------------------------------------------------------------------------
+# Recovery endpoints
+# ---------------------------------------------------------------------------
+
+
+class RepairSkillRequest(InfraMeshBaseModel):
+    """Skill required from, or offered by, a repair resource."""
+
+    name: str = Field(..., min_length=1)
+    proficiency: FiniteFloat = Field(default=1.0, ge=0.0, le=1.0)
+
+
+class RepairResourceRequest(InfraMeshBaseModel):
+    """Repair resource supplied to the scheduler."""
+
+    resource_id: str = Field(..., min_length=1)
+    skill: RepairSkillRequest
+    quantity: int = Field(default=1, ge=1)
+    depot_id: str | None = None
+    available_from_hours: FiniteFloat = Field(default=0.0, ge=0.0)
+
+
+class RepairTaskRequest(InfraMeshBaseModel):
+    """Repair task supplied to the scheduler."""
+
+    task_id: str = Field(..., min_length=1)
+    asset_id: str = Field(..., min_length=1)
+    required_skill: str = Field(..., min_length=1)
+    duration_hours: FiniteFloat = Field(..., ge=0.0)
+    precedence_tasks: list[str] = Field(default_factory=list)
+    asset_criticality: FiniteFloat = Field(default=0.5, ge=0.0, le=1.0)
+    failure_time_hours: FiniteFloat = Field(default=0.0, ge=0.0)
+    disruption_id: str | None = None
+    earliest_start_time_hours: FiniteFloat | None = Field(default=None, ge=0.0)
+    required_units: int = Field(default=1, ge=1)
+
+
+class RecoveryScheduleRequest(InfraMeshBaseModel):
+    """Request body for scheduling tasks with one recovery policy."""
+
+    tasks: list[RepairTaskRequest] = Field(default_factory=list)
+    resources: list[RepairResourceRequest] = Field(default_factory=list)
+    policy: str = Field(default="fifo", min_length=1)
+    depot_distances_km: dict[str, dict[str, FiniteFloat]] = Field(
+        default_factory=dict
+    )
+
+
+class RecoveryCompareRequest(InfraMeshBaseModel):
+    """Request body for comparing recovery policies under identical inputs."""
+
+    tasks: list[RepairTaskRequest] = Field(default_factory=list)
+    resources: list[RepairResourceRequest] = Field(default_factory=list)
+    policies: list[str] = Field(
+        default_factory=lambda: [
+            "fifo",
+            "shortest_duration",
+            "criticality_first",
+            "dependency_aware",
+        ]
+    )
+    depot_distances_km: dict[str, dict[str, FiniteFloat]] = Field(
+        default_factory=dict
+    )
+
+
+class RecoveryScheduleEntryResponse(InfraMeshBaseModel):
+    """One scheduled repair assignment."""
+
+    task_id: str
+    resource_id: str
+    start_time_hours: float
+    completion_time_hours: float
+
+
+class RecoveryScheduleResponse(InfraMeshBaseModel):
+    """Result of scheduling repair tasks with one policy."""
+
+    policy_type: str
+    makespan_hours: float
+    total_downtime_hours: float
+    resource_utilization: dict[str, float]
+    all_tasks_completed: bool
+    schedules: list[RecoveryScheduleEntryResponse]
+    tasks_completed: int = Field(ge=0)
+    tasks_pending: int = Field(ge=0)
+
+
+class RecoveryPolicyResultResponse(InfraMeshBaseModel):
+    """Summary of one policy in a fair policy comparison."""
+
+    makespan_hours: float
+    total_downtime_hours: float
+    resource_utilization: dict[str, float]
+    all_tasks_completed: bool
+    tasks_completed: int = Field(ge=0)
+    tasks_pending: int = Field(ge=0)
+
+
+class RecoveryCompareResponse(InfraMeshBaseModel):
+    """Policy comparison result keyed by policy name."""
+
+    policies: dict[str, RecoveryPolicyResultResponse]
+
+
+# ---------------------------------------------------------------------------
+# Metrics endpoints
+# ---------------------------------------------------------------------------
+
+
+class ServiceCurvePointRequest(InfraMeshBaseModel):
+    """One observed or simulated availability sample."""
+
+    time: FiniteFloat = Field(..., ge=0.0)
+    availability: FiniteFloat = Field(..., ge=0.0)
+
+
+class ServiceCurveRequest(InfraMeshBaseModel):
+    """Common request shape for service-curve metric endpoints."""
+
+    service_id: str = Field(default="unknown", min_length=1)
+    baseline_availability: FiniteFloat = Field(default=1.0, gt=0.0)
+    points: list[ServiceCurvePointRequest] = Field(default_factory=list)
+    horizon_seconds: FiniteFloat | None = Field(default=None, ge=0.0)
+    threshold_fraction: FiniteFloat = Field(default=0.9, gt=0.0, le=1.0)
+    dwell_seconds: FiniteFloat = Field(default=0.0, ge=0.0)
+
+
+class ResilienceResponse(InfraMeshBaseModel):
+    """Resilience metric response."""
+
+    service_id: str
+    resilience_integral: float
+    total_service_loss: float
+    average_availability: float
+    min_availability: float
+    horizon_seconds: float
+    resilience_score: float
+
+
+class DeficitResponse(InfraMeshBaseModel):
+    """Service-deficit metric response."""
+
+    service_id: str
+    max_deficit: float
+    average_deficit: float
+    cumulative_deficit: float
+    horizon_seconds: float
+
+
+class T90Response(InfraMeshBaseModel):
+    """Time-to-90-percent-recovery metric response."""
+
+    service_id: str
+    t90_seconds: float | None
+    recovered: bool
+    threshold_fraction: float
+    dwell_seconds: float
+    baseline_availability: float
