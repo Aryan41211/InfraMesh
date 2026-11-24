@@ -47,10 +47,9 @@ The `config_hash` values differ between A and B
 the hashed `ExperimentConfig`. They are traceability identifiers for the
 exact run command, not proof that different output paths share one
 scientific configuration. The equal simulation manifest hashes are the
-relevant numerical identity evidence here. `working_tree_dirty` is `null`
-because the Git status probe was unavailable at run time; this is a
-documented Phase 6 limitation and is not presented as a clean release
-artefact.
+relevant numerical identity evidence here. `working_tree_dirty` was recorded
+as `null` in these historical artefacts; the cause and later correction are
+documented below. It is not presented as a clean release artefact.
 
 ## Full standard baseline rerun
 
@@ -89,8 +88,20 @@ standard rerun command shown above. The standalone artefact SHA-256 values
 are `d64c0e10c270a84732da5813e99073ae33d493837ce8dd56bcca9ae20ffb059c` for
 `experiment_report.json` and
 `dbe7854f46143f55108d734f2b7f3da165e60d662821b4856fcdb023d39c17b2` for
-`provenance.json`. `working_tree_dirty` is `null`, so this is a local
-reproducibility record, not a clean-release artefact bundle.
+`provenance.json`. `working_tree_dirty` was recorded as `null`; the cause and
+later correction are documented below. This is a local reproducibility
+record, not a clean-release artefact bundle.
+
+## Post-Phase-8 provenance correction
+
+The `null` dirty flag in the records above was later traced to
+`reproducibility._git()` treating successful empty `git status` output as a
+failed probe. Phase 9 commit `3be35f5` fixed the probe to distinguish an empty
+clean-tree result from a failure and added regression tests. After that fix,
+`build_provenance()` on the clean checkout reported
+`working_tree_dirty = False` and the current `git_sha`. The historical
+artefacts above retain their original `null` values and are not rewritten;
+new runs use the corrected behavior.
 
 ## Interpretation and limits
 
