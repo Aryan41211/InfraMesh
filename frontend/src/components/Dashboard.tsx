@@ -221,7 +221,7 @@ export function Dashboard() {
             columns={[
               { key: 'run_id', label: 'Run ID' },
               { key: 'status', label: 'Status' },
-              { key: 'events_processed', label: 'Events' },
+              { key: 'manifest_hash', label: 'Manifest Hash' },
             ]}
             data={recentSimulations}
             emptyMessage="No simulation runs yet"
@@ -231,7 +231,9 @@ export function Dashboard() {
                 <td className="px-4 py-3">
                   <StatusBadge status={run.status} />
                 </td>
-                <td className="px-4 py-3">{run.events_processed}</td>
+                <td className="px-4 py-3 font-mono text-xs">
+                  {run.manifest_hash}
+                </td>
               </>
             )}
           />
