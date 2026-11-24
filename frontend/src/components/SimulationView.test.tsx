@@ -30,15 +30,11 @@ const mockSimulations: SimulationRun[] = [
   {
     run_id: 'run:1',
     status: 'completed',
-    simulation_end_time: 3600,
-    events_processed: 10,
     manifest_hash: 'abc123',
   },
   {
     run_id: 'run:2',
     status: 'failed',
-    simulation_end_time: 1800,
-    events_processed: 5,
     manifest_hash: 'def456',
   },
 ];
@@ -47,8 +43,10 @@ const mockRunDetail = {
   run_id: 'run:1',
   status: 'completed',
   simulation_end_time: 3600,
-  events_processed: 10,
   manifest_hash: 'abc123',
+  dependency_evaluations: 10,
+  port_availability: {},
+  service_history: [],
 };
 
 const queryClient = new QueryClient({
@@ -163,5 +161,33 @@ describe('SimulationView', () => {
     await waitFor(() => {
       expect(screen.getByText('Manifest Hash')).toBeInTheDocument();
     });
+  });
+
+  it('shows an error state when the simulation list fails', async () => {
+    mockedListSimulations.mockRejectedValue(new Error('backend unavailable'));
+
+    renderSimulationView();
+
+    await waitFor(() => {
+      expect(screen.getByText('Unable to load simulation runs')).toBeInTheDocument();
+    });
+    expect(screen.getByText('backend unavailable')).toBeInTheDocument();
+  });
+
+  it('shows an error state when selected run detail fails', async () => {
+    mockedListSimulations.mockResolvedValue(mockResponse(mockSimulations));
+    mockedGetSimulation.mockRejectedValue(new Error('detail unavailable'));
+
+    renderSimulationView();
+
+    await waitFor(() => {
+      expect(screen.getByText('run:1')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('run:1'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Unable to load run details')).toBeInTheDocument();
+    });
+    expect(screen.getByText('detail unavailable')).toBeInTheDocument();
   });
 });
