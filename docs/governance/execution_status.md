@@ -55,7 +55,8 @@ and is not claimed as one.
   de-energized.
 - Three subprocess-isolated research cases reached the test harness timeout.
   The marker helper read positional arguments but not `timeout=` keyword
-  arguments, so the effective timeout was 600s in those cases.
+  arguments, so the effective timeout was 600s in those cases. The helper is
+  now fixed; those cases still require a clean rerun.
 - `test_persistence_across_restart.py` failed because the process-global API
   adapter registry leaked from earlier tests in the same pytest process.
 
@@ -72,9 +73,18 @@ and is not claimed as one.
 3. `src/inframesh/adapters/power/flow_assessment.py` now skips PV set-point
    verification for a missing (islanded/de-energized) bus voltage; the bus
    is still recorded as de-energized and scored as zero availability.
+4. `tests/conftest.py` now honors `timeout=` keyword arguments on
+   `subprocess_isolated`. Verification:
+   `python -m pytest tests/unit/test_subprocess_isolation_marker.py -q` →
+   **3 passed in 0.34s**. Ruff clean.
+
+Targeted verification after the power-flow fix:
+`python -m pytest tests/integration/test_generic_runner.py::test_ieee118_net3_cascade_similar_to_ieee30 -q`
+→ **1 passed in 1134.43s (0:18:54)**.
 
 A clean full non-slow suite has not yet been recorded after these fixes. The
-final Phase 10 boundary report records the exact targeted rerun outcome.
+final Phase 10 boundary report records the exact remaining targeted rerun
+outcomes.
 
 ## Solver Status (verified by actual execution)
 
