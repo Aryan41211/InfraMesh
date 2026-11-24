@@ -138,6 +138,32 @@ def test_cli_writes_provenance_for_standard_run(
     )
 
 
+def test_cli_report_contains_manifest_hashes_and_seed(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The experiment report exposes manifest identity and the effective seed."""
+    def run_with_config(config: ExperimentConfig) -> SimpleNamespace:
+        result = _result()
+        result.config = config
+        return result
+
+    monkeypatch.setattr(cli, "run_experiment", run_with_config)
+
+    exit_code = cli.main(["--seed", "7", "--output", str(tmp_path)])
+
+    assert exit_code == 0
+    report = json.loads(
+        (tmp_path / "experiment_report.json").read_text(encoding="utf-8")
+    )
+    assert report["config"]["seed"] == 7
+    assert report["manifest_hashes"] == {
+        "isolated": "hash",
+        "coupled": "hash",
+    }
+    assert report["provenance"]["git_sha"] is not None
+    assert report["provenance"]["config_hash"]
+
+
 def test_cli_rerun_command_records_effective_arguments(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
