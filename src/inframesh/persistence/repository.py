@@ -1,8 +1,9 @@
 """Repository layer for durable persistence.
 
-Provides transactional CRUD operations for simulation runs, scenarios,
-assets and adapter registrations. All operations use a SQLAlchemy
-session and commit on success.
+Provides CRUD operations for simulation runs, scenarios, assets and
+adapter registrations. All operations use a SQLAlchemy session. Creators
+flush their records but deliberately do **not** commit: the caller owns the
+transaction boundary through ``database.session_scope``.
 
 The repository is deliberately thin: it maps between the canonical
 domain/manifest dictionaries and the SQLAlchemy models without adding
@@ -33,7 +34,7 @@ def create_run(db: Session, run_data: dict[str, Any]) -> SimulationRun:
     """Create and persist a new simulation run record."""
     run = SimulationRun(**run_data)
     db.add(run)
-    db.commit()
+    db.flush()
     db.refresh(run)
     return run
 
@@ -60,7 +61,7 @@ def create_scenario(db: Session, scenario_data: dict[str, Any]) -> Scenario:
     """Create and persist a new scenario record."""
     scenario = Scenario(**scenario_data)
     db.add(scenario)
-    db.commit()
+    db.flush()
     db.refresh(scenario)
     return scenario
 
@@ -83,7 +84,7 @@ def create_asset(db: Session, asset_data: dict[str, Any]) -> Asset:
     """Create and persist a new asset record."""
     asset = Asset(**asset_data)
     db.add(asset)
-    db.commit()
+    db.flush()
     db.refresh(asset)
     return asset
 
@@ -109,7 +110,7 @@ def create_adapter(db: Session, adapter_data: dict[str, Any]) -> AdapterRegistry
     """Create and persist a new adapter registration."""
     adapter = AdapterRegistry(**adapter_data)
     db.add(adapter)
-    db.commit()
+    db.flush()
     db.refresh(adapter)
     return adapter
 
