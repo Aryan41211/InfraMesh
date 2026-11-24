@@ -36,6 +36,7 @@ from inframesh.simulation.run_manifest import RunManifest
 
 pytestmark = [
     pytest.mark.subprocess_isolated(timeout=120),
+    pytest.mark.slow,
 ]
 
 
