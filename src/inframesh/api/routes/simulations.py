@@ -14,6 +14,15 @@ from fastapi import APIRouter, HTTPException
 from inframesh.adapters.power import PowerAdapter
 from inframesh.adapters.transport import TransportAdapter
 from inframesh.adapters.water import WaterAdapter
+from inframesh.api.schemas import (
+    AdapterRegistrationResponse,
+    AdapterSummaryResponse,
+    DependencyCreateRequest,
+    DependencyRunResponse,
+    SimulationRunDetailResponse,
+    SimulationRunResponse,
+    SimulationRunSummaryResponse,
+)
 from inframesh.domain.dependency import Dependency, DependencyResponse
 from inframesh.domain.ids import AssetId, DependencyId
 from inframesh.domain.units import KILOWATT, KILOPASCAL, UNITLESS
@@ -25,7 +34,6 @@ from inframesh.persistence.repository import (
     get_run,
     list_runs as repo_list_runs,
 )
-from inframesh.persistence.models import SimulationRun
 from inframesh.simulation.coordinator import (
     SimulationCoordinator,
     CoordinatorConfig,
@@ -47,8 +55,8 @@ _ADAPTER_FACTORIES: dict[str, Any] = {
 }
 
 
-@router.post("/adapters/{name}", response_model=dict[str, Any])
-async def register_adapter(name: str) -> dict[str, Any]:
+@router.post("/adapters/{name}", response_model=AdapterRegistrationResponse)
+async def register_adapter(name: str) -> AdapterRegistrationResponse:
     """Register a built synthetic adapter by type name.
 
     Instantiates the adapter, builds it from synthetic fixture data,
@@ -97,17 +105,17 @@ async def register_adapter(name: str) -> dict[str, Any]:
     finally:
         db.close()
 
-    return {
-        "name": name,
-        "status": result.status,
-        "asset_count": len(result.assets),
-        "port_count": len(result.ports),
-        "solver_name": adapter.solver_name,
-    }
+    return AdapterRegistrationResponse(
+        name=name,
+        status=result.status,
+        asset_count=len(result.assets),
+        port_count=len(result.ports),
+        solver_name=adapter.solver_name,
+    )
 
 
-@router.get("/adapters", response_model=list[dict[str, Any]])
-async def list_adapters() -> list[dict[str, Any]]:
+@router.get("/adapters", response_model=list[AdapterSummaryResponse])
+async def list_adapters() -> list[AdapterSummaryResponse]:
     """List registered adapters and their port summaries."""
     out: list[dict[str, Any]] = []
     for name, adapter in _adapters.items():
@@ -135,29 +143,15 @@ async def list_adapters() -> list[dict[str, Any]]:
     return out
 
 
-@router.post("/dependencies", response_model=dict[str, Any])
-async def add_dependency(payload: dict[str, Any]) -> dict[str, Any]:
+@router.post("/dependencies", response_model=DependencyRunResponse)
+async def add_dependency(payload: DependencyCreateRequest) -> DependencyRunResponse:
     """Add a cross-sector dependency between two registered adapters.
 
-    Expected JSON body::
-
-        {
-          "supplier_adapter": "power",
-          "supplier_asset_id": "asset:...",
-          "supplier_port_name": "supply_mw",
-          "consumer_adapter": "water",
-          "consumer_asset_id": "asset:...",
-          "consumer_port_name": "water_flow",
-          "service_type": "power",
-          "unit": "kW",
-          "response_function": "proportional",
-          "fail_threshold": 0.3,
-          "restore_threshold": 0.6,
-          "delay_seconds": 0.0
-        }
+    The typed request requires ``supplier_port_id`` and ``consumer_port_id``
+    values from the adapter inventory and validates all numeric fields.
     """
-    supplier_adapter_name = payload.get("supplier_adapter")
-    consumer_adapter_name = payload.get("consumer_adapter")
+    supplier_adapter_name = payload.supplier_adapter
+    consumer_adapter_name = payload.consumer_adapter
 
     if supplier_adapter_name not in _adapters:
         raise HTTPException(
@@ -183,8 +177,8 @@ async def add_dependency(payload: dict[str, Any]) -> dict[str, Any]:
     supplier_ports = {p.port_id.value: p for p in supplier_result.ports}
     consumer_ports = {p.port_id.value: p for p in consumer_result.ports}
 
-    supplier_port_id = payload.get("supplier_port_id")
-    consumer_port_id = payload.get("consumer_port_id")
+    supplier_port_id = payload.supplier_port_id
+    consumer_port_id = payload.consumer_port_id
 
     if supplier_port_id not in supplier_ports:
         raise HTTPException(
@@ -202,10 +196,16 @@ async def add_dependency(payload: dict[str, Any]) -> dict[str, Any]:
     supplier_port = supplier_ports[supplier_port_id]
     consumer_port = consumer_ports[consumer_port_id]
 
-    service_type = payload.get("service_type", "power")
-    unit_str = payload.get("unit", "kW")
     unit_map = {"kW": KILOWATT, "kPa": KILOPASCAL, "1": UNITLESS}
-    unit = unit_map.get(unit_str, KILOWATT)
+    unit = unit_map.get(payload.unit, KILOWATT)
+
+    try:
+        response_function = DependencyResponse(payload.response_function)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown response function '{payload.response_function}'.",
+        ) from exc
 
     dep = Dependency(
         dependency_id=DependencyId(
@@ -215,27 +215,13 @@ async def add_dependency(payload: dict[str, Any]) -> dict[str, Any]:
         consumer_asset_id=AssetId(consumer_port.asset_id.value),
         supplier_port_id=supplier_port.port_id,
         consumer_port_id=consumer_port.port_id,
-        service_type=service_type,
+        service_type=payload.service_type,
         unit=unit,
-        response_function=DependencyResponse(
-            payload.get("response_function", "proportional")
-        ),
-        delay_seconds=float(payload.get("delay_seconds", 0.0)),
-        fail_threshold=(
-            float(payload["fail_threshold"])
-            if payload.get("fail_threshold") is not None
-            else None
-        ),
-        restore_threshold=(
-            float(payload["restore_threshold"])
-            if payload.get("restore_threshold") is not None
-            else None
-        ),
-        backup_endurance_hours=(
-            float(payload["backup_endurance_hours"])
-            if payload.get("backup_endurance_hours") is not None
-            else None
-        ),
+        response_function=response_function,
+        delay_seconds=payload.delay_seconds,
+        fail_threshold=payload.fail_threshold,
+        restore_threshold=payload.restore_threshold,
+        backup_endurance_hours=payload.backup_endurance_hours,
     )
 
     # Validate port ownership, direction, service type and units.
@@ -248,11 +234,9 @@ async def add_dependency(payload: dict[str, Any]) -> dict[str, Any]:
     # Create a coordinator with the registered adapters and dependencies.
     coordinator = SimulationCoordinator(
         CoordinatorConfig(
-            horizon_seconds=int(payload.get("horizon_seconds", 3600)),
-            macro_step_seconds=int(payload.get("macro_step_seconds", 300)),
-            seed=(
-                int(payload["seed"]) if payload.get("seed") is not None else None
-            ),
+            horizon_seconds=payload.horizon_seconds,
+            macro_step_seconds=payload.macro_step_seconds,
+            seed=payload.seed,
             enable_dependencies=True,
         )
     )
@@ -295,24 +279,24 @@ async def add_dependency(payload: dict[str, Any]) -> dict[str, Any]:
         },
     }
 
-    return {
-        "run_id": run_id,
-        "status": coordinator.status.value,
-        "simulation_end_time": manifest.simulation_end_time,
-        "events_processed": coordinator.events_processed,
-        "manifest_hash": manifest.manifest_hash(),
-        "dependency_evaluations": len(coordinator.dependency_evaluations),
-        "ports_reduced_availability": manifest.ports_reduced_availability,
-        "failed_ports": manifest.failed_ports,
-    }
+    return DependencyRunResponse(
+        run_id=run_id,
+        status=coordinator.status.value,
+        simulation_end_time=manifest.simulation_end_time,
+        events_processed=coordinator.events_processed,
+        manifest_hash=manifest.manifest_hash(),
+        dependency_evaluations=len(coordinator.dependency_evaluations),
+        ports_reduced_availability=manifest.ports_reduced_availability,
+        failed_ports=manifest.failed_ports,
+    )
 
 
-@router.post("/run", response_model=dict[str, Any])
+@router.post("/run", response_model=SimulationRunResponse)
 async def run_simulation(
     horizon_seconds: int = 3600,
     macro_step_seconds: int = 300,
     seed: int | None = None,
-) -> dict[str, Any]:
+) -> SimulationRunResponse:
     """Run a co-simulation with registered adapters.
 
     If adapters have been registered via POST /simulations/adapters/{name},
@@ -360,54 +344,54 @@ async def run_simulation(
         "status": coordinator.status.value,
     }
 
-    return {
-        "run_id": run_id,
-        "status": coordinator.status.value,
-        "simulation_end_time": manifest.simulation_end_time,
-        "events_processed": coordinator.events_processed,
-        "manifest_hash": manifest.manifest_hash(),
-    }
+    return SimulationRunResponse(
+        run_id=run_id,
+        status=coordinator.status.value,
+        simulation_end_time=manifest.simulation_end_time,
+        events_processed=coordinator.events_processed,
+        manifest_hash=manifest.manifest_hash(),
+    )
 
 
-@router.get("/{run_id}", response_model=dict[str, Any])
-async def get_simulation(run_id: str) -> dict[str, Any]:
+@router.get("/{run_id}", response_model=SimulationRunDetailResponse)
+async def get_simulation(run_id: str) -> SimulationRunDetailResponse:
     """Get a simulation run by ID."""
     # Check in-memory store first (backward compatibility with tests and
     # in-process callers), then fall back to durable storage.
     if run_id in _runs:
         run = _runs[run_id]
         manifest = run["manifest"]
-        response = {
-            "run_id": run_id,
-            "status": run["status"],
-            "manifest": manifest.to_dict(),
-        }
-        if "dependency_evaluations" in run:
-            response["dependency_evaluations"] = run["dependency_evaluations"]
-        if "port_availability" in run:
-            response["port_availability"] = run["port_availability"]
-        return response
+        return SimulationRunDetailResponse(
+            run_id=run_id,
+            status=run["status"],
+            manifest=manifest.to_dict(),
+            dependency_evaluations=run.get("dependency_evaluations"),
+            port_availability=run.get("port_availability"),
+        )
 
     db = SessionLocal()
     try:
         run = get_run(db, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Run not found")
+        manifest = {
+            column.name: getattr(run, column.name)
+            for column in run.__table__.columns
+            if column.name not in {"id", "created_at_utc"}
+        }
+        response = SimulationRunDetailResponse(
+            run_id=run.run_id,
+            status=run.status,
+            manifest=manifest,
+            dependency_evaluations=run.dependency_evaluations,
+        )
     finally:
         db.close()
-    if run is None:
-        raise HTTPException(status_code=404, detail="Run not found")
-    response = {
-        "run_id": run.run_id,
-        "status": run.status,
-        "manifest": {
-            column.name: getattr(run, column.name)
-            for column in SimulationRun.__table__.columns
-        },
-    }
     return response
 
 
-@router.get("/", response_model=list[dict[str, Any]])
-async def list_simulations() -> list[dict[str, Any]]:
+@router.get("/", response_model=list[SimulationRunSummaryResponse])
+async def list_simulations() -> list[SimulationRunSummaryResponse]:
     """List all simulation runs."""
     db = SessionLocal()
     try:
@@ -415,10 +399,10 @@ async def list_simulations() -> list[dict[str, Any]]:
     finally:
         db.close()
     return [
-        {
-            "run_id": run.run_id,
-            "status": run.status,
-            "manifest_hash": run.manifest_hash,
-        }
+        SimulationRunSummaryResponse(
+            run_id=run.run_id,
+            status=run.status,
+            manifest_hash=run.manifest_hash,
+        )
         for run in runs
     ]
