@@ -24,6 +24,12 @@ export interface ScenarioEvent {
   target_asset_id: string;
 }
 
+/** Response returned by POST /simulations/run (SimulationRunResponse). */
+export interface SimulationRunResponse extends SimulationRun {
+  simulation_end_time: number;
+  events_processed: number;
+}
+
 /** Row returned by GET /simulations/ (SimulationRunSummaryResponse). */
 export interface SimulationRun {
   run_id: string;
