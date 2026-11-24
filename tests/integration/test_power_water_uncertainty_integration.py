@@ -15,6 +15,7 @@ from inframesh.experiments.power_water.uncertainty import run_uncertainty_quanti
 
 pytestmark = [
     pytest.mark.subprocess_isolated(timeout=120),
+    pytest.mark.slow,
 ]
 
 
