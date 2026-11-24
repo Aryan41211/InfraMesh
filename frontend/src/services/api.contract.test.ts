@@ -39,7 +39,7 @@ describe('simulation API contract', () => {
 
     await runSimulation();
 
-    expect(post).toHaveBeenCalledWith('/simulations/run', undefined);
+    expect(post).toHaveBeenCalledWith('/simulations/run');
   });
 
   it('requests simulation detail and list through the versioned routes', async () => {
