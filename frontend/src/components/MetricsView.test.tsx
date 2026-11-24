@@ -10,6 +10,9 @@ vi.mock('../services/query', () => ({
   useComputeDeficit: vi.fn(),
   useComputeT90: vi.fn(),
 }));
+vi.mock('echarts-for-react', () => ({
+  default: () => null,
+}));
 
 import {
   useSimulations,
@@ -184,7 +187,7 @@ describe('MetricsView', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/T90 verified service restoration/i)
+        screen.getAllByText(/T90 verified service restoration/i)[0]
       ).toBeInTheDocument();
     });
   });
