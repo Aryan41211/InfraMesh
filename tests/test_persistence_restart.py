@@ -3,9 +3,28 @@
 Verifies that simulation run data persists across API restarts.
 """
 
+import pytest
 from fastapi.testclient import TestClient
 
 from inframesh.api.main import app
+from inframesh.api.routes.simulations import _adapters
+
+
+@pytest.fixture(autouse=True)
+def isolated_adapter_registry():
+    """Give each API restart test a clean runtime adapter registry.
+
+    The registry is process-global in the application, so earlier API tests
+    can leave adapters registered. A simulated restart must begin from the
+    same empty registry as a newly started process.
+    """
+    original = dict(_adapters)
+    _adapters.clear()
+    try:
+        yield
+    finally:
+        _adapters.clear()
+        _adapters.update(original)
 
 
 def test_persistence_across_restart():
