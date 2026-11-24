@@ -79,6 +79,9 @@ when a repository lock/requirements file exists; no file is invented.
   calibrated real-city validation.
 - The rerun command is a textual instruction, not an executable guarantee;
   environment variables and installed versions must be checked alongside it.
+  For the standard power-water CLI it is built from the parsed arguments, so a
+  bounded/custom run records the effective horizon, steps, outage, repair,
+  seed and output path rather than the default 48 h command.
 
 ## 3. Reproducibility and reporting rules
 
@@ -95,8 +98,10 @@ when a repository lock/requirements file exists; no file is invented.
 
 ## 4. Verification evidence
 
-- `python -m pytest tests/unit/test_experiment_provenance.py -q` → 7 passed.
+- `python -m pytest tests/unit/test_experiment_provenance.py -q` → 9 passed.
 - `python -m pytest tests/unit/test_recovery_metrics.py -q` → 10 passed.
 - The stale-name sweep found no active use of `time_to_restore`,
   `restoration_time` or `restored_at` in `src/inframesh` or `frontend`; these
   names must not be reintroduced for verified service restoration.
+- Phase 8 bounded rerun evidence and its limitations are recorded in
+  `docs/research/PHASE8_REPRODUCIBILITY_2026_11_24.md`.
