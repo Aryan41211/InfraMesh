@@ -19,12 +19,12 @@ Configuration is read from `.env` (see `.env.example`). Install dependencies wit
 
 ## Start here
 
-1. Read [`agents.md`](agents.md) — binding OpenCode project instructions.
+1. Read [`governance/agents.md`](governance/agents.md) — binding OpenCode project instructions.
 2. Read [`governance/project_status.md`](governance/project_status.md) and [`governance/project_charter.md`](governance/project_charter.md) — current truth and scope.
 3. Read [`governance/execution_status.md`](governance/execution_status.md) — phase status, test totals and the audited numerical sign-off for the power/water fixtures.
 4. Read [`governance/decisions.md`](governance/decisions.md), [`governance/risk_register.md`](governance/risk_register.md), and [`roadmap/master_roadmap.md`](roadmap/master_roadmap.md) — the roadmap defines exactly 11 phases, P0–P10.
 5. Use [`references/source_audit.md`](references/source_audit.md) to distinguish reviewed full texts from metadata-only checks.
-6. Follow [`GIT_WORKFLOW.md`](GIT_WORKFLOW.md) — the permanent, mandatory Git workflow for every session.
+6. Follow [`governance/GIT_WORKFLOW.md`](governance/GIT_WORKFLOW.md) — the permanent, mandatory Git workflow for every session.
 
 ## Pack map
 
