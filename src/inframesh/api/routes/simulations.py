@@ -27,7 +27,7 @@ from inframesh.domain.dependency import Dependency, DependencyResponse
 from inframesh.domain.ids import AssetId, DependencyId
 from inframesh.domain.units import KILOWATT, KILOPASCAL, UNITLESS
 from sqlalchemy.exc import IntegrityError
-from inframesh.persistence.database import SessionLocal
+from inframesh.persistence.database import session_scope
 from inframesh.persistence.repository import (
     create_adapter,
     create_run,
@@ -85,10 +85,11 @@ async def register_adapter(name: str) -> AdapterRegistrationResponse:
 
     _adapters[name] = adapter
 
-    # Persist adapter metadata durably (best effort).
-    db = SessionLocal()
+    # Persist adapter metadata durably. A duplicate record from a prior
+    # process is idempotent because the in-memory registry is the runtime
+    # authority for adapter instances.
     try:
-        try:
+        with session_scope() as db:
             create_adapter(
                 db,
                 {
@@ -99,11 +100,8 @@ async def register_adapter(name: str) -> AdapterRegistrationResponse:
                     "port_count": len(result.ports),
                 },
             )
-        except IntegrityError:
-            db.rollback()  # Already in DB from a prior run; in-memory store is authoritative.
-        db.commit()
-    finally:
-        db.close()
+    except IntegrityError:
+        pass
 
     return AdapterRegistrationResponse(
         name=name,
@@ -249,11 +247,8 @@ async def add_dependency(payload: DependencyCreateRequest) -> DependencyRunRespo
     except RuntimeError as exc:
         manifest = coordinator.manifest()
         run_id = manifest.run_id
-        db = SessionLocal()
-        try:
+        with session_scope() as db:
             create_run(db, manifest.to_dict())
-        finally:
-            db.close()
         _runs[run_id] = {
             "manifest": manifest,
             "status": coordinator.status.value,
@@ -264,11 +259,8 @@ async def add_dependency(payload: DependencyCreateRequest) -> DependencyRunRespo
         )
 
     run_id = manifest.run_id
-    db = SessionLocal()
-    try:
+    with session_scope() as db:
         create_run(db, manifest.to_dict())
-    finally:
-        db.close()
     _runs[run_id] = {
         "manifest": manifest,
         "status": coordinator.status.value,
@@ -319,11 +311,8 @@ async def run_simulation(
     except RuntimeError as exc:
         manifest = coordinator.manifest()
         run_id = manifest.run_id
-        db = SessionLocal()
-        try:
+        with session_scope() as db:
             create_run(db, manifest.to_dict())
-        finally:
-            db.close()
         _runs[run_id] = {
             "manifest": manifest,
             "status": coordinator.status.value,
@@ -334,11 +323,8 @@ async def run_simulation(
         )
 
     run_id = manifest.run_id
-    db = SessionLocal()
-    try:
+    with session_scope() as db:
         create_run(db, manifest.to_dict())
-    finally:
-        db.close()
     _runs[run_id] = {
         "manifest": manifest,
         "status": coordinator.status.value,
@@ -369,8 +355,7 @@ async def get_simulation(run_id: str) -> SimulationRunDetailResponse:
             port_availability=run.get("port_availability"),
         )
 
-    db = SessionLocal()
-    try:
+    with session_scope(commit=False) as db:
         run = get_run(db, run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="Run not found")
@@ -385,24 +370,19 @@ async def get_simulation(run_id: str) -> SimulationRunDetailResponse:
             manifest=manifest,
             dependency_evaluations=run.dependency_evaluations,
         )
-    finally:
-        db.close()
     return response
 
 
 @router.get("/", response_model=list[SimulationRunSummaryResponse])
 async def list_simulations() -> list[SimulationRunSummaryResponse]:
     """List all simulation runs."""
-    db = SessionLocal()
-    try:
-        runs = repo_list_runs(db)
-    finally:
-        db.close()
-    return [
-        SimulationRunSummaryResponse(
-            run_id=run.run_id,
-            status=run.status,
-            manifest_hash=run.manifest_hash,
-        )
-        for run in runs
-    ]
+    with session_scope(commit=False) as db:
+        # Build response models before rollback/close expires ORM attributes.
+        return [
+            SimulationRunSummaryResponse(
+                run_id=run.run_id,
+                status=run.status,
+                manifest_hash=run.manifest_hash,
+            )
+            for run in repo_list_runs(db)
+        ]
