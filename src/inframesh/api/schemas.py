@@ -258,14 +258,15 @@ class DependencyCreateRequest(InfraMeshBaseModel):
     """Request body for registering a cross-sector dependency.
 
     The explicit defaults preserve the legacy route contract while making
-    every field type-visible in OpenAPI. Port identifiers remain strings so
-    that existing clients can submit the values returned by ``/adapters``.
+    every field type-visible in OpenAPI. Port identifiers remain nullable so
+    that unknown-adapter errors keep their historical 404 precedence over
+    missing-port errors; the route still requires them for a successful run.
     """
 
     supplier_adapter: str = Field(..., min_length=1)
-    supplier_port_id: str = Field(..., min_length=1)
+    supplier_port_id: str | None = None
     consumer_adapter: str = Field(..., min_length=1)
-    consumer_port_id: str = Field(..., min_length=1)
+    consumer_port_id: str | None = None
     service_type: str = Field(default="power", min_length=1)
     unit: str = Field(default="kW", min_length=1)
     response_function: str = Field(default="proportional", min_length=1)
