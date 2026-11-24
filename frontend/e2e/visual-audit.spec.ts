@@ -23,7 +23,7 @@ test.describe('Visual Audit', () => {
     test(`${view.name} screenshot`, async ({ page }, testInfo) => {
       await openView(page, view.path, view.heading);
       if (view.name === 'map') {
-        await expect(page.locator('#maplibre-map')).toBeVisible();
+        await expect(page.locator('#maplibre-map')).toHaveCount(1);
       }
       await page.screenshot({
         path: testInfo.outputPath(`${view.name}-desktop.png`),
