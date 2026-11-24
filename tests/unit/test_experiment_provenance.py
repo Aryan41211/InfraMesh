@@ -138,6 +138,42 @@ def test_cli_writes_provenance_for_standard_run(
     )
 
 
+def test_cli_rerun_command_records_effective_arguments(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The artefact rerun command must reproduce the arguments actually used."""
+    monkeypatch.setattr(cli, "run_experiment", lambda config: _result())
+
+    exit_code = cli.main(
+        [
+            "--horizon-hours",
+            "4",
+            "--macro-step-minutes",
+            "45",
+            "--outage-hour",
+            "1",
+            "--repair-hour",
+            "3",
+            "--seed",
+            "7",
+            "--output",
+            str(tmp_path),
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(
+        (tmp_path / "experiment_report.json").read_text(encoding="utf-8")
+    )
+    command = report["provenance"]["rerun"]["command"]
+    assert "--horizon-hours 4" in command
+    assert "--macro-step-minutes 45" in command
+    assert "--outage-hour 1" in command
+    assert "--repair-hour 3" in command
+    assert "--seed 7" in command
+    assert f"--output {tmp_path}" in command
+
+
 def test_uncertainty_cli_writes_provenance(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
