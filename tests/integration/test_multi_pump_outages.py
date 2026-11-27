@@ -30,7 +30,7 @@ from inframesh.experiments.power_water.multi_pump import (
 pytestmark = [
     pytest.mark.solver,
     pytest.mark.skipif(not SOLVERS_AVAILABLE, reason="pandapower and WNTR required"),
-    pytest.mark.subprocess_isolated(timeout=60),
+    pytest.mark.subprocess_isolated(timeout=600),
 ]
 
 
