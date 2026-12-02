@@ -343,6 +343,14 @@ export function SimulationView() {
                     />
                   </div>
                 </div>
+                <div className="space-y-3">
+                  <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
+                    Experiment Provenance
+                  </h3>
+                  <div className="bg-slate-100 p-3 rounded-lg font-mono text-xs break-all max-h-64 overflow-y-auto">
+                    {JSON.stringify(runDetail.manifest, null, 2) || 'No manifest data available'}
+                  </div>
+                </div>
               </div>
             ) : null}
           </div>
