@@ -61,6 +61,13 @@ const expectedDetail = {
   service_history: [
     { simulation_time: 300, services: { 'water:pump': 0.9 } },
   ],
+  manifest: {
+    simulation_end_time: 3600,
+    manifest_hash: 'hash',
+    service_history: [
+      { simulation_time: 300, services: { 'water:pump': 0.9 } },
+    ],
+  },
 };
 
 describe('simulation detail adapter', () => {
@@ -89,6 +96,7 @@ describe('simulation detail adapter', () => {
       dependency_evaluations: 0,
       port_availability: {},
       service_history: [],
+      manifest: {},
     });
   });
 
