@@ -16,6 +16,7 @@ from inframesh.experiments.power_water.generic_fixtures import (
     BenchmarkSetup,
     PumpMapping,
 )
+from inframesh.simulation.event import EventType
 from inframesh.experiments.identity import (
     STATUS_COMPLETED,
     STATUS_FAILED,
@@ -434,6 +435,111 @@ def test_run_scenario_dispatches_single_domain_water() -> None:
         )
         assert result.is_successful is True
         mock_water.assert_called_once_with(setup=setup, config=config)
+
+
+@patch("inframesh.experiments.power_water.scenarios.run_coupled_scenario")
+@patch("inframesh.experiments.power_water.scenarios.datetime")
+def test_run_multi_asset_scenario_success(
+    mock_datetime,
+    mock_run_coupled,
+) -> None:
+    """run_multi_asset_scenario returns coupled-mode multi-asset disruption result."""
+    mock_datetime.now.return_value.isoformat.return_value = "2026-12-02T00:00:00+00:00"
+
+    mock_mode = SimpleNamespace(
+        power=SimpleNamespace(
+            mean_availability=0.6,
+            resilience_score=0.6,
+            cumulative_deficit=3000.0,
+            t90_seconds=None,
+        ),
+        water=SimpleNamespace(
+            mean_availability=0.5,
+            resilience_score=0.5,
+            cumulative_deficit=4000.0,
+            t90_seconds=None,
+        ),
+    )
+    mock_run_coupled.return_value = mock_mode
+
+    setup = _make_setup()
+    config = ExperimentConfig(
+        horizon_seconds=7200,
+        outage_time_seconds=3600,
+        repair_time_seconds=5400,
+        seed=7,
+    )
+    extra_disruptions = [
+        (
+            3600,
+            EventType.WATER_DISRUPTION,
+            "water",
+            "pump",
+            "335",
+        ),
+    ]
+    result = scenarios.run_multi_asset_scenario(
+        setup=setup,
+        config=config,
+        extra_disruptions=extra_disruptions,
+    )
+
+    assert result.is_successful
+    assert result.scenario_type == scenarios.ScenarioType.MULTI_ASSET_DISRUPTION
+    assert result.benchmark_id == "ieee-30-bus:wntr-net3"
+    assert result.mode_result is mock_mode
+    assert result.identity.execution_status == STATUS_COMPLETED
+    assert result.identity.scenario_id == "multi_asset_disruption"
+    assert result.identity.policy_id is None
+    assert result.identity.random_seed == 7
+    assert result.error is None
+
+    # run_coupled_scenario must be called with line_outage=True and extra events.
+    _, kwargs = mock_run_coupled.call_args
+    assert kwargs["line_outage"] is True
+    assert len(kwargs["extra_events"]) == 1
+
+
+@patch("inframesh.experiments.power_water.scenarios.run_coupled_scenario")
+@patch("inframesh.experiments.power_water.scenarios.datetime")
+def test_run_multi_asset_scenario_failure_records_error(
+    mock_datetime,
+    mock_run_coupled,
+) -> None:
+    """run_multi_asset_scenario records failure identity and error."""
+    mock_datetime.now.return_value.isoformat.return_value = "2026-12-02T00:00:00+00:00"
+    mock_run_coupled.side_effect = RuntimeError("multi-asset solver failed")
+
+    setup = _make_setup()
+    config = ExperimentConfig(
+        horizon_seconds=7200,
+        outage_time_seconds=3600,
+        repair_time_seconds=5400,
+        seed=7,
+    )
+    result = scenarios.run_multi_asset_scenario(setup=setup, config=config)
+
+    assert not result.is_successful
+    assert result.identity.execution_status == STATUS_FAILED
+    assert result.mode_result is None
+    assert "multi-asset solver failed" in result.error
+
+
+def test_run_scenario_dispatches_multi_asset() -> None:
+    """run_scenario dispatches multi_asset_disruption to the correct runner."""
+    setup = _make_setup()
+    config = ExperimentConfig()
+    with patch(
+        "inframesh.experiments.power_water.scenarios.run_multi_asset_scenario"
+    ) as mock_multi:
+        mock_multi.return_value = SimpleNamespace(is_successful=True)
+        result = scenarios.run_scenario(
+            scenarios.ScenarioType.MULTI_ASSET_DISRUPTION,
+            setup=setup,
+            config=config,
+        )
+        assert result.is_successful is True
+        mock_multi.assert_called_once_with(setup=setup, config=config)
 
 
 @patch("inframesh.experiments.power_water.scenarios.build_provenance")
