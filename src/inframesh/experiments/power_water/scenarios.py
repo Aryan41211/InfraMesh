@@ -1,0 +1,295 @@
+"""Controlled benchmark scenarios for Phase 11 research.
+
+Defines scenario types required by Phase 11 section 2 (Category A):
+
+* No-disruption control (all domains operational, full horizon)
+* Single-domain disruption (power-only, water-only)
+* Cross-domain disruption
+* Multi-asset disruption
+* Cascading failure (sequential multi-domain)
+* Recovery-enabled scenario
+
+Every scenario run records an :class:`ExperimentIdentity` (P11-B) so that
+comparisons are controlled, fair, and traceable to code, configuration,
+and inputs (Phase 11 section 3).
+
+No new solver infrastructure is introduced: all scenarios reuse the
+existing ``SimulationCoordinator``, domain adapters, and metrics modules.
+Historical artefacts are never overwritten: each run writes to its own
+output directory.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Optional
+
+from inframesh.experiments.power_water.config import ExperimentConfig
+from inframesh.experiments.power_water.generic_fixtures import BenchmarkSetup
+from inframesh.experiments.power_water.generic_runner import (
+    ModeResult,
+    run_coupled_scenario,
+)
+from inframesh.experiments.identity import (
+    ExperimentIdentity,
+    STATUS_COMPLETED,
+    STATUS_FAILED,
+    build_identity,
+    compute_artifact_hashes,
+)
+from inframesh.experiments.reproducibility import (
+    _stable_hash,
+    build_provenance,
+    current_git_sha,
+    write_provenance,
+)
+
+
+class ScenarioType(str, Enum):
+    """Types of controlled benchmark scenarios."""
+
+    NO_DISRUPTION_CONTROL = "no_disruption_control"
+    SINGLE_DOMAIN_POWER = "single_domain_power"
+    SINGLE_DOMAIN_WATER = "single_domain_water"
+    CROSS_DOMAIN_DISRUPTION = "cross_domain_disruption"
+    MULTI_ASSET_DISRUPTION = "multi_asset_disruption"
+    CASCADING_FAILURE = "cascading_failure"
+    RECOVERY_ENABLED = "recovery_enabled"
+
+
+def _benchmark_id(setup: BenchmarkSetup) -> str:
+    """Return a stable composite benchmark id for a setup."""
+    return f"{setup.power_benchmark.id}:{setup.water_benchmark.id}"
+
+
+def _config_hash(config: ExperimentConfig) -> str:
+    """Return the stable config hash for an experiment configuration."""
+    from dataclasses import asdict, is_dataclass
+
+    config_data = asdict(config) if is_dataclass(config) else config
+    return _stable_hash({"config": config_data, "inputs": {}})
+
+
+@dataclass(frozen=True)
+class ScenarioResult:
+    """Result of one controlled benchmark scenario run.
+
+    Attributes:
+        scenario_type: type of scenario that was run.
+        benchmark_id: stable composite benchmark identifier.
+        config: experiment configuration used for the run.
+        mode_result: the per-mode result from the coordinator run, or
+            ``None`` if the run failed before producing metrics.
+        identity: experiment identity (provenance, timestamps, status,
+            artifact hashes).
+        error: error message if the run failed, otherwise ``None``.
+    """
+
+    scenario_type: ScenarioType
+    benchmark_id: str
+    config: ExperimentConfig
+    mode_result: Optional[ModeResult]
+    identity: ExperimentIdentity
+    error: Optional[str] = None
+
+    @property
+    def is_successful(self) -> bool:
+        """True when the run completed successfully with no error."""
+        return (
+            self.identity.execution_status == STATUS_COMPLETED
+            and self.error is None
+        )
+
+
+def _build_control_identity(
+    *,
+    setup: BenchmarkSetup,
+    config: ExperimentConfig,
+    started_at_utc: str,
+    completed_at_utc: Optional[str],
+    code_revision: Optional[str],
+) -> ExperimentIdentity:
+    """Build the experiment identity for a control scenario run."""
+    return build_identity(
+        benchmark_id=_benchmark_id(setup),
+        scenario_id=ScenarioType.NO_DISRUPTION_CONTROL.value,
+        policy_id=None,
+        config_hash=_config_hash(config),
+        code_revision=code_revision,
+        random_seed=config.seed,
+        simulation_horizon_seconds=config.horizon_seconds,
+        started_at_utc=started_at_utc,
+        completed_at_utc=completed_at_utc,
+        execution_status=STATUS_COMPLETED if completed_at_utc else STATUS_FAILED,
+    )
+
+
+def run_control_scenario(
+    setup: BenchmarkSetup,
+    config: Optional[ExperimentConfig] = None,
+) -> ScenarioResult:
+    """Run a no-disruption control scenario.
+
+    All domains operate for the full horizon with no disruption events.
+    The pump coupling is registered but never triggered, so service
+    availability remains at 1.0 throughout. This establishes the baseline
+    (no loss) against which disruption scenarios are compared.
+
+    Args:
+        setup: benchmark setup defining networks and pump mappings.
+        config: experiment configuration. Defaults to
+            :class:`ExperimentConfig` (48 h horizon, 1 h macro step,
+            seed 42).
+
+    Returns:
+        A :class:`ScenarioResult` with the control run's ``ModeResult``
+        and experiment identity.
+
+    Raises:
+        ValueError: if the coupling cannot be built for the setup.
+    """
+    if config is None:
+        config = ExperimentConfig()
+
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    code_revision = current_git_sha()
+
+    try:
+        mode_result = run_coupled_scenario(
+            setup,
+            config=config,
+            line_outage=False,  # no disruption events: control baseline
+        )
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+    except Exception as exc:  # noqa: BLE001 - scenario boundary records failure
+        identity = _build_control_identity(
+            setup=setup,
+            config=config,
+            started_at_utc=started_at_utc,
+            completed_at_utc=None,
+            code_revision=code_revision,
+        )
+        return ScenarioResult(
+            scenario_type=ScenarioType.NO_DISRUPTION_CONTROL,
+            benchmark_id=_benchmark_id(setup),
+            config=config,
+            mode_result=None,
+            identity=identity,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+
+    identity = _build_control_identity(
+        setup=setup,
+        config=config,
+        started_at_utc=started_at_utc,
+        completed_at_utc=completed_at_utc,
+        code_revision=code_revision,
+    )
+
+    return ScenarioResult(
+        scenario_type=ScenarioType.NO_DISRUPTION_CONTROL,
+        benchmark_id=_benchmark_id(setup),
+        config=config,
+        mode_result=mode_result,
+        identity=identity,
+    )
+
+
+def run_scenario(
+    scenario_type: ScenarioType,
+    setup: BenchmarkSetup,
+    config: Optional[ExperimentConfig] = None,
+) -> ScenarioResult:
+    """Dispatch to the runner for the requested scenario type.
+
+    Args:
+        scenario_type: type of scenario to run.
+        setup: benchmark setup defining networks and pump mappings.
+        config: experiment configuration.
+
+    Returns:
+        A :class:`ScenarioResult` for the requested scenario.
+
+    Raises:
+        NotImplementedError: if the scenario type is not yet implemented.
+        ValueError: if the scenario configuration is invalid.
+    """
+    if scenario_type == ScenarioType.NO_DISRUPTION_CONTROL:
+        return run_control_scenario(setup=setup, config=config)
+
+    raise NotImplementedError(
+        f"Scenario type '{scenario_type.value}' is not yet implemented. "
+        f"Implemented: {ScenarioType.NO_DISRUPTION_CONTROL.value}."
+    )
+
+
+def write_scenario_artefacts(
+    result: ScenarioResult,
+    output_dir: str,
+) -> None:
+    """Write scenario run artefacts to the output directory.
+
+    Writes ``scenario_report.json`` (scenario identity, config, metrics)
+    and ``provenance.json`` (with experiment identity embedded). Artefact
+    content hashes are recorded in the report for traceability.
+
+    Args:
+        result: scenario result to persist.
+        output_dir: directory for generated run artefacts (gitignored).
+    """
+    import json
+    import os
+
+    os.makedirs(output_dir, exist_ok=True)
+
+    report = {
+        "scenario_type": result.scenario_type.value,
+        "benchmark_id": result.benchmark_id,
+        "config": {
+            "horizon_hours": result.config.horizon_hours,
+            "macro_step_minutes": result.config.macro_step_seconds / 60.0,
+            "outage_hour": result.config.outage_hour,
+            "repair_hour": result.config.repair_hour,
+            "seed": result.config.seed,
+        },
+        "identity": result.identity.to_dict(),
+        "is_successful": result.is_successful,
+    }
+
+    if result.mode_result is not None:
+        report["metrics"] = {
+            "power_mean_availability": result.mode_result.power.mean_availability,
+            "power_resilience_score": result.mode_result.power.resilience_score,
+            "power_cumulative_deficit": result.mode_result.power.cumulative_deficit,
+            "power_t90_seconds": result.mode_result.power.t90_seconds,
+            "water_mean_availability": result.mode_result.water.mean_availability,
+            "water_resilience_score": result.mode_result.water.resilience_score,
+            "water_cumulative_deficit": result.mode_result.water.cumulative_deficit,
+            "water_t90_seconds": result.mode_result.water.t90_seconds,
+        }
+
+    if result.error is not None:
+        report["error"] = result.error
+
+    report_path = os.path.join(output_dir, "scenario_report.json")
+    with open(report_path, "w", encoding="utf-8") as fh:
+        json.dump(report, fh, indent=2)
+
+    # Build provenance with the experiment identity embedded.
+    provenance = build_provenance(
+        config=result.config,
+        inputs={
+            "scenario_type": result.scenario_type.value,
+            "benchmark_id": result.benchmark_id,
+        },
+        identity=result.identity,
+    )
+    write_provenance(output_dir, provenance)
+
+    # Record artefact content hashes after all files are written.
+    artifact_hashes = compute_artifact_hashes(output_dir)
+    report["artifact_hashes"] = artifact_hashes
+    with open(report_path, "w", encoding="utf-8") as fh:
+        json.dump(report, fh, indent=2)
