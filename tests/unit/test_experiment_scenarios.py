@@ -542,6 +542,102 @@ def test_run_scenario_dispatches_multi_asset() -> None:
         mock_multi.assert_called_once_with(setup=setup, config=config)
 
 
+@patch("inframesh.experiments.power_water.scenarios.run_coupled_scenario")
+@patch("inframesh.experiments.power_water.scenarios.datetime")
+def test_run_cascading_failure_scenario_success(
+    mock_datetime,
+    mock_run_coupled,
+) -> None:
+    """run_cascading_failure_scenario returns coupled-mode cascade result."""
+    mock_datetime.now.return_value.isoformat.return_value = "2026-12-02T00:00:00+00:00"
+
+    mock_mode = SimpleNamespace(
+        power=SimpleNamespace(
+            mean_availability=0.5,
+            resilience_score=0.5,
+            cumulative_deficit=5000.0,
+            t90_seconds=None,
+        ),
+        water=SimpleNamespace(
+            mean_availability=0.4,
+            resilience_score=0.4,
+            cumulative_deficit=6000.0,
+            t90_seconds=None,
+        ),
+    )
+    mock_run_coupled.return_value = mock_mode
+
+    setup = _make_setup()
+    config = ExperimentConfig(
+        horizon_seconds=7200,
+        outage_time_seconds=3600,
+        repair_time_seconds=5400,
+        seed=7,
+    )
+    result = scenarios.run_cascading_failure_scenario(
+        setup=setup,
+        config=config,
+        cascade_delay_seconds=1800,
+    )
+
+    assert result.is_successful
+    assert result.scenario_type == scenarios.ScenarioType.CASCADING_FAILURE
+    assert result.benchmark_id == "ieee-30-bus:wntr-net3"
+    assert result.mode_result is mock_mode
+    assert result.identity.execution_status == STATUS_COMPLETED
+    assert result.identity.scenario_id == "cascading_failure"
+    assert result.identity.policy_id is None
+    assert result.identity.random_seed == 7
+    assert result.error is None
+
+    # run_coupled_scenario must be called with line_outage=True and extra events.
+    _, kwargs = mock_run_coupled.call_args
+    assert kwargs["line_outage"] is True
+    assert len(kwargs["extra_events"]) == 2  # secondary water disruption + repair
+
+
+@patch("inframesh.experiments.power_water.scenarios.run_coupled_scenario")
+@patch("inframesh.experiments.power_water.scenarios.datetime")
+def test_run_cascading_failure_scenario_failure_records_error(
+    mock_datetime,
+    mock_run_coupled,
+) -> None:
+    """run_cascading_failure_scenario records failure identity and error."""
+    mock_datetime.now.return_value.isoformat.return_value = "2026-12-02T00:00:00+00:00"
+    mock_run_coupled.side_effect = RuntimeError("cascade solver failed")
+
+    setup = _make_setup()
+    config = ExperimentConfig(
+        horizon_seconds=7200,
+        outage_time_seconds=3600,
+        repair_time_seconds=5400,
+        seed=7,
+    )
+    result = scenarios.run_cascading_failure_scenario(setup=setup, config=config)
+
+    assert not result.is_successful
+    assert result.identity.execution_status == STATUS_FAILED
+    assert result.mode_result is None
+    assert "cascade solver failed" in result.error
+
+
+def test_run_scenario_dispatches_cascading_failure() -> None:
+    """run_scenario dispatches cascading_failure to the correct runner."""
+    setup = _make_setup()
+    config = ExperimentConfig()
+    with patch(
+        "inframesh.experiments.power_water.scenarios.run_cascading_failure_scenario"
+    ) as mock_cascade:
+        mock_cascade.return_value = SimpleNamespace(is_successful=True)
+        result = scenarios.run_scenario(
+            scenarios.ScenarioType.CASCADING_FAILURE,
+            setup=setup,
+            config=config,
+        )
+        assert result.is_successful is True
+        mock_cascade.assert_called_once_with(setup=setup, config=config)
+
+
 @patch("inframesh.experiments.power_water.scenarios.build_provenance")
 @patch("inframesh.experiments.power_water.scenarios.compute_artifact_hashes")
 def test_write_scenario_artefacts_writes_files(
