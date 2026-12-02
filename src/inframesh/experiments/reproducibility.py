@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .identity import ExperimentIdentity, merge_identity_into_provenance
+
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -73,6 +75,7 @@ def build_provenance(
     environment: dict[str, str] | None = None,
     rerun_command: str | None = None,
     entry_point: str = "inframesh.experiments.power_water.cli:main",
+    identity: ExperimentIdentity | dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build deterministic, inspectable provenance for an experiment run.
 
@@ -80,9 +83,14 @@ def build_provenance(
     Git SHA and dirty flag describe the checkout used to produce the artefact;
     they are not a substitute for pinning dependencies or publishing the
     exact source tree.
+
+    When ``identity`` is provided, the experiment identity (benchmark ID,
+    scenario ID, policy ID, timestamps, execution status, artifact hashes)
+    is embedded under ``provenance["experiment_identity"]`` and its scalar
+    fields are promoted to top-level provenance keys.
     """
     config_data = asdict(config) if is_dataclass(config) else config
-    return {
+    provenance = {
         "schema_version": 1,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "git_sha": current_git_sha(),
@@ -113,6 +121,16 @@ def build_provenance(
         },
         "source_dataset_hashes": {},
     }
+
+    if identity is not None:
+        identity_obj = (
+            identity
+            if isinstance(identity, ExperimentIdentity)
+            else ExperimentIdentity(**identity)
+        )
+        provenance = merge_identity_into_provenance(provenance, identity_obj)
+
+    return provenance
 
 
 def write_provenance(output_dir: str | Path, provenance: dict[str, Any]) -> Path:
