@@ -279,6 +279,7 @@ export function adaptSimulationDetail(
     dependency_evaluations: response.dependency_evaluations ?? 0,
     port_availability: response.port_availability ?? {},
     service_history: serviceHistory,
+    manifest: manifest,
   };
 }
 
