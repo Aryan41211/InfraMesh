@@ -30,7 +30,9 @@ from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_fixtures import BenchmarkSetup
 from inframesh.experiments.power_water.generic_runner import (
     ModeResult,
+    _run_mode,
     run_coupled_scenario,
+    run_experiment,
 )
 from inframesh.experiments.identity import (
     ExperimentIdentity,
@@ -45,6 +47,7 @@ from inframesh.experiments.reproducibility import (
     current_git_sha,
     write_provenance,
 )
+from inframesh.simulation.event import EventType
 
 
 class ScenarioType(str, Enum):
@@ -197,6 +200,166 @@ def run_control_scenario(
     )
 
 
+def _build_single_domain_identity(
+    *,
+    setup: BenchmarkSetup,
+    config: ExperimentConfig,
+    scenario_id: str,
+    started_at_utc: str,
+    completed_at_utc: Optional[str],
+    code_revision: Optional[str],
+) -> ExperimentIdentity:
+    """Build the experiment identity for a single-domain scenario run."""
+    return build_identity(
+        benchmark_id=_benchmark_id(setup),
+        scenario_id=scenario_id,
+        policy_id=None,
+        config_hash=_config_hash(config),
+        code_revision=code_revision,
+        random_seed=config.seed,
+        simulation_horizon_seconds=config.horizon_seconds,
+        started_at_utc=started_at_utc,
+        completed_at_utc=completed_at_utc,
+        execution_status=STATUS_COMPLETED if completed_at_utc else STATUS_FAILED,
+    )
+
+
+def run_single_domain_power_scenario(
+    setup: BenchmarkSetup,
+    config: Optional[ExperimentConfig] = None,
+) -> ScenarioResult:
+    """Run a single-domain power disruption scenario.
+
+    Removes the configured power supply line (line outage) without any
+    cross-domain coupling, so water service is unaffected. This isolates
+    the power-domain degradation for comparison with cross-domain runs.
+
+    The isolated mode of :func:`run_experiment` is used: the power line
+    is removed at outage time and restored at repair time, but no pump
+    coupling is active, so water availability remains at 1.0.
+
+    Args:
+        setup: benchmark setup defining networks and pump mappings.
+        config: experiment configuration.
+
+    Returns:
+        A :class:`ScenarioResult` with the isolated-mode power disruption
+        result and experiment identity.
+    """
+    if config is None:
+        config = ExperimentConfig()
+
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    code_revision = current_git_sha()
+
+    try:
+        result = run_experiment(setup, config=config)
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        mode_result = result.isolated
+        error = None
+    except Exception as exc:  # noqa: BLE001 - scenario boundary records failure
+        completed_at_utc = None
+        mode_result = None
+        error = f"{type(exc).__name__}: {exc}"
+
+    identity = _build_single_domain_identity(
+        setup=setup,
+        config=config,
+        scenario_id=ScenarioType.SINGLE_DOMAIN_POWER.value,
+        started_at_utc=started_at_utc,
+        completed_at_utc=completed_at_utc,
+        code_revision=code_revision,
+    )
+
+    return ScenarioResult(
+        scenario_type=ScenarioType.SINGLE_DOMAIN_POWER,
+        benchmark_id=_benchmark_id(setup),
+        config=config,
+        mode_result=mode_result,
+        identity=identity,
+        error=error,
+    )
+
+
+def run_single_domain_water_scenario(
+    setup: BenchmarkSetup,
+    config: Optional[ExperimentConfig] = None,
+) -> ScenarioResult:
+    """Run a single-domain water disruption scenario.
+
+    Disrupts the configured water pump at outage time and restores it at
+    repair time, without any cross-domain coupling, so power service is
+    unaffected. This isolates the water-domain degradation for comparison
+    with cross-domain runs.
+
+    Runs in isolated mode (no coupling) with water disruption and repair
+    events scheduled on the water adapter.
+
+    Args:
+        setup: benchmark setup defining networks and pump mappings.
+        config: experiment configuration.
+
+    Returns:
+        A :class:`ScenarioResult` with the isolated-mode water disruption
+        result and experiment identity.
+    """
+    if config is None:
+        config = ExperimentConfig()
+
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    code_revision = current_git_sha()
+
+    try:
+        pump_label = (
+            setup.pump_mappings[0].pump_label if setup.pump_mappings else "335"
+        )
+        extra_events = [
+            (
+                config.outage_time_seconds,
+                EventType.WATER_DISRUPTION,
+                "water",
+                {"element_type": "pump", "element_key": pump_label},
+            ),
+            (
+                config.repair_time_seconds,
+                EventType.REPAIR_COMPLETE,
+                "water",
+                {"element_type": "pump", "element_key": pump_label},
+            ),
+        ]
+        mode_result = _run_mode(
+            config,
+            setup,
+            "isolated",
+            extra_events=extra_events,
+            line_outage=False,
+        )
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        error = None
+    except Exception as exc:  # noqa: BLE001 - scenario boundary records failure
+        completed_at_utc = None
+        mode_result = None
+        error = f"{type(exc).__name__}: {exc}"
+
+    identity = _build_single_domain_identity(
+        setup=setup,
+        config=config,
+        scenario_id=ScenarioType.SINGLE_DOMAIN_WATER.value,
+        started_at_utc=started_at_utc,
+        completed_at_utc=completed_at_utc,
+        code_revision=code_revision,
+    )
+
+    return ScenarioResult(
+        scenario_type=ScenarioType.SINGLE_DOMAIN_WATER,
+        benchmark_id=_benchmark_id(setup),
+        config=config,
+        mode_result=mode_result,
+        identity=identity,
+        error=error,
+    )
+
+
 def run_scenario(
     scenario_type: ScenarioType,
     setup: BenchmarkSetup,
@@ -218,10 +381,16 @@ def run_scenario(
     """
     if scenario_type == ScenarioType.NO_DISRUPTION_CONTROL:
         return run_control_scenario(setup=setup, config=config)
+    if scenario_type == ScenarioType.SINGLE_DOMAIN_POWER:
+        return run_single_domain_power_scenario(setup=setup, config=config)
+    if scenario_type == ScenarioType.SINGLE_DOMAIN_WATER:
+        return run_single_domain_water_scenario(setup=setup, config=config)
 
     raise NotImplementedError(
         f"Scenario type '{scenario_type.value}' is not yet implemented. "
-        f"Implemented: {ScenarioType.NO_DISRUPTION_CONTROL.value}."
+        f"Implemented: {ScenarioType.NO_DISRUPTION_CONTROL.value}, "
+        f"{ScenarioType.SINGLE_DOMAIN_POWER.value}, "
+        f"{ScenarioType.SINGLE_DOMAIN_WATER.value}."
     )
 
 
