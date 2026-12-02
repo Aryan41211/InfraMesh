@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -636,6 +636,147 @@ def test_run_scenario_dispatches_cascading_failure() -> None:
         )
         assert result.is_successful is True
         mock_cascade.assert_called_once_with(setup=setup, config=config)
+
+
+@patch("inframesh.experiments.power_water.scenarios.Scheduler")
+@patch("inframesh.experiments.power_water.scenarios.run_coupled_scenario")
+@patch("inframesh.experiments.power_water.scenarios.datetime")
+def test_run_recovery_enabled_scenario_success(
+    mock_datetime,
+    mock_run_coupled,
+    mock_scheduler_class,
+) -> None:
+    """run_recovery_enabled_scenario returns recovery result with baseline comparison."""
+    mock_datetime.now.return_value.isoformat.return_value = "2026-12-02T00:00:00+00:00"
+
+    baseline_mode = SimpleNamespace(
+        power=SimpleNamespace(
+            mean_availability=0.8,
+            resilience_score=0.8,
+            cumulative_deficit=3000.0,
+            t90_seconds=None,
+        ),
+        water=SimpleNamespace(
+            mean_availability=0.6,
+            resilience_score=0.6,
+            cumulative_deficit=4000.0,
+            t90_seconds=None,
+        ),
+    )
+    recovery_mode = SimpleNamespace(
+        power=SimpleNamespace(
+            mean_availability=0.85,
+            resilience_score=0.85,
+            cumulative_deficit=2500.0,
+            t90_seconds=None,
+        ),
+        water=SimpleNamespace(
+            mean_availability=0.75,
+            resilience_score=0.75,
+            cumulative_deficit=3000.0,
+            t90_seconds=None,
+        ),
+    )
+    mock_run_coupled.side_effect = [baseline_mode, recovery_mode]
+
+    # Mock the scheduler and its schedule result.
+    mock_scheduler = MagicMock()
+    mock_scheduler.schedule.return_value = SimpleNamespace(
+        policy_result=SimpleNamespace(
+            schedules=[
+                SimpleNamespace(
+                    task_id="repair:line_12",
+                    completion_time_hours=4.0,
+                ),
+                SimpleNamespace(
+                    task_id="repair:pump_335",
+                    completion_time_hours=6.0,
+                ),
+            ]
+        )
+    )
+    mock_scheduler_class.return_value = mock_scheduler
+
+    setup = _make_setup()
+    config = ExperimentConfig(
+        horizon_seconds=7200,
+        outage_time_seconds=3600,
+        repair_time_seconds=5400,
+        seed=7,
+    )
+    result = scenarios.run_recovery_enabled_scenario(
+        setup=setup,
+        config=config,
+        policy_type=scenarios.PolicyType.DEPENDENCY_AWARE,
+    )
+
+    assert result.is_successful
+    assert result.scenario_type == scenarios.ScenarioType.RECOVERY_ENABLED
+    assert result.benchmark_id == "ieee-30-bus:wntr-net3"
+    assert result.mode_result is recovery_mode
+    assert result.baseline_mode_result is baseline_mode
+    assert result.recovery_policy == "dependency_aware"
+    assert result.identity.execution_status == STATUS_COMPLETED
+    assert result.identity.scenario_id == "recovery_enabled"
+    assert result.identity.policy_id == "dependency_aware"
+    assert result.identity.random_seed == 7
+    assert result.error is None
+
+    # run_coupled_scenario called twice: baseline + recovery.
+    assert mock_run_coupled.call_count == 2
+    # Second call (recovery) must have extra_events (repair events).
+    _, kwargs = mock_run_coupled.call_args_list[1]
+    assert kwargs["line_outage"] is True
+    assert len(kwargs["extra_events"]) == 2  # line repair + pump repair
+
+    # Scheduler used with dependency_aware policy.
+    mock_scheduler_class.assert_called_once()
+    _, scheduler_kwargs = mock_scheduler_class.call_args
+    assert scheduler_kwargs["policy"].policy_type.value == "dependency_aware"
+    mock_scheduler.schedule.assert_called_once()
+
+
+@patch("inframesh.experiments.power_water.scenarios.run_coupled_scenario")
+@patch("inframesh.experiments.power_water.scenarios.datetime")
+def test_run_recovery_enabled_scenario_failure_records_error(
+    mock_datetime,
+    mock_run_coupled,
+) -> None:
+    """run_recovery_enabled_scenario records failure identity and error."""
+    mock_datetime.now.return_value.isoformat.return_value = "2026-12-02T00:00:00+00:00"
+    mock_run_coupled.side_effect = RuntimeError("recovery solver failed")
+
+    setup = _make_setup()
+    config = ExperimentConfig(
+        horizon_seconds=7200,
+        outage_time_seconds=3600,
+        repair_time_seconds=5400,
+        seed=7,
+    )
+    result = scenarios.run_recovery_enabled_scenario(setup=setup, config=config)
+
+    assert not result.is_successful
+    assert result.identity.execution_status == STATUS_FAILED
+    assert result.mode_result is None
+    assert result.baseline_mode_result is None
+    assert "recovery solver failed" in result.error
+
+
+def test_run_scenario_dispatches_recovery_enabled() -> None:
+    """run_scenario dispatches recovery_enabled to the correct runner."""
+    setup = _make_setup()
+    config = ExperimentConfig()
+    with patch(
+        "inframesh.experiments.power_water.scenarios.run_recovery_enabled_scenario"
+    ) as mock_recovery:
+        mock_recovery.return_value = SimpleNamespace(is_successful=True)
+        result = scenarios.run_scenario(
+            scenarios.ScenarioType.RECOVERY_ENABLED,
+            setup=setup,
+            config=config,
+        )
+        assert result.is_successful is True
+        mock_recovery.assert_called_once_with(setup=setup, config=config)
 
 
 @patch("inframesh.experiments.power_water.scenarios.build_provenance")
