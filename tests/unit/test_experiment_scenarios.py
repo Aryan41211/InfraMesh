@@ -272,10 +272,168 @@ def test_run_scenario_raises_for_unimplemented() -> None:
     config = ExperimentConfig()
     with pytest.raises(NotImplementedError):
         scenarios.run_scenario(
+            scenarios.ScenarioType.CROSS_DOMAIN_DISRUPTION,
+            setup=setup,
+            config=config,
+        )
+
+
+@patch("inframesh.experiments.power_water.scenarios.run_experiment")
+@patch("inframesh.experiments.power_water.scenarios.datetime")
+def test_run_single_domain_power_scenario_success(
+    mock_datetime,
+    mock_run_experiment,
+) -> None:
+    """run_single_domain_power_scenario returns isolated-mode power disruption result."""
+    mock_datetime.now.return_value.isoformat.return_value = "2026-12-02T00:00:00+00:00"
+
+    mock_result = SimpleNamespace(
+        isolated=SimpleNamespace(
+            power=SimpleNamespace(
+                mean_availability=0.85,
+                resilience_score=0.85,
+                cumulative_deficit=1000.0,
+                t90_seconds=None,
+            ),
+            water=SimpleNamespace(
+                mean_availability=1.0,
+                resilience_score=1.0,
+                cumulative_deficit=0.0,
+                t90_seconds=None,
+            ),
+        ),
+        coupled=SimpleNamespace(),
+    )
+    mock_run_experiment.return_value = mock_result
+
+    setup = _make_setup()
+    config = ExperimentConfig(
+        horizon_seconds=7200,
+        outage_time_seconds=3600,
+        repair_time_seconds=5400,
+        seed=7,
+    )
+    result = scenarios.run_single_domain_power_scenario(setup=setup, config=config)
+
+    assert result.is_successful
+    assert result.scenario_type == scenarios.ScenarioType.SINGLE_DOMAIN_POWER
+    assert result.benchmark_id == "ieee-30-bus:wntr-net3"
+    assert result.mode_result is mock_result.isolated
+    assert result.identity.execution_status == STATUS_COMPLETED
+    assert result.identity.scenario_id == "single_domain_power"
+    assert result.identity.policy_id is None
+    assert result.identity.random_seed == 7
+    assert result.error is None
+
+
+@patch("inframesh.experiments.power_water.scenarios._run_mode")
+@patch("inframesh.experiments.power_water.scenarios.datetime")
+def test_run_single_domain_water_scenario_success(
+    mock_datetime,
+    mock_run_mode,
+) -> None:
+    """run_single_domain_water_scenario returns isolated-mode water disruption result."""
+    mock_datetime.now.return_value.isoformat.return_value = "2026-12-02T00:00:00+00:00"
+
+    mock_mode = SimpleNamespace(
+        power=SimpleNamespace(
+            mean_availability=1.0,
+            resilience_score=1.0,
+            cumulative_deficit=0.0,
+            t90_seconds=None,
+        ),
+        water=SimpleNamespace(
+            mean_availability=0.7,
+            resilience_score=0.7,
+            cumulative_deficit=2000.0,
+            t90_seconds=None,
+        ),
+    )
+    mock_run_mode.return_value = mock_mode
+
+    setup = _make_setup()
+    config = ExperimentConfig(
+        horizon_seconds=7200,
+        outage_time_seconds=3600,
+        repair_time_seconds=5400,
+        seed=7,
+    )
+    result = scenarios.run_single_domain_water_scenario(setup=setup, config=config)
+
+    assert result.is_successful
+    assert result.scenario_type == scenarios.ScenarioType.SINGLE_DOMAIN_WATER
+    assert result.benchmark_id == "ieee-30-bus:wntr-net3"
+    assert result.mode_result is mock_mode
+    assert result.identity.execution_status == STATUS_COMPLETED
+    assert result.identity.scenario_id == "single_domain_water"
+    assert result.identity.policy_id is None
+    assert result.identity.random_seed == 7
+    assert result.error is None
+
+    # _run_mode must be called with isolated mode and no line outage.
+    args, kwargs = mock_run_mode.call_args
+    assert args[2] == "isolated"
+    assert kwargs["line_outage"] is False
+    assert len(kwargs["extra_events"]) == 2  # disruption + repair
+
+
+@patch("inframesh.experiments.power_water.scenarios.run_experiment")
+@patch("inframesh.experiments.power_water.scenarios.datetime")
+def test_run_single_domain_power_scenario_failure_records_error(
+    mock_datetime,
+    mock_run_experiment,
+) -> None:
+    """run_single_domain_power_scenario records failure identity and error."""
+    mock_datetime.now.return_value.isoformat.return_value = "2026-12-02T00:00:00+00:00"
+    mock_run_experiment.side_effect = RuntimeError("power solver failed")
+
+    setup = _make_setup()
+    config = ExperimentConfig(
+        horizon_seconds=7200,
+        outage_time_seconds=3600,
+        repair_time_seconds=5400,
+        seed=7,
+    )
+    result = scenarios.run_single_domain_power_scenario(setup=setup, config=config)
+
+    assert not result.is_successful
+    assert result.identity.execution_status == STATUS_FAILED
+    assert result.mode_result is None
+    assert "power solver failed" in result.error
+
+
+def test_run_scenario_dispatches_single_domain_power() -> None:
+    """run_scenario dispatches single_domain_power to the correct runner."""
+    setup = _make_setup()
+    config = ExperimentConfig()
+    with patch(
+        "inframesh.experiments.power_water.scenarios.run_single_domain_power_scenario"
+    ) as mock_power:
+        mock_power.return_value = SimpleNamespace(is_successful=True)
+        result = scenarios.run_scenario(
             scenarios.ScenarioType.SINGLE_DOMAIN_POWER,
             setup=setup,
             config=config,
         )
+        assert result.is_successful is True
+        mock_power.assert_called_once_with(setup=setup, config=config)
+
+
+def test_run_scenario_dispatches_single_domain_water() -> None:
+    """run_scenario dispatches single_domain_water to the correct runner."""
+    setup = _make_setup()
+    config = ExperimentConfig()
+    with patch(
+        "inframesh.experiments.power_water.scenarios.run_single_domain_water_scenario"
+    ) as mock_water:
+        mock_water.return_value = SimpleNamespace(is_successful=True)
+        result = scenarios.run_scenario(
+            scenarios.ScenarioType.SINGLE_DOMAIN_WATER,
+            setup=setup,
+            config=config,
+        )
+        assert result.is_successful is True
+        mock_water.assert_called_once_with(setup=setup, config=config)
 
 
 @patch("inframesh.experiments.power_water.scenarios.build_provenance")
