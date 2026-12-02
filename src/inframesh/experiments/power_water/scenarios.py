@@ -482,6 +482,101 @@ def run_multi_asset_scenario(
     )
 
 
+def run_cascading_failure_scenario(
+    setup: BenchmarkSetup,
+    config: Optional[ExperimentConfig] = None,
+    cascade_delay_seconds: float = 3600.0,
+) -> ScenarioResult:
+    """Run a cascading failure scenario with sequential multi-domain disruptions.
+
+    Models a true cascade: the primary power line outage occurs at outage
+    time, and a secondary water pump disruption occurs after
+    ``cascade_delay_seconds`` (simulating the cascade propagating to the
+    water domain and then compounding with an independent water failure).
+    Both are restored at repair time. Runs in coupled mode so cross-domain
+    effects are captured.
+
+    This scenario is required for RQ1 (how interdependent networks amplify
+    disruptions) and RQ2 (which dependency structures contribute most to
+    cascading service degradation). Unlike the multi-asset scenario where
+    all assets fail simultaneously, the cascading scenario introduces
+    sequential timing so that the cascade propagation can be observed.
+
+    Args:
+        setup: benchmark setup defining networks and pump mappings.
+        config: experiment configuration.
+        cascade_delay_seconds: delay between the primary power outage and
+            the secondary water disruption. Defaults to 1 hour.
+
+    Returns:
+        A :class:`ScenarioResult` with the coupled-mode cascading failure
+        result and experiment identity.
+    """
+    if config is None:
+        config = ExperimentConfig()
+
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    code_revision = current_git_sha()
+
+    try:
+        pump_label = (
+            setup.pump_mappings[0].pump_label if setup.pump_mappings else "335"
+        )
+        # Secondary water disruption after the cascade delay, and its
+        # repair at the same time as the power repair.
+        extra_events = [
+            _asset_disruption_event(
+                time_seconds=config.outage_time_seconds + cascade_delay_seconds,
+                event_type=EventType.WATER_DISRUPTION,
+                target_adapter="water",
+                element_type="pump",
+                element_key=pump_label,
+            ),
+            _asset_disruption_event(
+                time_seconds=config.repair_time_seconds,
+                event_type=EventType.REPAIR_COMPLETE,
+                target_adapter="water",
+                element_type="pump",
+                element_key=pump_label,
+            ),
+        ]
+
+        mode_result = run_coupled_scenario(
+            setup,
+            config=config,
+            line_outage=True,  # primary power line outage
+            extra_events=extra_events,  # secondary water disruption cascade
+        )
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        error = None
+    except Exception as exc:  # noqa: BLE001 - scenario boundary records failure
+        completed_at_utc = None
+        mode_result = None
+        error = f"{type(exc).__name__}: {exc}"
+
+    identity = build_identity(
+        benchmark_id=_benchmark_id(setup),
+        scenario_id=ScenarioType.CASCADING_FAILURE.value,
+        policy_id=None,
+        config_hash=_config_hash(config),
+        code_revision=code_revision,
+        random_seed=config.seed,
+        simulation_horizon_seconds=config.horizon_seconds,
+        started_at_utc=started_at_utc,
+        completed_at_utc=completed_at_utc,
+        execution_status=STATUS_COMPLETED if completed_at_utc else STATUS_FAILED,
+    )
+
+    return ScenarioResult(
+        scenario_type=ScenarioType.CASCADING_FAILURE,
+        benchmark_id=_benchmark_id(setup),
+        config=config,
+        mode_result=mode_result,
+        identity=identity,
+        error=error,
+    )
+
+
 def run_scenario(
     scenario_type: ScenarioType,
     setup: BenchmarkSetup,
@@ -509,13 +604,16 @@ def run_scenario(
         return run_single_domain_water_scenario(setup=setup, config=config)
     if scenario_type == ScenarioType.MULTI_ASSET_DISRUPTION:
         return run_multi_asset_scenario(setup=setup, config=config)
+    if scenario_type == ScenarioType.CASCADING_FAILURE:
+        return run_cascading_failure_scenario(setup=setup, config=config)
 
     raise NotImplementedError(
         f"Scenario type '{scenario_type.value}' is not yet implemented. "
         f"Implemented: {ScenarioType.NO_DISRUPTION_CONTROL.value}, "
         f"{ScenarioType.SINGLE_DOMAIN_POWER.value}, "
         f"{ScenarioType.SINGLE_DOMAIN_WATER.value}, "
-        f"{ScenarioType.MULTI_ASSET_DISRUPTION.value}."
+        f"{ScenarioType.MULTI_ASSET_DISRUPTION.value}, "
+        f"{ScenarioType.CASCADING_FAILURE.value}."
     )
 
 
