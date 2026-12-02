@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
 
+from inframesh.domain.ids import AssetId
 from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_fixtures import BenchmarkSetup
 from inframesh.experiments.power_water.generic_runner import (
@@ -47,6 +48,16 @@ from inframesh.experiments.reproducibility import (
     current_git_sha,
     write_provenance,
 )
+from inframesh.recovery.policy import (
+    CriticalityFirstPolicy,
+    DependencyAwarePolicy,
+    FIFOPolicy,
+    PolicyType,
+    ShortestDurationPolicy,
+)
+from inframesh.recovery.repair_resource import RepairResource, Skill
+from inframesh.recovery.repair_task import RepairTask
+from inframesh.recovery.scheduler import Scheduler
 from inframesh.simulation.event import EventType
 
 
@@ -96,6 +107,8 @@ class ScenarioResult:
     mode_result: Optional[ModeResult]
     identity: ExperimentIdentity
     error: Optional[str] = None
+    baseline_mode_result: Optional[ModeResult] = None
+    recovery_policy: Optional[str] = None
 
     @property
     def is_successful(self) -> bool:
@@ -577,6 +590,188 @@ def run_cascading_failure_scenario(
     )
 
 
+def run_recovery_enabled_scenario(
+    setup: BenchmarkSetup,
+    config: Optional[ExperimentConfig] = None,
+    policy_type: PolicyType = PolicyType.DEPENDENCY_AWARE,
+) -> ScenarioResult:
+    """Run a recovery-enabled simulation scenario.
+
+    Runs a disruption scenario with recovery: repair tasks are created
+    from disrupted assets, scheduled by the recovery scheduler, and repair
+    completion events are fed back into the simulation. Compares the
+    recovery-enabled result against the baseline (fixed repair time)
+    result.
+
+    This scenario is required for RQ3 (how recovery allocation policies
+    affect service restoration and cumulative service loss) and RQ4
+    (under what conditions dependency-aware recovery outperforms simpler
+    policies).
+
+    Args:
+        setup: benchmark setup defining networks and pump mappings.
+        config: experiment configuration.
+        policy_type: recovery policy to use for scheduling repairs.
+
+    Returns:
+        A :class:`ScenarioResult` with the recovery-enabled run's result
+        as ``mode_result``, the baseline (no recovery) result as
+        ``baseline_mode_result``, and the policy name as
+        ``recovery_policy``.
+    """
+    if config is None:
+        config = ExperimentConfig()
+
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    code_revision = current_git_sha()
+
+    try:
+        # Step 1: Run baseline disruption (fixed repair time, no recovery
+        # policy applied).
+        baseline_result = run_coupled_scenario(
+            setup,
+            config=config,
+            line_outage=True,
+        )
+
+        # Step 2: Create repair tasks from disrupted assets.
+        outage_hours = config.outage_time_seconds / 3600.0
+        repair_duration_hours = 2.0
+
+        pump_label = (
+            setup.pump_mappings[0].pump_label if setup.pump_mappings else "335"
+        )
+
+        task_line = RepairTask(
+            task_id=f"repair:line_{setup.line_index}",
+            asset_id=AssetId.from_source(
+                "pandapower:line", f"idx:{setup.line_index}"
+            ),
+            required_skill="electrical",
+            duration_hours=repair_duration_hours,
+            precedence_tasks=[],
+            asset_criticality=0.9,
+            failure_time_hours=outage_hours,
+        )
+        task_pump = RepairTask(
+            task_id=f"repair:pump_{pump_label}",
+            asset_id=AssetId.from_source("wntr:pump", pump_label),
+            required_skill="water",
+            duration_hours=repair_duration_hours,
+            precedence_tasks=[task_line.task_id],
+            asset_criticality=0.8,
+            failure_time_hours=outage_hours,
+        )
+
+        # Step 3: Run recovery scheduler to determine repair order/timing.
+        electrical_skill = Skill(name="electrical", proficiency=1.0)
+        water_skill = Skill(name="water", proficiency=1.0)
+        resources = [
+            RepairResource(
+                resource_id="crew:elec_1",
+                skill=electrical_skill,
+                depot_id="depot:main",
+            ),
+            RepairResource(
+                resource_id="crew:water_1",
+                skill=water_skill,
+                depot_id="depot:main",
+            ),
+        ]
+
+        policy_map = {
+            PolicyType.FIFO: FIFOPolicy(),
+            PolicyType.SHORTEST_DURATION: ShortestDurationPolicy(),
+            PolicyType.CRITICALITY_FIRST: CriticalityFirstPolicy(),
+            PolicyType.DEPENDENCY_AWARE: DependencyAwarePolicy(),
+        }
+        policy = policy_map[policy_type]
+
+        scheduler = Scheduler(
+            policy=policy,
+            resources=resources,
+            depot_distances_km={
+                "depot:main": {"depot:main": 0.0},
+            },
+        )
+        scheduler.add_task(task_line)
+        scheduler.add_task(task_pump)
+        schedule_result = scheduler.schedule()
+
+        # Step 4: Convert schedule to extra_events (repair completion at
+        # scheduler-determined times).
+        line_completion_hours = None
+        pump_completion_hours = None
+        for schedule_entry in schedule_result.policy_result.schedules:
+            if schedule_entry.task_id == task_line.task_id:
+                line_completion_hours = schedule_entry.completion_time_hours
+            elif schedule_entry.task_id == task_pump.task_id:
+                pump_completion_hours = schedule_entry.completion_time_hours
+
+        extra_events = []
+        if line_completion_hours is not None:
+            extra_events.append(
+                _asset_disruption_event(
+                    time_seconds=line_completion_hours * 3600.0,
+                    event_type=EventType.REPAIR_COMPLETE,
+                    target_adapter="power",
+                    element_type="line",
+                    element_key=str(setup.line_index),
+                )
+            )
+        if pump_completion_hours is not None:
+            extra_events.append(
+                _asset_disruption_event(
+                    time_seconds=pump_completion_hours * 3600.0,
+                    event_type=EventType.REPAIR_COMPLETE,
+                    target_adapter="water",
+                    element_type="pump",
+                    element_key=pump_label,
+                )
+            )
+
+        # Step 5: Run recovery-enabled simulation with scheduler-based
+        # repair events.
+        recovery_result = run_coupled_scenario(
+            setup,
+            config=config,
+            line_outage=True,
+            extra_events=extra_events,
+        )
+
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        error = None
+    except Exception as exc:  # noqa: BLE001 - scenario boundary records failure
+        completed_at_utc = None
+        baseline_result = None
+        recovery_result = None
+        error = f"{type(exc).__name__}: {exc}"
+
+    identity = build_identity(
+        benchmark_id=_benchmark_id(setup),
+        scenario_id=ScenarioType.RECOVERY_ENABLED.value,
+        policy_id=policy_type.value,
+        config_hash=_config_hash(config),
+        code_revision=code_revision,
+        random_seed=config.seed,
+        simulation_horizon_seconds=config.horizon_seconds,
+        started_at_utc=started_at_utc,
+        completed_at_utc=completed_at_utc,
+        execution_status=STATUS_COMPLETED if completed_at_utc else STATUS_FAILED,
+    )
+
+    return ScenarioResult(
+        scenario_type=ScenarioType.RECOVERY_ENABLED,
+        benchmark_id=_benchmark_id(setup),
+        config=config,
+        mode_result=recovery_result,
+        identity=identity,
+        error=error,
+        baseline_mode_result=baseline_result,
+        recovery_policy=policy_type.value,
+    )
+
+
 def run_scenario(
     scenario_type: ScenarioType,
     setup: BenchmarkSetup,
@@ -606,6 +801,8 @@ def run_scenario(
         return run_multi_asset_scenario(setup=setup, config=config)
     if scenario_type == ScenarioType.CASCADING_FAILURE:
         return run_cascading_failure_scenario(setup=setup, config=config)
+    if scenario_type == ScenarioType.RECOVERY_ENABLED:
+        return run_recovery_enabled_scenario(setup=setup, config=config)
 
     raise NotImplementedError(
         f"Scenario type '{scenario_type.value}' is not yet implemented. "
@@ -613,7 +810,8 @@ def run_scenario(
         f"{ScenarioType.SINGLE_DOMAIN_POWER.value}, "
         f"{ScenarioType.SINGLE_DOMAIN_WATER.value}, "
         f"{ScenarioType.MULTI_ASSET_DISRUPTION.value}, "
-        f"{ScenarioType.CASCADING_FAILURE.value}."
+        f"{ScenarioType.CASCADING_FAILURE.value}, "
+        f"{ScenarioType.RECOVERY_ENABLED.value}."
     )
 
 
