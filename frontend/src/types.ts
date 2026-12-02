@@ -138,6 +138,10 @@ export interface SimulationDetail {
   dependency_evaluations: number;
   port_availability: Record<string, number>;
   service_history: ServiceHistoryEntry[];
+  /** Full manifest record from the backend, including experiment identity
+   *  fields (benchmark_id, scenario_id, policy_id, config_hash, etc.) when
+   *  present. Used for experiment provenance inspection. */
+  manifest: Record<string, unknown>;
 }
 
 /** Map response from GET /api/v1/assets/map. */
