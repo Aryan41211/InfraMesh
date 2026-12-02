@@ -360,6 +360,128 @@ def run_single_domain_water_scenario(
     )
 
 
+def _asset_disruption_event(
+    *,
+    time_seconds: float,
+    event_type: EventType,
+    target_adapter: str,
+    element_type: str,
+    element_key: str,
+) -> tuple[float, EventType, str, dict]:
+    """Build one disruption/repair event tuple for extra_events.
+
+    Args:
+        time_seconds: simulation time at which the event occurs.
+        event_type: type of event (WATER_DISRUPTION, REPAIR_COMPLETE,
+            POWER_DISRUPTION).
+        target_adapter: adapter to receive the event ("power" or "water").
+        element_type: type of element ("line", "pump", "pipe").
+        element_key: identifier of the element (index or label).
+
+    Returns:
+        A tuple suitable for the ``extra_events`` parameter of
+        :func:`run_coupled_scenario`.
+    """
+    return (
+        time_seconds,
+        event_type,
+        target_adapter,
+        {"element_type": element_type, "element_key": element_key},
+    )
+
+
+def run_multi_asset_scenario(
+    setup: BenchmarkSetup,
+    config: Optional[ExperimentConfig] = None,
+    extra_disruptions: Optional[
+        list[tuple[float, EventType, str, str, str]]
+    ] = None,
+) -> ScenarioResult:
+    """Run a multi-asset disruption scenario.
+
+    Simultaneously disrupts multiple assets across domains: the configured
+    power supply line (line outage) plus any additional disruptions
+    supplied via ``extra_disruptions`` (e.g. a water pump disruption at the
+    same time). Runs in coupled mode so cross-domain effects are captured.
+
+    This scenario models the situation where multiple assets fail at once,
+    which is more severe than any single-domain disruption and is required
+    for RQ1 (cross-domain amplification) and RQ2 (dependency structure
+    contribution to cascading degradation).
+
+    Args:
+        setup: benchmark setup defining networks and pump mappings.
+        config: experiment configuration.
+        extra_disruptions: list of
+            ``(time_seconds, event_type, target_adapter, element_type,
+            element_key)`` tuples for additional simultaneous disruptions.
+
+    Returns:
+        A :class:`ScenarioResult` with the coupled-mode multi-asset
+        disruption result and experiment identity.
+    """
+    if config is None:
+        config = ExperimentConfig()
+
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    code_revision = current_git_sha()
+
+    try:
+        extra_events: list[tuple[float, EventType, str, dict]] = []
+        if extra_disruptions:
+            for (
+                time_seconds,
+                event_type,
+                target_adapter,
+                element_type,
+                element_key,
+            ) in extra_disruptions:
+                extra_events.append(
+                    _asset_disruption_event(
+                        time_seconds=time_seconds,
+                        event_type=event_type,
+                        target_adapter=target_adapter,
+                        element_type=element_type,
+                        element_key=element_key,
+                    )
+                )
+
+        mode_result = run_coupled_scenario(
+            setup,
+            config=config,
+            line_outage=True,  # power supply line outage
+            extra_events=extra_events,  # additional simultaneous disruptions
+        )
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        error = None
+    except Exception as exc:  # noqa: BLE001 - scenario boundary records failure
+        completed_at_utc = None
+        mode_result = None
+        error = f"{type(exc).__name__}: {exc}"
+
+    identity = build_identity(
+        benchmark_id=_benchmark_id(setup),
+        scenario_id=ScenarioType.MULTI_ASSET_DISRUPTION.value,
+        policy_id=None,
+        config_hash=_config_hash(config),
+        code_revision=code_revision,
+        random_seed=config.seed,
+        simulation_horizon_seconds=config.horizon_seconds,
+        started_at_utc=started_at_utc,
+        completed_at_utc=completed_at_utc,
+        execution_status=STATUS_COMPLETED if completed_at_utc else STATUS_FAILED,
+    )
+
+    return ScenarioResult(
+        scenario_type=ScenarioType.MULTI_ASSET_DISRUPTION,
+        benchmark_id=_benchmark_id(setup),
+        config=config,
+        mode_result=mode_result,
+        identity=identity,
+        error=error,
+    )
+
+
 def run_scenario(
     scenario_type: ScenarioType,
     setup: BenchmarkSetup,
@@ -385,12 +507,15 @@ def run_scenario(
         return run_single_domain_power_scenario(setup=setup, config=config)
     if scenario_type == ScenarioType.SINGLE_DOMAIN_WATER:
         return run_single_domain_water_scenario(setup=setup, config=config)
+    if scenario_type == ScenarioType.MULTI_ASSET_DISRUPTION:
+        return run_multi_asset_scenario(setup=setup, config=config)
 
     raise NotImplementedError(
         f"Scenario type '{scenario_type.value}' is not yet implemented. "
         f"Implemented: {ScenarioType.NO_DISRUPTION_CONTROL.value}, "
         f"{ScenarioType.SINGLE_DOMAIN_POWER.value}, "
-        f"{ScenarioType.SINGLE_DOMAIN_WATER.value}."
+        f"{ScenarioType.SINGLE_DOMAIN_WATER.value}, "
+        f"{ScenarioType.MULTI_ASSET_DISRUPTION.value}."
     )
 
 
