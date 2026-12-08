@@ -12,6 +12,7 @@ import pytest
 from inframesh.experiments.identity import (
     METRIC_VERSION,
     STATUS_COMPLETED,
+    STATUS_CREATED,
     STATUS_FAILED,
     STATUS_RUNNING,
     build_identity,
@@ -82,9 +83,19 @@ def test_identity_properties_reflect_terminal_state() -> None:
     assert not running.is_complete
     assert not running.is_successful
 
+    created = build_identity(**_make_identity(execution_status=STATUS_CREATED))
+    assert not created.is_complete
+    assert not created.is_successful
+
+
+def test_identity_accepts_unknown_seed() -> None:
+    """A non-deterministic/unknown seed is representable explicitly."""
+    identity = build_identity(**_make_identity(random_seed=None))
+    assert identity.random_seed is None
+
 
 def test_identity_rejects_invalid_execution_status() -> None:
-    """Only running, completed, and failed are valid statuses."""
+    """Only created, running, completed, and failed are valid statuses."""
     with pytest.raises(ValueError):
         build_identity(
             benchmark_id="ieee30-net3",
