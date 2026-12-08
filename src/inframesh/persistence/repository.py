@@ -51,13 +51,34 @@ def get_run(db: Session, run_id: str) -> Optional[SimulationRun]:
     return db.query(SimulationRun).filter(SimulationRun.run_id == run_id).first()
 
 
-def list_runs(db: Session) -> list[SimulationRun]:
-    """List all simulation runs, most recent first."""
-    return (
-        db.query(SimulationRun)
-        .order_by(SimulationRun.created_at_utc.desc())
-        .all()
-    )
+def list_runs(
+    db: Session,
+    *,
+    limit: Optional[int] = None,
+    offset: int = 0,
+) -> list[SimulationRun]:
+    """List simulation runs, most recent first.
+
+    Args:
+        db: active session.
+        limit: maximum rows to return. ``None`` preserves the historical
+            unbounded behaviour for internal callers; API callers pass a
+            bounded value.
+        offset: number of rows to skip.
+
+    Raises:
+        ValueError: if ``limit`` is not positive or ``offset`` is negative.
+    """
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be >= 1 when provided")
+    if offset < 0:
+        raise ValueError("offset must be >= 0")
+    query = db.query(SimulationRun).order_by(SimulationRun.created_at_utc.desc())
+    if offset:
+        query = query.offset(offset)
+    if limit is not None:
+        query = query.limit(limit)
+    return query.all()
 
 
 # ---------------------------------------------------------------------------
