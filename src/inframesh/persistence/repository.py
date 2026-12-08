@@ -18,7 +18,14 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from .database import SessionLocal
-from .models import AdapterRegistry, Asset, Scenario, SimulationRun
+from .models import (
+    AdapterRegistry,
+    Asset,
+    ExperimentRun,
+    ExperimentRunTransition,
+    Scenario,
+    SimulationRun,
+)
 
 
 def get_session() -> Session:
@@ -123,3 +130,143 @@ def get_adapter(db: Session, name: str) -> Optional[AdapterRegistry]:
 def list_adapters(db: Session) -> list[AdapterRegistry]:
     """List all registered adapters."""
     return db.query(AdapterRegistry).all()
+
+
+# ---------------------------------------------------------------------------
+# Canonical experiment run records (P11-R1)
+# ---------------------------------------------------------------------------
+
+# Lifecycle/result columns that may change after a run record is created.
+# Identity, control and reproducibility columns are deliberately excluded so
+# a status update can never silently rewrite run identity.
+EXPERIMENT_RUN_MUTABLE_FIELDS = frozenset(
+    {
+        "execution_status",
+        "completed_at_utc",
+        "failure_category",
+        "error_message",
+        "metric_results",
+        "service_curve_refs",
+        "artifact_hashes",
+        "manifest_hash",
+        "field_states",
+    }
+)
+
+
+def create_experiment_run(db: Session, run_data: dict[str, Any]) -> ExperimentRun:
+    """Create a canonical experiment run record.
+
+    The caller owns the transaction boundary; this function flushes only.
+    """
+    run = ExperimentRun(**run_data)
+    db.add(run)
+    db.flush()
+    db.refresh(run)
+    return run
+
+
+def get_experiment_run(db: Session, run_id: str) -> Optional[ExperimentRun]:
+    """Retrieve a canonical experiment run by stable ``run_id``."""
+    return (
+        db.query(ExperimentRun)
+        .filter(ExperimentRun.run_id == run_id)
+        .first()
+    )
+
+
+def list_experiment_runs(
+    db: Session,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+    status: Optional[str] = None,
+) -> list[ExperimentRun]:
+    """List canonical runs newest-first with bounded pagination.
+
+    ``limit`` is capped by the caller/API; this function enforces a positive
+    value so an accidental unbounded query is not possible.
+    """
+    if limit < 1:
+        raise ValueError("limit must be >= 1")
+    query = db.query(ExperimentRun)
+    if status is not None:
+        query = query.filter(ExperimentRun.execution_status == status)
+    return (
+        query.order_by(
+            ExperimentRun.created_at_utc.desc(),
+            ExperimentRun.run_id.desc(),
+        )
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+
+
+def count_experiment_runs(
+    db: Session, *, status: Optional[str] = None
+) -> int:
+    """Return the number of canonical run records (optionally by status)."""
+    query = db.query(ExperimentRun)
+    if status is not None:
+        query = query.filter(ExperimentRun.execution_status == status)
+    return query.count()
+
+
+def update_experiment_run(
+    db: Session, run_id: str, run_data: dict[str, Any]
+) -> Optional[ExperimentRun]:
+    """Apply lifecycle/result changes to an existing run record.
+
+    Only :data:`EXPERIMENT_RUN_MUTABLE_FIELDS` may be updated. Attempting to
+    change identity or control fields raises ``ValueError`` so identity is
+    immutable after registration.
+
+    Returns ``None`` when the run does not exist.
+    """
+    unknown = set(run_data) - EXPERIMENT_RUN_MUTABLE_FIELDS
+    if unknown:
+        raise ValueError(
+            "Cannot mutate immutable experiment-run fields: "
+            + ", ".join(sorted(unknown))
+        )
+    run = get_experiment_run(db, run_id)
+    if run is None:
+        return None
+    for name, value in run_data.items():
+        setattr(run, name, value)
+    db.flush()
+    db.refresh(run)
+    return run
+
+
+def append_experiment_run_transition(
+    db: Session,
+    *,
+    run_id: str,
+    from_status: Optional[str],
+    to_status: str,
+    reason: Optional[str] = None,
+) -> ExperimentRunTransition:
+    """Append one lifecycle transition (append-only audit trail)."""
+    transition = ExperimentRunTransition(
+        run_id=run_id,
+        from_status=from_status,
+        to_status=to_status,
+        reason=reason,
+    )
+    db.add(transition)
+    db.flush()
+    return transition
+
+
+def list_experiment_run_transitions(
+    db: Session, run_id: str
+) -> list[ExperimentRunTransition]:
+    """List lifecycle transitions for a run in occurrence order."""
+    return (
+        db.query(ExperimentRunTransition)
+        .filter(ExperimentRunTransition.run_id == run_id)
+        .order_by(ExperimentRunTransition.occurred_at_utc.asc())
+        .all()
+    )
