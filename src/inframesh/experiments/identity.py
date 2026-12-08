@@ -34,10 +34,15 @@ from typing import Any
 # Phase 11 experiments. Bumped whenever a metric definition changes.
 METRIC_VERSION = "1.0"
 
-# Terminal execution statuses.
+# Execution lifecycle statuses. ``created`` covers the window between
+# registering a run and starting execution; ``completed`` and ``failed`` are
+# terminal.
+STATUS_CREATED = "created"
 STATUS_RUNNING = "running"
 STATUS_COMPLETED = "completed"
 STATUS_FAILED = "failed"
+
+TERMINAL_STATUSES = frozenset({STATUS_COMPLETED, STATUS_FAILED})
 
 
 def _stable_hash(value: Any) -> str:
@@ -106,14 +111,15 @@ class ExperimentIdentity:
             or ``None`` for non-policy runs (e.g. ``"dependency_aware"``).
         config_hash: SHA-256 of the experiment configuration.
         code_revision: Git SHA of the code used to run the experiment.
-        random_seed: random seed used for the run.
+        random_seed: random seed used for the run, or ``None`` when the run
+            is non-deterministic or the seed is genuinely unknown.
         simulation_horizon_seconds: simulation horizon in seconds.
         metric_version: version of the metric definitions applied.
         started_at_utc: ISO-8601 UTC timestamp when the run started.
         completed_at_utc: ISO-8601 UTC timestamp when the run completed,
             or ``None`` while the run is still in progress.
-        execution_status: one of ``"running"``, ``"completed"``,
-            ``"failed"``.
+        execution_status: one of ``"created"``, ``"running"``,
+            ``"completed"``, ``"failed"``.
         artifact_hashes: mapping of artefact filename to SHA-256 content
             hash, computed after the run completes.
     """
@@ -123,7 +129,7 @@ class ExperimentIdentity:
     policy_id: str | None
     config_hash: str
     code_revision: str | None
-    random_seed: int
+    random_seed: int | None
     simulation_horizon_seconds: int
     metric_version: str
     started_at_utc: str
@@ -133,13 +139,15 @@ class ExperimentIdentity:
 
     def __post_init__(self) -> None:
         if self.execution_status not in (
+            STATUS_CREATED,
             STATUS_RUNNING,
             STATUS_COMPLETED,
             STATUS_FAILED,
         ):
             raise ValueError(
                 f"execution_status must be one of "
-                f"{STATUS_RUNNING!r}, {STATUS_COMPLETED!r}, {STATUS_FAILED!r}, "
+                f"{STATUS_CREATED!r}, {STATUS_RUNNING!r}, "
+                f"{STATUS_COMPLETED!r}, {STATUS_FAILED!r}, "
                 f"got {self.execution_status!r}"
             )
         if self.simulation_horizon_seconds <= 0:
@@ -159,10 +167,7 @@ class ExperimentIdentity:
     @property
     def is_complete(self) -> bool:
         """True when the run reached a terminal status."""
-        return self.execution_status in (
-            STATUS_COMPLETED,
-            STATUS_FAILED,
-        )
+        return self.execution_status in TERMINAL_STATUSES
 
     @property
     def is_successful(self) -> bool:
@@ -177,7 +182,7 @@ def build_identity(
     policy_id: str | None = None,
     config_hash: str,
     code_revision: str | None = None,
-    random_seed: int,
+    random_seed: int | None,
     simulation_horizon_seconds: int,
     metric_version: str = METRIC_VERSION,
     started_at_utc: str | None = None,
