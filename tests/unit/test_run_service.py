@@ -16,6 +16,7 @@ from inframesh.experiments.identity import (
 )
 from inframesh.experiments.run_record import ExperimentRunRecord
 from inframesh.experiments.run_service import (
+    build_run_record,
     complete_run,
     fail_run,
     get_run_lifecycle,
@@ -63,6 +64,27 @@ def _record(run_id: str = "run:service:1") -> ExperimentRunRecord:
         scenario_hash="scenario-hash",
         package_versions={"pytest": "8.0"},
     )
+
+
+def test_build_run_record_starts_created_with_explicit_states() -> None:
+    """The builder records a created run and labels unknown fields."""
+    record = build_run_record(
+        run_id="run:service:build",
+        benchmark_id="api:default",
+        scenario_id="scenario:default",
+        config_hash="a" * 64,
+        random_seed=None,
+        horizon_seconds=3600,
+        macro_step_seconds=300,
+        scenario_hash="api-run",
+    )
+
+    assert record.execution_status == STATUS_CREATED
+    assert record.run_id == "run:service:build"
+    assert record.horizon_seconds == 3600
+    assert record.field_states["random_seed"] == "unknown"
+    assert record.field_states["code_revision"] == "unknown"
+    assert record.field_states["completed_at_utc"] == "missing"
 
 
 def test_register_persists_created_run_and_transition(isolated_db) -> None:
