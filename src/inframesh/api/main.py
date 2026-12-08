@@ -22,7 +22,15 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
-from inframesh.api.routes import assets, conditions, scenarios, simulations, metrics, recovery
+from inframesh.api.routes import (
+    assets,
+    conditions,
+    experiments,
+    scenarios,
+    simulations,
+    metrics,
+    recovery,
+)
 from inframesh.api.schemas import HealthResponse, ReadyResponse, RootResponse
 from inframesh.persistence.bootstrap import database_is_ready, upgrade_database
 
@@ -116,6 +124,9 @@ app.include_router(
 )
 app.include_router(
     conditions.router, prefix="/api/v1/simulations", tags=["conditions"]
+)
+app.include_router(
+    experiments.router, prefix="/api/v1/experiments", tags=["experiments"]
 )
 app.include_router(metrics.router, prefix="/api/v1/metrics", tags=["metrics"])
 app.include_router(
