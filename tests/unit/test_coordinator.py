@@ -255,6 +255,17 @@ def test_run_with_no_adapters():
     assert manifest.scenario_hash == "test-scenario"
 
 
+def test_run_reuses_caller_supplied_run_id():
+    """A caller-supplied run_id is preserved so records and manifest agree."""
+    coordinator = SimulationCoordinator(
+        CoordinatorConfig(horizon_seconds=600, macro_step_seconds=300)
+    )
+    manifest = coordinator.run(scenario_hash="test-scenario", run_id="run:stable-42")
+
+    assert manifest.run_id == "run:stable-42"
+    assert coordinator.manifest().run_id == "run:stable-42"
+
+
 def test_run_with_adapters():
     """Run with registered adapters calls each adapter at macro boundaries."""
     coordinator = SimulationCoordinator(
