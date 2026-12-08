@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from sqlalchemy import DateTime, Float, Integer, JSON, String
+from sqlalchemy import Boolean, DateTime, Float, Integer, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -150,5 +150,115 @@ class AdapterRegistry(Base):
     status: Mapped[str] = mapped_column(String, nullable=False)
     port_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at_utc: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=_utc_now
+    )
+
+
+class ExperimentRun(Base):
+    """Canonical persistent evidence for one experiment run (P11-R1).
+
+    Mirrors :class:`inframesh.experiments.run_record.ExperimentRunRecord`.
+    Identity fields live alongside execution, reproducibility, result and
+    provenance metadata so a run remains inspectable across process restarts.
+    Large solver output stays on disk; this table stores hashes and
+    references only.
+    """
+
+    __tablename__ = "experiment_runs"
+
+    id: Mapped[str] = mapped_column(
+        String, primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    record_schema_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    run_id: Mapped[str] = mapped_column(
+        String, unique=True, index=True, nullable=False
+    )
+    campaign_id: Mapped[Optional[str]] = mapped_column(
+        String, index=True, nullable=True
+    )
+
+    # Identity
+    benchmark_id: Mapped[str] = mapped_column(String, nullable=False)
+    benchmark_version: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    scenario_id: Mapped[str] = mapped_column(String, nullable=False)
+    scenario_hash: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    policy_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    metric_version: Mapped[str] = mapped_column(String, nullable=False)
+
+    # Controls
+    config_hash: Mapped[str] = mapped_column(String, nullable=False)
+    code_revision: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    working_tree_dirty: Mapped[Optional[bool]] = mapped_column(
+        Boolean, nullable=True
+    )
+    random_seed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    horizon_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    macro_step_seconds: Mapped[Optional[int]] = mapped_column(
+        Integer, nullable=True
+    )
+    dependency_config_hash: Mapped[Optional[str]] = mapped_column(
+        String, nullable=True
+    )
+
+    # Inputs / reproducibility
+    resource_constraints_hash: Mapped[Optional[str]] = mapped_column(
+        String, nullable=True
+    )
+    input_dataset_hashes: Mapped[dict[str, Any]] = mapped_column(
+        JSON, nullable=False
+    )
+    solver_versions: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    package_versions: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+    # Execution
+    execution_status: Mapped[str] = mapped_column(
+        String, index=True, nullable=False
+    )
+    started_at_utc: Mapped[str] = mapped_column(String, nullable=False)
+    completed_at_utc: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    failure_category: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+
+    # Outputs
+    metric_results: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    service_curve_refs: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    artifact_hashes: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    manifest_hash: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+
+    # Provenance
+    rerun_command: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    entry_point: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    provenance_schema_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    model_schema_version: Mapped[str] = mapped_column(String, nullable=False)
+    provenance: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+    # Evidence/state bookkeeping
+    field_states: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    retry_of_run_id: Mapped[Optional[str]] = mapped_column(
+        String, index=True, nullable=True
+    )
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+    created_at_utc: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=_utc_now
+    )
+    updated_at_utc: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+
+class ExperimentRunTransition(Base):
+    """Append-only lifecycle transition for an experiment run."""
+
+    __tablename__ = "experiment_run_transitions"
+
+    id: Mapped[str] = mapped_column(
+        String, primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    run_id: Mapped[str] = mapped_column(String, index=True, nullable=False)
+    from_status: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    to_status: Mapped[str] = mapped_column(String, nullable=False)
+    reason: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    occurred_at_utc: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default=_utc_now
     )
