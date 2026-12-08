@@ -158,6 +158,10 @@ class SimulationCoordinator:
         self.event_records: list[dict[str, Any]] = []
         self._dependency_state_dirty: bool = False
         self._manifest: Optional[RunManifest] = None
+        # Optional caller-supplied stable run identifier. When set, the
+        # manifest reuses it so a persisted run record and its manifest share
+        # one identity across process restarts.
+        self._run_id: Optional[str] = None
         # Port availability registry: PortId -> availability fraction [0,1].
         # Initialized from adapter results and updated by dependency
         # propagation at each macro boundary.
@@ -285,6 +289,7 @@ class SimulationCoordinator:
         scenario_hash: str = "synthetic",
         *,
         resume_from_checkpoint: bool = False,
+        run_id: str | None = None,
     ) -> RunManifest:
         """Run the simulation from t0 to horizon.
 
@@ -294,12 +299,21 @@ class SimulationCoordinator:
         ``resume_from_checkpoint=True`` the restored clock, queue and event
         records are used instead of resetting to t0.
 
+        Args:
+            scenario_hash: scenario hash recorded on the run manifest.
+            resume_from_checkpoint: resume from restored coordinator state.
+            run_id: optional stable run identifier. When supplied, the
+                manifest reuses it so an externally persisted run record and
+                the manifest refer to the same run.
+
         Returns:
             RunManifest with the run result.
 
         Raises:
             RuntimeError: if a dependency cycle is detected.
         """
+        if run_id is not None:
+            self._run_id = run_id
         self.status = CoordinatorStatus.RUNNING
         self._last_error = None
         if not resume_from_checkpoint:
@@ -622,7 +636,7 @@ class SimulationCoordinator:
         config_hash = model_hash(self.config.__dict__)
 
         return RunManifest(
-            run_id=f"run:{uuid.uuid4()}",
+            run_id=self._run_id or f"run:{uuid.uuid4()}",
             scenario_id="scenario:default",
             scenario_version="1.0",
             scenario_hash=scenario_hash,
