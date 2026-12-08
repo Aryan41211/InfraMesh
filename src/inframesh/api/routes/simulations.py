@@ -7,7 +7,11 @@ before executing a coordinated simulation run.
 
 from __future__ import annotations
 
-from typing import Any
+from datetime import datetime, timezone
+import hashlib
+import json
+import uuid
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 
@@ -26,6 +30,14 @@ from inframesh.api.schemas import (
 from inframesh.domain.dependency import Dependency, DependencyResponse
 from inframesh.domain.ids import AssetId, DependencyId
 from inframesh.domain.units import KILOWATT, KILOPASCAL, UNITLESS
+from inframesh.experiments.reproducibility import build_provenance
+from inframesh.experiments.run_service import (
+    build_run_record,
+    complete_run,
+    fail_run,
+    register_run,
+    start_run,
+)
 from sqlalchemy.exc import IntegrityError
 from inframesh.persistence.database import session_scope
 from inframesh.persistence.repository import (
@@ -53,6 +65,98 @@ _ADAPTER_FACTORIES: dict[str, Any] = {
     "water": WaterAdapter,
     "transport": TransportAdapter,
 }
+
+
+def _config_hash(config: CoordinatorConfig) -> str:
+    """Stable content hash of the coordinator configuration inputs."""
+    payload = {
+        "horizon_seconds": config.horizon_seconds,
+        "macro_step_seconds": config.macro_step_seconds,
+        "seed": config.seed,
+        "enable_dependencies": config.enable_dependencies,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _build_provenance(config: CoordinatorConfig, inputs: dict[str, Any]) -> dict[str, Any]:
+    """Best-effort provenance for a simulation run.
+
+    Git/package probing is wrapped so a missing Git binary or slow probe
+    never blocks an API run; an empty provenance is still a valid record.
+    """
+    try:
+        return build_provenance(
+            config={
+                "horizon_seconds": config.horizon_seconds,
+                "macro_step_seconds": config.macro_step_seconds,
+                "seed": config.seed,
+                "enable_dependencies": config.enable_dependencies,
+            },
+            inputs=inputs,
+            rerun_command=None,
+            entry_point="inframesh.api.routes.simulations:run_simulation",
+        )
+    except Exception:
+        return {}
+
+
+def _register_and_start_run(
+    *,
+    run_id: str,
+    benchmark_id: str,
+    scenario_id: str,
+    config_hash: str,
+    random_seed: Optional[int],
+    horizon_seconds: int,
+    macro_step_seconds: int,
+    scenario_hash: str,
+    provenance: dict[str, Any],
+) -> None:
+    """Register a ``created`` run record and advance it to ``running``.
+
+    This is the durable identity anchor for a simulation run. It happens
+    before execution so the run is inspectable even if execution fails.
+    """
+    record = build_run_record(
+        run_id=run_id,
+        benchmark_id=benchmark_id,
+        scenario_id=scenario_id,
+        config_hash=config_hash,
+        random_seed=random_seed,
+        horizon_seconds=horizon_seconds,
+        macro_step_seconds=macro_step_seconds,
+        scenario_hash=scenario_hash,
+        provenance=provenance,
+    )
+    register_run(record)
+    start_run(run_id)
+
+
+def _finalize_run(
+    *,
+    run_id: str,
+    completed: bool,
+    completed_at_utc: str,
+    manifest_hash: str | None = None,
+    failure_category: str | None = None,
+    error_message: str | None = None,
+) -> None:
+    """Finalize a run record as completed or failed after execution."""
+    if completed:
+        complete_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            manifest_hash=manifest_hash,
+        )
+    else:
+        fail_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            failure_category=failure_category or "RuntimeError",
+            error_message=error_message or "execution failed",
+            manifest_hash=manifest_hash,
+        )
 
 
 @router.post("/adapters/{name}", response_model=AdapterRegistrationResponse)
@@ -242,11 +346,36 @@ async def add_dependency(payload: DependencyCreateRequest) -> DependencyRunRespo
     coordinator.register_adapter(consumer_adapter_name, consumer_adapter)
     coordinator.add_dependency(dep)
 
+    # Durable canonical record: register before execution so the run is
+    # inspectable even when execution fails. The stable run_id is shared
+    # with the manifest via coordinator.run(run_id=...).
+    run_id = f"run:{uuid.uuid4()}"
+    config = coordinator.config
+    config_hash = _config_hash(config)
+    provenance = _build_provenance(config, {"scenario_hash": "api-dependency-run"})
+    _register_and_start_run(
+        run_id=run_id,
+        benchmark_id="api:default",
+        scenario_id="scenario:default",
+        config_hash=config_hash,
+        random_seed=config.seed,
+        horizon_seconds=config.horizon_seconds,
+        macro_step_seconds=config.macro_step_seconds,
+        scenario_hash="api-dependency-run",
+        provenance=provenance,
+    )
     try:
-        manifest = coordinator.run(scenario_hash="api-dependency-run")
+        manifest = coordinator.run(scenario_hash="api-dependency-run", run_id=run_id)
     except RuntimeError as exc:
         manifest = coordinator.manifest()
-        run_id = manifest.run_id
+        _finalize_run(
+            run_id=run_id,
+            completed=False,
+            completed_at_utc=datetime.now(timezone.utc).isoformat(),
+            manifest_hash=manifest.manifest_hash(),
+            failure_category="RuntimeError",
+            error_message=str(exc),
+        )
         with session_scope() as db:
             create_run(db, manifest.to_dict())
         _runs[run_id] = {
@@ -258,7 +387,12 @@ async def add_dependency(payload: DependencyCreateRequest) -> DependencyRunRespo
             detail={"error": str(exc), "run_id": run_id},
         )
 
-    run_id = manifest.run_id
+    _finalize_run(
+        run_id=run_id,
+        completed=True,
+        completed_at_utc=datetime.now(timezone.utc).isoformat(),
+        manifest_hash=manifest.manifest_hash(),
+    )
     with session_scope() as db:
         create_run(db, manifest.to_dict())
     _runs[run_id] = {
@@ -306,11 +440,35 @@ async def run_simulation(
     for name, adapter in _adapters.items():
         coordinator.register_adapter(name, adapter)
 
+    # Durable canonical record: register before execution so the run is
+    # inspectable even when execution fails. The stable run_id is shared
+    # with the manifest via coordinator.run(run_id=...).
+    run_id = f"run:{uuid.uuid4()}"
+    config_hash = _config_hash(config)
+    provenance = _build_provenance(config, {"scenario_hash": "api-run"})
+    _register_and_start_run(
+        run_id=run_id,
+        benchmark_id="api:default",
+        scenario_id="scenario:default",
+        config_hash=config_hash,
+        random_seed=config.seed,
+        horizon_seconds=config.horizon_seconds,
+        macro_step_seconds=config.macro_step_seconds,
+        scenario_hash="api-run",
+        provenance=provenance,
+    )
     try:
-        manifest = coordinator.run(scenario_hash="api-run")
+        manifest = coordinator.run(scenario_hash="api-run", run_id=run_id)
     except RuntimeError as exc:
         manifest = coordinator.manifest()
-        run_id = manifest.run_id
+        _finalize_run(
+            run_id=run_id,
+            completed=False,
+            completed_at_utc=datetime.now(timezone.utc).isoformat(),
+            manifest_hash=manifest.manifest_hash(),
+            failure_category="RuntimeError",
+            error_message=str(exc),
+        )
         with session_scope() as db:
             create_run(db, manifest.to_dict())
         _runs[run_id] = {
@@ -322,7 +480,12 @@ async def run_simulation(
             detail={"error": str(exc), "run_id": run_id},
         )
 
-    run_id = manifest.run_id
+    _finalize_run(
+        run_id=run_id,
+        completed=True,
+        completed_at_utc=datetime.now(timezone.utc).isoformat(),
+        manifest_hash=manifest.manifest_hash(),
+    )
     with session_scope() as db:
         create_run(db, manifest.to_dict())
     _runs[run_id] = {
