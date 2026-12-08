@@ -347,6 +347,84 @@ class SimulationRunDetailResponse(InfraMeshBaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Canonical experiment run evidence (P11-R1)
+# ---------------------------------------------------------------------------
+
+
+class ExperimentRunSummaryResponse(InfraMeshBaseModel):
+    """One row in the canonical experiment-run list."""
+
+    run_id: str
+    benchmark_id: str
+    scenario_id: str
+    execution_status: str
+    started_at_utc: str
+    completed_at_utc: str | None = None
+    attempt: int = Field(ge=1)
+    retry_of_run_id: str | None = None
+
+
+class ExperimentRunListResponse(InfraMeshBaseModel):
+    """A bounded page of canonical experiment runs plus the total count."""
+
+    items: list[ExperimentRunSummaryResponse]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1)
+    offset: int = Field(ge=0)
+
+
+class ExperimentLifecycleEntryResponse(InfraMeshBaseModel):
+    """One append-only lifecycle transition."""
+
+    from_status: str | None = None
+    to_status: str
+    reason: str | None = None
+    occurred_at_utc: str
+
+
+class ExperimentLifecycleResponse(InfraMeshBaseModel):
+    """Full lifecycle history for one canonical experiment run."""
+
+    run_id: str
+    transitions: list[ExperimentLifecycleEntryResponse]
+
+
+class ExperimentRunResponse(InfraMeshBaseModel):
+    """Typed, JSON-safe view of a canonical experiment run record.
+
+    No ORM object is exposed: the route serialises
+    :meth:`ExperimentRunRecord.to_dict` into this model.
+    """
+
+    record_schema_version: int = Field(ge=1)
+    run_id: str
+    identity: dict[str, Any]
+    campaign_id: str | None = None
+    macro_step_seconds: int | None = Field(default=None, ge=1)
+    dependency_config_hash: str | None = None
+    benchmark_version: str | None = None
+    scenario_hash: str | None = None
+    resource_constraints_hash: str | None = None
+    input_dataset_hashes: dict[str, str]
+    solver_versions: dict[str, str]
+    package_versions: dict[str, str]
+    working_tree_dirty: bool | None = None
+    metric_results: dict[str, Any]
+    service_curve_refs: list[str]
+    manifest_hash: str | None = None
+    failure_category: str | None = None
+    error_message: str | None = None
+    rerun_command: str | None = None
+    entry_point: str | None = None
+    provenance_schema_version: int = Field(ge=1)
+    model_schema_version: str
+    provenance: dict[str, Any]
+    field_states: dict[str, str]
+    retry_of_run_id: str | None = None
+    attempt: int = Field(ge=1)
+
+
+# ---------------------------------------------------------------------------
 # Condition observability endpoints
 # ---------------------------------------------------------------------------
 
