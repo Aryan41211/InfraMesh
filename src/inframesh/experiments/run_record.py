@@ -380,6 +380,7 @@ class ExperimentRunRecord:
         metric_results: Optional[dict[str, Any]] = None,
         artifact_hashes: Optional[dict[str, str]] = None,
         manifest_hash: Optional[str] = None,
+        service_curve_refs: Optional[list[str]] = None,
     ) -> "ExperimentRunRecord":
         """Return a new record advanced to ``status``.
 
@@ -414,6 +415,11 @@ class ExperimentRunRecord:
             ),
             manifest_hash=(
                 self.manifest_hash if manifest_hash is None else manifest_hash
+            ),
+            service_curve_refs=(
+                self.service_curve_refs
+                if service_curve_refs is None
+                else list(service_curve_refs)
             ),
         )
 
