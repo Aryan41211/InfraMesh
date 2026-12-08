@@ -12,6 +12,7 @@ repository additionally refuses to mutate identity/control columns.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from inframesh.persistence.database import session_scope
@@ -25,8 +26,70 @@ from inframesh.persistence.repository import (
     update_experiment_run,
 )
 
-from .identity import STATUS_COMPLETED, STATUS_CREATED, STATUS_FAILED, STATUS_RUNNING
-from .run_record import ExperimentRunRecord
+from .identity import (
+    METRIC_VERSION,
+    STATUS_COMPLETED,
+    STATUS_CREATED,
+    STATUS_FAILED,
+    STATUS_RUNNING,
+    ExperimentIdentity,
+)
+from .run_record import RECORD_SCHEMA_VERSION, ExperimentRunRecord
+
+
+def build_run_record(
+    *,
+    run_id: str,
+    benchmark_id: str,
+    scenario_id: str,
+    config_hash: str,
+    random_seed: Optional[int],
+    horizon_seconds: int,
+    macro_step_seconds: Optional[int] = None,
+    scenario_hash: Optional[str] = None,
+    policy_id: Optional[str] = None,
+    code_revision: Optional[str] = None,
+    working_tree_dirty: Optional[bool] = None,
+    solver_versions: Optional[dict[str, str]] = None,
+    package_versions: Optional[dict[str, str]] = None,
+    provenance: Optional[dict[str, Any]] = None,
+    rerun_command: Optional[str] = None,
+    entry_point: Optional[str] = None,
+    started_at_utc: Optional[str] = None,
+) -> ExperimentRunRecord:
+    """Build a validated ``created`` record from caller-supplied identity.
+
+    This helper performs no Git probing or I/O: expensive provenance is
+    gathered by the caller and passed in. That keeps the API fast and the
+    builder deterministic in tests.
+    """
+    identity = ExperimentIdentity(
+        benchmark_id=benchmark_id,
+        scenario_id=scenario_id,
+        policy_id=policy_id,
+        config_hash=config_hash,
+        code_revision=code_revision,
+        random_seed=random_seed,
+        simulation_horizon_seconds=horizon_seconds,
+        metric_version=METRIC_VERSION,
+        started_at_utc=started_at_utc or datetime.now(timezone.utc).isoformat(),
+        completed_at_utc=None,
+        execution_status=STATUS_CREATED,
+        artifact_hashes={},
+    )
+    return ExperimentRunRecord(
+        identity=identity,
+        run_id=run_id,
+        record_schema_version=RECORD_SCHEMA_VERSION,
+        scenario_hash=scenario_hash,
+        macro_step_seconds=macro_step_seconds,
+        working_tree_dirty=working_tree_dirty,
+        solver_versions=dict(solver_versions or {}),
+        package_versions=dict(package_versions or {}),
+        provenance=dict(provenance or {}),
+        rerun_command=rerun_command,
+        entry_point=entry_point,
+    )
 
 
 def register_run(record: ExperimentRunRecord) -> ExperimentRunRecord:
