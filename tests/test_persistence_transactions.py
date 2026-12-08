@@ -81,3 +81,20 @@ def test_repository_flush_does_not_commit(isolated_db) -> None:
         db.rollback()
 
     assert _count_runs(isolated_db, "run:tx:flush-only") == 0
+
+
+def test_list_runs_supports_bounded_pagination(isolated_db) -> None:
+    """list_runs honours limit/offset and rejects invalid bounds."""
+    from inframesh.persistence.repository import list_runs
+
+    with session_scope() as db:
+        for run_id in ("run:page:0", "run:page:1", "run:page:2"):
+            create_run(db, _run_data(run_id))
+
+    with isolated_db() as db:
+        assert len(list_runs(db, limit=2)) == 2
+        assert len(list_runs(db, limit=2, offset=2)) == 1
+        with pytest.raises(ValueError):
+            list_runs(db, limit=0)
+        with pytest.raises(ValueError):
+            list_runs(db, offset=-1)
