@@ -568,6 +568,7 @@ class RecoveryScheduleEntryResponse(InfraMeshBaseModel):
 class RecoveryScheduleResponse(InfraMeshBaseModel):
     """Result of scheduling repair tasks with one policy."""
 
+    run_id: str | None = None
     policy_type: str
     makespan_hours: float
     total_downtime_hours: float
@@ -581,6 +582,7 @@ class RecoveryScheduleResponse(InfraMeshBaseModel):
 class RecoveryPolicyResultResponse(InfraMeshBaseModel):
     """Summary of one policy in a fair policy comparison."""
 
+    run_id: str | None = None
     makespan_hours: float
     total_downtime_hours: float
     resource_utilization: dict[str, float]

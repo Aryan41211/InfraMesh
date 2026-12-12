@@ -4,11 +4,20 @@ Endpoints for running repair-task scheduling with configurable recovery
 policies and for comparing multiple policies under identical resources.
 Request and response bodies are described by shared Pydantic schemas so the
 OpenAPI contract matches runtime validation.
+
+Every recovery scheduling and policy-comparison execution creates a
+canonical :class:`~inframesh.experiments.run_record.ExperimentRunRecord`
+via the shared experiment execution service, so recovery runs are durable
+and traceable across process restarts.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, Optional
+import uuid
+import hashlib
+import json
 
 from fastapi import APIRouter, HTTPException
 
@@ -22,6 +31,23 @@ from inframesh.api.schemas import (
     RepairTaskRequest,
 )
 from inframesh.domain.ids import AssetId
+from inframesh.experiments.identity import (
+    STATUS_COMPLETED,
+    STATUS_FAILED,
+    STATUS_CREATED,
+    build_identity,
+)
+from inframesh.experiments.reproducibility import (
+    build_provenance,
+    current_git_sha,
+)
+from inframesh.experiments.run_service import (
+    build_run_record,
+    complete_run,
+    fail_run,
+    register_run,
+    start_run,
+)
 from inframesh.recovery.policy import (
     DependencyAwarePolicy,
     CriticalityFirstPolicy,
@@ -40,6 +66,23 @@ _POLICY_FACTORIES: dict[str, Any] = {
     "criticality_first": CriticalityFirstPolicy,
     "dependency_aware": DependencyAwarePolicy,
 }
+
+
+def _config_hash(
+    policy_name: str,
+    tasks: list[RepairTask],
+    resources: list[RepairResource],
+    depot_distances: dict[str, dict[str, float]],
+) -> str:
+    """Return a deterministic SHA-256 of the recovery configuration."""
+    payload = {
+        "policy": policy_name,
+        "tasks": [t.to_dict() for t in tasks],
+        "resources": [r.to_dict() for r in resources],
+        "depot_distances": depot_distances,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _parse_resource(request: RepairResourceRequest) -> RepairResource:
@@ -81,7 +124,11 @@ def _rebuild_task(task: RepairTask) -> RepairTask:
 
 @router.post("/schedule", response_model=RecoveryScheduleResponse)
 async def schedule_recovery(payload: RecoveryScheduleRequest) -> RecoveryScheduleResponse:
-    """Schedule repair tasks using a single recovery policy."""
+    """Schedule repair tasks using a single recovery policy.
+
+    Creates a canonical experiment run record for the scheduling execution
+    so the run is durable and traceable across process restarts.
+    """
     policy_name = payload.policy
     if policy_name not in _POLICY_FACTORIES:
         raise HTTPException(
@@ -98,24 +145,97 @@ async def schedule_recovery(payload: RecoveryScheduleRequest) -> RecoverySchedul
     if not resources:
         raise HTTPException(status_code=400, detail="No resources provided.")
 
+    depot_distances = {
+        depot: dict(distances)
+        for depot, distances in payload.depot_distances_km.items()
+    }
+    config_hash = _config_hash(policy_name, tasks, resources, depot_distances)
+    code_revision = current_git_sha()
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    run_id = f"run:recovery:schedule:{uuid.uuid4()}"
+
+    provenance = build_provenance(
+        config={
+            "policy": policy_name,
+            "config_hash": config_hash,
+        },
+        inputs={
+            "tasks": [t.to_dict() for t in tasks],
+            "resources": [r.to_dict() for r in resources],
+            "depot_distances": depot_distances,
+        },
+        environment=None,
+        rerun_command=None,
+        entry_point="inframesh.api.routes.recovery:schedule_recovery",
+        identity=build_identity(
+            benchmark_id="api:recovery",
+            scenario_id=f"recovery:{policy_name}",
+            policy_id=policy_name,
+            config_hash=config_hash,
+            code_revision=code_revision,
+            random_seed=None,
+            simulation_horizon_seconds=0,
+            started_at_utc=started_at_utc,
+            execution_status=STATUS_CREATED,
+        ),
+    )
+
+    record = build_run_record(
+        run_id=run_id,
+        benchmark_id="api:recovery",
+        scenario_id=f"recovery:{policy_name}",
+        config_hash=config_hash,
+        random_seed=None,
+        horizon_seconds=0,
+        macro_step_seconds=None,
+        scenario_hash=None,
+        policy_id=policy_name,
+        code_revision=code_revision,
+        working_tree_dirty=None,
+        provenance=provenance,
+        entry_point="inframesh.api.routes.recovery:schedule_recovery",
+        started_at_utc=started_at_utc,
+    )
+
+    # Persist the created record and advance to running before execution.
+    register_run(record)
+    start_run(run_id)
+
     policy_cls = _POLICY_FACTORIES[policy_name]
     scheduler = Scheduler(
         policy=policy_cls(),
         resources=resources,
-        depot_distances_km={
-            depot: dict(distances)
-            for depot, distances in payload.depot_distances_km.items()
-        },
+        depot_distances_km=depot_distances,
     )
     for task in tasks:
         scheduler.add_task(task)
 
+    completed_at_utc: Optional[str] = None
     try:
         result = scheduler.schedule()
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
     except RuntimeError as exc:
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        fail_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            failure_category="SchedulerError",
+            error_message=str(exc),
+        )
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    complete_run(
+        run_id,
+        completed_at_utc=completed_at_utc,
+        metric_results={
+            "makespan_hours": result.makespan_hours,
+            "total_downtime_hours": result.total_downtime_hours,
+        },
+        artifact_hashes={},
+    )
+
     return RecoveryScheduleResponse(
+        run_id=run_id,
         policy_type=result.policy_type.value,
         makespan_hours=result.makespan_hours,
         total_downtime_hours=result.total_downtime_hours,
@@ -137,7 +257,12 @@ async def schedule_recovery(payload: RecoveryScheduleRequest) -> RecoverySchedul
 
 @router.post("/compare", response_model=RecoveryCompareResponse)
 async def compare_policies(payload: RecoveryCompareRequest) -> RecoveryCompareResponse:
-    """Run identical tasks with multiple recovery policies and compare them."""
+    """Run identical tasks with multiple recovery policies and compare them.
+
+    Each policy execution receives its own canonical experiment run record.
+    All runs share a campaign_id that preserves the comparison-group
+    relationship.
+    """
     tasks = [_parse_task(t) for t in payload.tasks]
     resources = [_parse_resource(r) for r in payload.resources]
 
@@ -151,6 +276,12 @@ async def compare_policies(payload: RecoveryCompareRequest) -> RecoveryCompareRe
         for depot, distances in payload.depot_distances_km.items()
     }
 
+    # Comparison-group identity shared by all policy runs in this comparison.
+    config_hash = _config_hash("comparison", tasks, resources, depot_distances)
+    campaign_id = f"campaign:recovery:{config_hash[:16]}"
+    code_revision = current_git_sha()
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+
     results: dict[str, RecoveryPolicyResultResponse] = {}
     for name in payload.policies:
         if name not in _POLICY_FACTORIES:
@@ -159,7 +290,58 @@ async def compare_policies(payload: RecoveryCompareRequest) -> RecoveryCompareRe
                 detail=f"Unknown policy '{name}'. Available: "
                 f"{', '.join(sorted(_POLICY_FACTORIES))}",
             )
+
+        run_id = f"run:recovery:compare:{name}:{uuid.uuid4()}"
         policy_cls = _POLICY_FACTORIES[name]
+
+        provenance = build_provenance(
+            config={
+                "policy": name,
+                "config_hash": config_hash,
+                "campaign_id": campaign_id,
+            },
+            inputs={
+                "tasks": [t.to_dict() for t in tasks],
+                "resources": [r.to_dict() for r in resources],
+                "depot_distances": depot_distances,
+            },
+            environment=None,
+            rerun_command=None,
+            entry_point="inframesh.api.routes.recovery:compare_policies",
+            identity=build_identity(
+                benchmark_id="api:recovery",
+                scenario_id=f"recovery:compare:{name}",
+                policy_id=name,
+                config_hash=config_hash,
+                code_revision=code_revision,
+                random_seed=None,
+                simulation_horizon_seconds=0,
+                started_at_utc=started_at_utc,
+                execution_status=STATUS_CREATED,
+            ),
+        )
+
+        record = build_run_record(
+            run_id=run_id,
+            benchmark_id="api:recovery",
+            scenario_id=f"recovery:compare:{name}",
+            config_hash=config_hash,
+            random_seed=None,
+            horizon_seconds=0,
+            macro_step_seconds=None,
+            scenario_hash=None,
+            policy_id=name,
+            code_revision=code_revision,
+            working_tree_dirty=None,
+            provenance=provenance,
+            entry_point="inframesh.api.routes.recovery:compare_policies",
+            started_at_utc=started_at_utc,
+        )
+
+        # Persist the created record and advance to running before execution.
+        register_run(record)
+        start_run(run_id)
+
         scheduler = Scheduler(
             policy=policy_cls(),
             resources=[_rebuild_resource(resource) for resource in resources],
@@ -167,11 +349,33 @@ async def compare_policies(payload: RecoveryCompareRequest) -> RecoveryCompareRe
         )
         for task in tasks:
             scheduler.add_task(_rebuild_task(task))
+
+        completed_at_utc: Optional[str] = None
         try:
             result = scheduler.schedule()
+            completed_at_utc = datetime.now(timezone.utc).isoformat()
         except RuntimeError as exc:
+            completed_at_utc = datetime.now(timezone.utc).isoformat()
+            fail_run(
+                run_id,
+                completed_at_utc=completed_at_utc,
+                failure_category="SchedulerError",
+                error_message=str(exc),
+            )
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        complete_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            metric_results={
+                "makespan_hours": result.makespan_hours,
+                "total_downtime_hours": result.total_downtime_hours,
+            },
+            artifact_hashes={},
+        )
+
         results[name] = RecoveryPolicyResultResponse(
+            run_id=run_id,
             makespan_hours=result.makespan_hours,
             total_downtime_hours=result.total_downtime_hours,
             resource_utilization=result.resource_utilization,
