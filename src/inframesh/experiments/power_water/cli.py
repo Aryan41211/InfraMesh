@@ -3,6 +3,10 @@
 Writes run artefacts to the gitignored ``outputs/power_water/`` directory
 and prints a numeric report to stdout. Generated results are never committed
 to the repository.
+
+Every CLI execution also creates a canonical :class:`~inframesh.experiments.run_record.ExperimentRunRecord`
+via the shared experiment execution service, so the run is durable and
+traceable across process restarts regardless of entry point.
 """
 
 from __future__ import annotations
@@ -11,13 +15,29 @@ import argparse
 import json
 import os
 import sys
+import uuid
+from datetime import datetime, timezone
 from typing import Optional
 
 from ..reproducibility import (
     build_provenance,
+    current_git_sha,
     python_environment_snapshot,
     write_dependency_lock_snapshot,
     write_provenance,
+)
+from ..identity import (
+    STATUS_FAILED,
+    STATUS_CREATED,
+    compute_artifact_hashes,
+    _stable_hash,
+)
+from ..run_service import (
+    build_run_record,
+    complete_run,
+    fail_run,
+    register_run,
+    start_run,
 )
 from .config import ExperimentConfig
 from .runner import ExperimentResult, run_experiment
@@ -126,6 +146,21 @@ def _build_rerun_command(args: argparse.Namespace) -> str:
             "--no-coupled" if args.no_coupled else "",
         ]
     ).replace("  ", " ").strip()
+
+
+def _config_hash(config: ExperimentConfig) -> str:
+    """Return a deterministic SHA-256 of the experiment configuration.
+
+    Volatile fields (timestamps, output directory) are excluded so that
+    semantically identical configurations produce the same hash.
+    """
+    from dataclasses import asdict, is_dataclass
+
+    config_data = asdict(config) if is_dataclass(config) else config
+    # Exclude volatile/runtime fields from the identity hash.
+    config_data.pop("output_dir", None)
+    config_data.pop("provenance", None)
+    return _stable_hash({"config": config_data, "inputs": {}})
 
 
 def _format_uncertainty_result(result: UncertaintyResult) -> str:
@@ -303,6 +338,110 @@ def _write_artefacts(
     write_dependency_lock_snapshot(output_dir)
 
 
+def _run_cli_experiment(
+    args: argparse.Namespace,
+) -> tuple[ExperimentResult, str]:
+    """Run the power->water experiment with canonical run-record persistence.
+
+    Creates one canonical :class:`ExperimentRunRecord` for the CLI execution,
+    persists lifecycle transitions (created -> running -> completed/failed),
+    associates generated artefacts, and returns the result together with the
+    stable run ID.
+
+    Returns:
+        Tuple of ``(ExperimentResult, run_id)``.
+    """
+    config = ExperimentConfig(
+        horizon_seconds=int(args.horizon_hours * 3600),
+        macro_step_seconds=int(args.macro_step_minutes * 60),
+        outage_time_seconds=int(args.outage_hour * 3600),
+        repair_time_seconds=int(args.repair_hour * 3600),
+        seed=args.seed,
+        output_dir=args.output,
+    )
+
+    run_id = f"run:cli:{uuid.uuid4()}"
+    benchmark_id = "ieee-30-bus:wntr-net3"
+    scenario_id = "power_water_cascade_coupled"
+    config_hash = _config_hash(config)
+    code_revision = current_git_sha()
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+
+    provenance = build_provenance(
+        config=config,
+        inputs={
+            "declared_provenance": config.provenance,
+            "input_benchmarks": ["IEEE 30-bus power", "Net3 water"],
+        },
+        environment=None,
+        rerun_command=_build_rerun_command(args),
+        entry_point="inframesh.experiments.power_water.cli:main",
+    )
+
+    record = build_run_record(
+        run_id=run_id,
+        benchmark_id=benchmark_id,
+        scenario_id=scenario_id,
+        config_hash=config_hash,
+        random_seed=config.seed,
+        horizon_seconds=config.horizon_seconds,
+        macro_step_seconds=config.macro_step_seconds,
+        scenario_hash=config.provenance,
+        policy_id=None,
+        code_revision=code_revision,
+        working_tree_dirty=None,
+        provenance=provenance,
+        rerun_command=_build_rerun_command(args),
+        entry_point="inframesh.experiments.power_water.cli:main",
+        started_at_utc=started_at_utc,
+    )
+
+    # Persist the created record and advance to running before execution.
+    register_run(record)
+    start_run(run_id)
+
+    completed_at_utc: Optional[str] = None
+    try:
+        result = run_experiment(config)
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+    except Exception as exc:  # pragma: no cover - CLI boundary
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        fail_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            failure_category="ExperimentError",
+            error_message=str(exc),
+        )
+        print(f"Experiment failed: {exc}", file=sys.stderr)
+        raise
+
+    # Write artefacts and compute their content hashes.
+    artifact_hashes: dict[str, str] = {}
+    if not args.no_coupled:
+        _write_artefacts(result, args.output, _build_rerun_command(args))
+        artifact_hashes = compute_artifact_hashes(args.output)
+
+    metric_results = {
+        "isolated_water_resilience": result.isolated.water.resilience_score,
+        "coupled_water_resilience": result.coupled.water.resilience_score,
+        "water_resilience_loss": result.water_resilience_loss,
+        "water_additional_deficit": result.water_additional_deficit,
+        "isolated_power_mean_service": result.isolated.power.mean_availability,
+        "coupled_power_mean_service": result.coupled.power.mean_availability,
+        "isolated_water_mean_service": result.isolated.water.mean_availability,
+        "coupled_water_mean_service": result.coupled.water.mean_availability,
+    }
+
+    complete_run(
+        run_id,
+        completed_at_utc=completed_at_utc,
+        artifact_hashes=artifact_hashes,
+        metric_results=metric_results,
+    )
+
+    return result, run_id
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     """CLI entry point.
 
@@ -314,52 +453,110 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.command == "uncertainty":
         return _run_uncertainty_cli(args)
 
-    config = ExperimentConfig(
-        horizon_seconds=int(args.horizon_hours * 3600),
-        macro_step_seconds=int(args.macro_step_minutes * 60),
-        outage_time_seconds=int(args.outage_hour * 3600),
-        repair_time_seconds=int(args.repair_hour * 3600),
-        seed=args.seed,
-        output_dir=args.output,
-    )
-
     try:
-        result = run_experiment(config)
+        result, run_id = _run_cli_experiment(args)
     except Exception as exc:  # pragma: no cover - CLI boundary
         print(f"Experiment failed: {exc}", file=sys.stderr)
         return 1
 
     print(_format_result(result))
+    print(f"\nRun ID: {run_id}")
 
     if not args.no_coupled:
-        _write_artefacts(result, args.output, _build_rerun_command(args))
-        print(f"\nArtefacts written to: {args.output}")
+        print(f"Artefacts written to: {args.output}")
 
     return 0
 
 
 def _run_uncertainty_cli(args: argparse.Namespace) -> int:
-    """Run the Monte Carlo uncertainty quantification CLI command."""
+    """Run the Monte Carlo uncertainty quantification CLI command.
+
+    Creates one canonical :class:`ExperimentRunRecord` for the UQ run so the
+    comparison group and individual trial results are durable and traceable.
+    """
     import os
     import json
 
-    # Build baseline config for reference case.
-    baseline = None
-    if not args.no_baseline:
-        baseline = ExperimentConfig(
-            horizon_seconds=48 * 3600,
-            outage_time_seconds=6 * 3600,
-            repair_time_seconds=30 * 3600,
-            seed=args.seed,
-        )
+    run_id = f"run:cli:uncertainty:{uuid.uuid4()}"
+    benchmark_id = "ieee-30-bus:wntr-net3"
+    scenario_id = "power_water_cascade_uncertainty"
+    config_hash = _stable_hash(
+        {
+            "config": {
+                "n_trials": args.samples,
+                "master_seed": args.seed,
+                "baseline_enabled": not args.no_baseline,
+            },
+            "inputs": {},
+        }
+    )
+    code_revision = current_git_sha()
+    started_at_utc = datetime.now(timezone.utc).isoformat()
 
+    provenance = build_provenance(
+        config={
+            "n_trials": args.samples,
+            "master_seed": args.seed,
+            "baseline_enabled": not args.no_baseline,
+        },
+        inputs={},
+        environment=None,
+        rerun_command=(
+            "python -m inframesh.experiments.power_water.cli uncertainty "
+            f"--samples {args.samples} --seed {args.seed} "
+            f"--output {args.output}"
+            + (" --no-baseline" if args.no_baseline else "")
+        ),
+        entry_point="inframesh.experiments.power_water.cli:main",
+    )
+
+    record = build_run_record(
+        run_id=run_id,
+        benchmark_id=benchmark_id,
+        scenario_id=scenario_id,
+        config_hash=config_hash,
+        random_seed=args.seed,
+        horizon_seconds=48 * 3600,
+        macro_step_seconds=3600,
+        scenario_hash=None,
+        policy_id=None,
+        code_revision=code_revision,
+        working_tree_dirty=None,
+        provenance=provenance,
+        rerun_command=None,
+        entry_point="inframesh.experiments.power_water.cli:main",
+        started_at_utc=started_at_utc,
+    )
+
+    register_run(record)
+    start_run(run_id)
+
+    completed_at_utc: Optional[str] = None
     try:
+        # Build baseline config for reference case.
+        baseline = None
+        if not args.no_baseline:
+            baseline = ExperimentConfig(
+                horizon_seconds=48 * 3600,
+                outage_time_seconds=6 * 3600,
+                repair_time_seconds=30 * 3600,
+                seed=args.seed,
+            )
+
         result = run_uncertainty_quantification(
             n_trials=args.samples,
             master_seed=args.seed,
             baseline_config=baseline,
         )
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
     except Exception as exc:  # pragma: no cover - CLI boundary
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        fail_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            failure_category="UncertaintyError",
+            error_message=str(exc),
+        )
         print(f"Uncertainty quantification failed: {exc}", file=sys.stderr)
         return 1
 
@@ -411,11 +608,11 @@ def _run_uncertainty_cli(args: argparse.Namespace) -> int:
         },
     }
 
-    no_baseline_flag = " --no-baseline" if args.no_baseline else ""
     rerun_command = (
         "python -m inframesh.experiments.power_water.cli uncertainty "
         f"--samples {args.samples} --seed {args.seed} "
-        f"--output {args.output}{no_baseline_flag}"
+        f"--output {args.output}"
+        + (" --no-baseline" if args.no_baseline else "")
     )
     provenance = build_provenance(
         config={
@@ -434,10 +631,36 @@ def _run_uncertainty_cli(args: argparse.Namespace) -> int:
     ) as fh:
         json.dump(report, fh, indent=2)
 
+    artifact_hashes = compute_artifact_hashes(args.output)
+
+    metric_results = {
+        "n_trials": result.n_trials,
+        "n_successful": result.n_successful,
+        "n_failed": result.n_failed,
+        "master_seed": result.master_seed,
+        "mean_water_resilience": result.mean_water_resilience,
+        "median_water_resilience": result.median_water_resilience,
+        "std_water_resilience": result.std_water_resilience,
+        "min_water_resilience": result.min_water_resilience,
+        "max_water_resilience": result.max_water_resilience,
+        "probability_below_0_5": result.probability_below_0_5,
+        "probability_below_0_9": result.probability_below_0_9,
+        "baseline_resilience": result.baseline_resilience,
+        "baseline_mean_service": result.baseline_mean_service,
+    }
+
+    complete_run(
+        run_id,
+        completed_at_utc=completed_at_utc,
+        artifact_hashes=artifact_hashes,
+        metric_results=metric_results,
+    )
+
     write_provenance(args.output, provenance)
     write_dependency_lock_snapshot(args.output)
 
     print(f"\nArtefacts written to: {args.output}")
+    print(f"\nRun ID: {run_id}")
     return 0
 
 
