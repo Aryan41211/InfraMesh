@@ -21,10 +21,11 @@ output directory.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
+import uuid
 
 from inframesh.domain.ids import AssetId
 from inframesh.experiments.power_water.config import ExperimentConfig
@@ -39,6 +40,7 @@ from inframesh.experiments.identity import (
     ExperimentIdentity,
     STATUS_COMPLETED,
     STATUS_FAILED,
+    STATUS_CREATED,
     build_identity,
     compute_artifact_hashes,
 )
@@ -47,6 +49,13 @@ from inframesh.experiments.reproducibility import (
     build_provenance,
     current_git_sha,
     write_provenance,
+)
+from inframesh.experiments.run_service import (
+    build_run_record,
+    complete_run,
+    fail_run,
+    register_run,
+    start_run,
 )
 from inframesh.recovery.policy import (
     CriticalityFirstPolicy,
@@ -109,6 +118,7 @@ class ScenarioResult:
     error: Optional[str] = None
     baseline_mode_result: Optional[ModeResult] = None
     recovery_policy: Optional[str] = None
+    run_id: Optional[str] = None
 
     @property
     def is_successful(self) -> bool:
@@ -772,6 +782,27 @@ def run_recovery_enabled_scenario(
     )
 
 
+def _validate_scenario_type(scenario_type: ScenarioType) -> None:
+    """Validate that the scenario type is implemented.
+
+    Raises:
+        NotImplementedError: if the scenario type is not yet implemented.
+    """
+    implemented = {
+        ScenarioType.NO_DISRUPTION_CONTROL,
+        ScenarioType.SINGLE_DOMAIN_POWER,
+        ScenarioType.SINGLE_DOMAIN_WATER,
+        ScenarioType.MULTI_ASSET_DISRUPTION,
+        ScenarioType.CASCADING_FAILURE,
+        ScenarioType.RECOVERY_ENABLED,
+    }
+    if scenario_type not in implemented:
+        raise NotImplementedError(
+            f"Scenario type '{scenario_type.value}' is not yet implemented. "
+            f"Implemented: {sorted(t.value for t in implemented)}."
+        )
+
+
 def run_scenario(
     scenario_type: ScenarioType,
     setup: BenchmarkSetup,
@@ -779,40 +810,190 @@ def run_scenario(
 ) -> ScenarioResult:
     """Dispatch to the runner for the requested scenario type.
 
+    Every scenario execution creates a canonical
+    :class:`~inframesh.experiments.run_record.ExperimentRunRecord` via the
+    shared experiment execution service, so benchmark scenario runs are
+    durable and traceable across process restarts.
+
     Args:
         scenario_type: type of scenario to run.
         setup: benchmark setup defining networks and pump mappings.
         config: experiment configuration.
 
     Returns:
-        A :class:`ScenarioResult` for the requested scenario.
+        A :class:`ScenarioResult` for the requested scenario, with the
+        canonical run_id set on the result.
 
     Raises:
         NotImplementedError: if the scenario type is not yet implemented.
         ValueError: if the scenario configuration is invalid.
     """
-    if scenario_type == ScenarioType.NO_DISRUPTION_CONTROL:
-        return run_control_scenario(setup=setup, config=config)
-    if scenario_type == ScenarioType.SINGLE_DOMAIN_POWER:
-        return run_single_domain_power_scenario(setup=setup, config=config)
-    if scenario_type == ScenarioType.SINGLE_DOMAIN_WATER:
-        return run_single_domain_water_scenario(setup=setup, config=config)
-    if scenario_type == ScenarioType.MULTI_ASSET_DISRUPTION:
-        return run_multi_asset_scenario(setup=setup, config=config)
-    if scenario_type == ScenarioType.CASCADING_FAILURE:
-        return run_cascading_failure_scenario(setup=setup, config=config)
-    if scenario_type == ScenarioType.RECOVERY_ENABLED:
-        return run_recovery_enabled_scenario(setup=setup, config=config)
+    if config is None:
+        config = ExperimentConfig()
 
-    raise NotImplementedError(
-        f"Scenario type '{scenario_type.value}' is not yet implemented. "
-        f"Implemented: {ScenarioType.NO_DISRUPTION_CONTROL.value}, "
-        f"{ScenarioType.SINGLE_DOMAIN_POWER.value}, "
-        f"{ScenarioType.SINGLE_DOMAIN_WATER.value}, "
-        f"{ScenarioType.MULTI_ASSET_DISRUPTION.value}, "
-        f"{ScenarioType.CASCADING_FAILURE.value}, "
-        f"{ScenarioType.RECOVERY_ENABLED.value}."
+    # Validate scenario type before creating any persistent record.
+    _validate_scenario_type(scenario_type)
+
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    code_revision = current_git_sha()
+    config_hash = _config_hash(config)
+    benchmark_id = _benchmark_id(setup)
+    scenario_id = scenario_type.value
+
+    run_id = f"run:benchmark:{scenario_id}:{uuid.uuid4()}"
+
+    provenance = build_provenance(
+        config={
+            "horizon_seconds": config.horizon_seconds,
+            "macro_step_seconds": config.macro_step_seconds,
+            "seed": config.seed,
+            "outage_time_seconds": config.outage_time_seconds,
+            "repair_time_seconds": config.repair_time_seconds,
+            "scenario_type": scenario_type.value,
+        },
+        inputs={
+            "benchmark_id": benchmark_id,
+            "scenario_id": scenario_id,
+        },
+        environment=None,
+        rerun_command=None,
+        entry_point=(
+            "inframesh.experiments.power_water.scenarios:run_scenario"
+        ),
+        identity=build_identity(
+            benchmark_id=benchmark_id,
+            scenario_id=scenario_id,
+            policy_id=None,
+            config_hash=config_hash,
+            code_revision=code_revision,
+            random_seed=config.seed,
+            simulation_horizon_seconds=config.horizon_seconds,
+            started_at_utc=started_at_utc,
+            execution_status=STATUS_CREATED,
+        ),
     )
+
+    record = build_run_record(
+        run_id=run_id,
+        benchmark_id=benchmark_id,
+        scenario_id=scenario_id,
+        config_hash=config_hash,
+        random_seed=config.seed,
+        horizon_seconds=config.horizon_seconds,
+        macro_step_seconds=config.macro_step_seconds,
+        scenario_hash=None,
+        policy_id=None,
+        code_revision=code_revision,
+        working_tree_dirty=None,
+        provenance=provenance,
+        entry_point=(
+            "inframesh.experiments.power_water.scenarios:run_scenario"
+        ),
+        started_at_utc=started_at_utc,
+    )
+
+    # Persist the created record and advance to running before execution.
+    register_run(record)
+    start_run(run_id)
+
+    completed_at_utc: Optional[str] = None
+    error: Optional[str] = None
+    result: Optional[ScenarioResult] = None
+
+    try:
+        if scenario_type == ScenarioType.NO_DISRUPTION_CONTROL:
+            result = run_control_scenario(setup=setup, config=config)
+        elif scenario_type == ScenarioType.SINGLE_DOMAIN_POWER:
+            result = run_single_domain_power_scenario(setup=setup, config=config)
+        elif scenario_type == ScenarioType.SINGLE_DOMAIN_WATER:
+            result = run_single_domain_water_scenario(setup=setup, config=config)
+        elif scenario_type == ScenarioType.MULTI_ASSET_DISRUPTION:
+            result = run_multi_asset_scenario(setup=setup, config=config)
+        elif scenario_type == ScenarioType.CASCADING_FAILURE:
+            result = run_cascading_failure_scenario(setup=setup, config=config)
+        elif scenario_type == ScenarioType.RECOVERY_ENABLED:
+            result = run_recovery_enabled_scenario(setup=setup, config=config)
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+    except Exception as exc:  # noqa: BLE001 - scenario boundary records failure
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        error = f"{type(exc).__name__}: {exc}"
+
+    # Persist completion or failure.
+    if error is not None:
+        fail_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            failure_category="ScenarioExecutionError",
+            error_message=error,
+        )
+    else:
+        assert result is not None
+        complete_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            metric_results={
+                "power_mean_availability": (
+                    getattr(result.mode_result, "power", None).mean_availability
+                    if getattr(result, "mode_result", None) is not None
+                    and getattr(result.mode_result, "power", None) is not None
+                    else None
+                ),
+                "water_mean_availability": (
+                    getattr(result.mode_result, "water", None).mean_availability
+                    if getattr(result, "mode_result", None) is not None
+                    and getattr(result.mode_result, "water", None) is not None
+                    else None
+                ),
+                "power_resilience_score": (
+                    getattr(result.mode_result, "power", None).resilience_score
+                    if getattr(result, "mode_result", None) is not None
+                    and getattr(result.mode_result, "power", None) is not None
+                    else None
+                ),
+                "water_resilience_score": (
+                    getattr(result.mode_result, "water", None).resilience_score
+                    if getattr(result, "mode_result", None) is not None
+                    and getattr(result.mode_result, "water", None) is not None
+                    else None
+                ),
+            },
+            artifact_hashes={},
+        )
+
+    # Attach the canonical run_id to the result for caller reference.
+    if result is not None:
+        from dataclasses import is_dataclass
+
+        if is_dataclass(result):
+            result = replace(result, run_id=run_id)
+        else:
+            result.run_id = run_id
+
+    if result is None:
+        # Build a minimal failed result.
+        identity = build_identity(
+            benchmark_id=benchmark_id,
+            scenario_id=scenario_id,
+            policy_id=None,
+            config_hash=config_hash,
+            code_revision=code_revision,
+            random_seed=config.seed,
+            simulation_horizon_seconds=config.horizon_seconds,
+            started_at_utc=started_at_utc,
+            completed_at_utc=completed_at_utc,
+            execution_status=STATUS_FAILED,
+        )
+        result = ScenarioResult(
+            scenario_type=scenario_type,
+            benchmark_id=benchmark_id,
+            config=config,
+            mode_result=None,
+            identity=identity,
+            error=error or "scenario execution failed",
+            run_id=run_id,
+        )
+
+    return result
 
 
 def write_scenario_artefacts(

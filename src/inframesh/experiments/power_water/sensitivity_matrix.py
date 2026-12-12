@@ -331,6 +331,7 @@ def run_resource_sensitivity(
 
         results[crew_count] = ControlledPolicyComparisonResult(
             scenario_name=scenario_name,
+            campaign_id=f"campaign:policy:{config_hash[:16]}",
             config_hash=config_hash,
             random_seed=random_seed,
             simulation_horizon_seconds=simulation_horizon_seconds,

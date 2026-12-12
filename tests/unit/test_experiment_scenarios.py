@@ -256,7 +256,15 @@ def test_run_scenario_dispatches_control() -> None:
     config = ExperimentConfig()
     with patch(
         "inframesh.experiments.power_water.scenarios.run_control_scenario"
-    ) as mock_control:
+    ) as mock_control, patch(
+        "inframesh.experiments.power_water.scenarios.register_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.start_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.complete_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.fail_run"
+    ):
         mock_control.return_value = SimpleNamespace(is_successful=True)
         result = scenarios.run_scenario(
             scenarios.ScenarioType.NO_DISRUPTION_CONTROL,
@@ -409,7 +417,15 @@ def test_run_scenario_dispatches_single_domain_power() -> None:
     config = ExperimentConfig()
     with patch(
         "inframesh.experiments.power_water.scenarios.run_single_domain_power_scenario"
-    ) as mock_power:
+    ) as mock_power, patch(
+        "inframesh.experiments.power_water.scenarios.register_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.start_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.complete_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.fail_run"
+    ):
         mock_power.return_value = SimpleNamespace(is_successful=True)
         result = scenarios.run_scenario(
             scenarios.ScenarioType.SINGLE_DOMAIN_POWER,
@@ -426,7 +442,15 @@ def test_run_scenario_dispatches_single_domain_water() -> None:
     config = ExperimentConfig()
     with patch(
         "inframesh.experiments.power_water.scenarios.run_single_domain_water_scenario"
-    ) as mock_water:
+    ) as mock_water, patch(
+        "inframesh.experiments.power_water.scenarios.register_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.start_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.complete_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.fail_run"
+    ):
         mock_water.return_value = SimpleNamespace(is_successful=True)
         result = scenarios.run_scenario(
             scenarios.ScenarioType.SINGLE_DOMAIN_WATER,
@@ -531,7 +555,15 @@ def test_run_scenario_dispatches_multi_asset() -> None:
     config = ExperimentConfig()
     with patch(
         "inframesh.experiments.power_water.scenarios.run_multi_asset_scenario"
-    ) as mock_multi:
+    ) as mock_multi, patch(
+        "inframesh.experiments.power_water.scenarios.register_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.start_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.complete_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.fail_run"
+    ):
         mock_multi.return_value = SimpleNamespace(is_successful=True)
         result = scenarios.run_scenario(
             scenarios.ScenarioType.MULTI_ASSET_DISRUPTION,
@@ -627,7 +659,15 @@ def test_run_scenario_dispatches_cascading_failure() -> None:
     config = ExperimentConfig()
     with patch(
         "inframesh.experiments.power_water.scenarios.run_cascading_failure_scenario"
-    ) as mock_cascade:
+    ) as mock_cascade, patch(
+        "inframesh.experiments.power_water.scenarios.register_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.start_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.complete_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.fail_run"
+    ):
         mock_cascade.return_value = SimpleNamespace(is_successful=True)
         result = scenarios.run_scenario(
             scenarios.ScenarioType.CASCADING_FAILURE,
@@ -768,7 +808,15 @@ def test_run_scenario_dispatches_recovery_enabled() -> None:
     config = ExperimentConfig()
     with patch(
         "inframesh.experiments.power_water.scenarios.run_recovery_enabled_scenario"
-    ) as mock_recovery:
+    ) as mock_recovery, patch(
+        "inframesh.experiments.power_water.scenarios.register_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.start_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.complete_run"
+    ), patch(
+        "inframesh.experiments.power_water.scenarios.fail_run"
+    ):
         mock_recovery.return_value = SimpleNamespace(is_successful=True)
         result = scenarios.run_scenario(
             scenarios.ScenarioType.RECOVERY_ENABLED,
