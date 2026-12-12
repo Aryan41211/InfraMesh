@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib.metadata
 import json
 import os
@@ -14,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .identity import ExperimentIdentity, merge_identity_into_provenance
+from .identity import ExperimentIdentity, merge_identity_into_provenance, stable_hash
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
@@ -40,11 +39,6 @@ def _git(*args: str) -> str | None:
     if result.returncode != 0:
         return None
     return result.stdout.strip()
-
-
-def _stable_hash(value: Any) -> str:
-    encoded = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
-    return hashlib.sha256(encoded).hexdigest()
 
 
 def _package_versions(names: tuple[str, ...]) -> dict[str, str]:
@@ -95,7 +89,7 @@ def build_provenance(
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "git_sha": current_git_sha(),
         "working_tree_dirty": working_tree_dirty(),
-        "config_hash": _stable_hash(
+        "config_hash": stable_hash(
             {
                 "config": config_data,
                 "inputs": inputs,

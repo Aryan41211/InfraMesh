@@ -26,6 +26,7 @@ from inframesh.experiments.identity import (
     STATUS_COMPLETED,
     STATUS_FAILED,
     build_identity,
+    stable_hash,
 )
 from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_fixtures import BenchmarkSetup
@@ -33,7 +34,6 @@ from inframesh.experiments.power_water.policy_comparison import (
     ControlledPolicyComparisonResult,
     PolicyRunResult,
     _policy_factories,
-    _stable_hash,
 )
 from inframesh.experiments.power_water.scenarios import (
     ScenarioResult,
@@ -126,7 +126,7 @@ def run_horizon_sensitivity(
                 benchmark_id=f"{setup.power_benchmark.id}:{setup.water_benchmark.id}",
                 scenario_id=ScenarioType.NO_DISRUPTION_CONTROL.value,
                 policy_id=None,
-                config_hash=_stable_hash(
+                config_hash=stable_hash(
                     {
                         "config": {
                             "horizon_seconds": horizon_seconds,
@@ -274,7 +274,7 @@ def run_resource_sensitivity(
     for crew_count in crew_counts:
         resources = _build_resources(crew_count)
 
-        config_hash = _stable_hash(
+        config_hash = stable_hash(
             {
                 "scenario_name": scenario_name,
                 "failure_time_hours": failure_time_hours,

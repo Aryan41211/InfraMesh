@@ -43,9 +43,9 @@ from inframesh.experiments.identity import (
     STATUS_CREATED,
     build_identity,
     compute_artifact_hashes,
+    stable_hash,
 )
 from inframesh.experiments.reproducibility import (
-    _stable_hash,
     build_provenance,
     current_git_sha,
     write_provenance,
@@ -92,7 +92,7 @@ def _config_hash(config: ExperimentConfig) -> str:
     from dataclasses import asdict, is_dataclass
 
     config_data = asdict(config) if is_dataclass(config) else config
-    return _stable_hash({"config": config_data, "inputs": {}})
+    return stable_hash({"config": config_data, "inputs": {}})
 
 
 @dataclass(frozen=True)

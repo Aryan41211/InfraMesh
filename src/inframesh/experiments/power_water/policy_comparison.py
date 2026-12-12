@@ -28,9 +28,9 @@ from inframesh.experiments.identity import (
     STATUS_CREATED,
     build_identity,
     compute_artifact_hashes,
+    stable_hash,
 )
 from inframesh.experiments.reproducibility import (
-    _stable_hash,
     build_provenance,
     current_git_sha,
     write_provenance,
@@ -424,7 +424,7 @@ def compare_policies_controlled(
         )
     )
 
-    config_hash = _stable_hash(
+    config_hash = stable_hash(
         {
             "scenario_name": scenario_name,
             "failure_time_hours": failure_time_hours,

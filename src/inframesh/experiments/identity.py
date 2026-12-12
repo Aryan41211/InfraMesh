@@ -45,8 +45,15 @@ STATUS_FAILED = "failed"
 TERMINAL_STATUSES = frozenset({STATUS_COMPLETED, STATUS_FAILED})
 
 
-def _stable_hash(value: Any) -> str:
-    """Return a deterministic SHA-256 hex digest of a JSON-serialisable value."""
+def stable_hash(value: Any) -> str:
+    """Return a deterministic SHA-256 hex digest of a JSON-serialisable value.
+
+    This is the single authoritative implementation of deterministic configuration
+    hashing used across all experiment execution pathways (CLI, API, scenario,
+    benchmark, and recovery-policy comparison). Serialization uses sorted keys and
+    compact separators so that semantically identical configurations always produce
+    the same hash.
+    """
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()
 

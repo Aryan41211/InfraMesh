@@ -30,7 +30,7 @@ from ..identity import (
     STATUS_FAILED,
     STATUS_CREATED,
     compute_artifact_hashes,
-    _stable_hash,
+    stable_hash,
 )
 from ..run_service import (
     build_run_record,
@@ -160,7 +160,7 @@ def _config_hash(config: ExperimentConfig) -> str:
     # Exclude volatile/runtime fields from the identity hash.
     config_data.pop("output_dir", None)
     config_data.pop("provenance", None)
-    return _stable_hash({"config": config_data, "inputs": {}})
+    return stable_hash({"config": config_data, "inputs": {}})
 
 
 def _format_uncertainty_result(result: UncertaintyResult) -> str:
@@ -480,7 +480,7 @@ def _run_uncertainty_cli(args: argparse.Namespace) -> int:
     run_id = f"run:cli:uncertainty:{uuid.uuid4()}"
     benchmark_id = "ieee-30-bus:wntr-net3"
     scenario_id = "power_water_cascade_uncertainty"
-    config_hash = _stable_hash(
+    config_hash = stable_hash(
         {
             "config": {
                 "n_trials": args.samples,

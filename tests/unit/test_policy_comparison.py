@@ -13,6 +13,7 @@ from inframesh.experiments.power_water import policy_comparison
 from inframesh.experiments.identity import (
     STATUS_COMPLETED,
     STATUS_FAILED,
+    stable_hash,
 )
 from inframesh.recovery.policy import PolicyType
 
@@ -65,13 +66,13 @@ def test_config_hash_is_stable_and_order_independent() -> None:
         "tasks": [{"a": 1}, {"b": 2}],
         "resources": [{"x": 1}],
     }
-    first = policy_comparison._stable_hash(payload)
-    second = policy_comparison._stable_hash(dict(payload))
+    first = stable_hash(payload)
+    second = stable_hash(dict(payload))
     assert first == second
     assert len(first) == 64
 
     # Different content produces a different hash.
-    changed = policy_comparison._stable_hash(
+    changed = stable_hash(
         {
             "scenario_name": "test",
             "failure_time_hours": 7.0,

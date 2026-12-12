@@ -29,7 +29,7 @@ from inframesh.experiments.identity import (
     STATUS_CREATED,
     build_identity,
     compute_artifact_hashes,
-    _stable_hash,
+    stable_hash,
 )
 from inframesh.experiments.reproducibility import (
     build_provenance,
@@ -74,7 +74,7 @@ def _config_hash(scenario: Scenario) -> str:
             for e in (scenario.events or [])
         ],
     }
-    return _stable_hash(payload)
+    return stable_hash(payload)
 
 
 def _build_provenance(
