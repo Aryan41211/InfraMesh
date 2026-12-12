@@ -67,8 +67,14 @@ class Scenario:
 
 @dataclass
 class ScenarioRun:
-    """Result of running a scenario (isolated or coupled)."""
+    """Result of running a scenario (isolated or coupled).
 
+    ``run_id`` is the canonical experiment run record identifier, so every
+    scenario execution is traceable to a durable :class:`ExperimentRunRecord`
+    regardless of entry point (API, CLI, or direct runner usage).
+    """
+
+    run_id: str
     scenario_id: str
     scenario_version: str
     run_mode: str  # "isolated" or "coupled"

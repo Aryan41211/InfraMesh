@@ -221,4 +221,5 @@ async def run_scenario(scenario_id: str) -> ScenarioRunResponse:
         cumulative_deficit=float(result.cumulative_deficit),
         events_processed=int(result.events_processed),
         run_hash=result.run_hash,
+        run_id=result.run_id,
     )

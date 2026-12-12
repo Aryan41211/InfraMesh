@@ -310,6 +310,7 @@ def test_runner_deterministic_comparison():
 def test_comparison_result_additional_deficit():
     """Additional deficit quantifies extra loss from coupling."""
     isolated = ScenarioRun(
+        run_id="run:scenario:isolated:test",
         scenario_id="scenario:test",
         scenario_version="1.0",
         run_mode="isolated",
@@ -322,6 +323,7 @@ def test_comparison_result_additional_deficit():
         run_hash="hash1",
     )
     coupled = ScenarioRun(
+        run_id="run:scenario:coupled:test",
         scenario_id="scenario:test",
         scenario_version="1.0",
         run_mode="coupled",

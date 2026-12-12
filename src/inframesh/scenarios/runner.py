@@ -7,15 +7,41 @@ Runs the same scenario in two modes:
 
 Produces a ComparisonResult with service deficits, T90, and cumulative
 deficit for each mode.
+
+Every scenario execution creates a canonical
+:class:`~inframesh.experiments.run_record.ExperimentRunRecord` via the
+shared experiment execution service, so scenario runs are durable and
+traceable across process restarts regardless of entry point.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Optional
+import uuid
 
 from inframesh.adapters.base import BaseAdapter
 from inframesh.domain.dependency import Dependency
+from inframesh.experiments.identity import (
+    STATUS_COMPLETED,
+    STATUS_FAILED,
+    STATUS_CREATED,
+    build_identity,
+    compute_artifact_hashes,
+    _stable_hash,
+)
+from inframesh.experiments.reproducibility import (
+    build_provenance,
+    current_git_sha,
+)
+from inframesh.experiments.run_service import (
+    build_run_record,
+    complete_run,
+    fail_run,
+    register_run,
+    start_run,
+)
 from inframesh.recovery.policy import RepairSchedule
 from inframesh.recovery.repair_task import RepairTask
 from inframesh.simulation.coordinator import (
@@ -25,6 +51,52 @@ from inframesh.simulation.coordinator import (
 
 from .scenario import Scenario, ScenarioRun
 from .scheduling import schedule_repair_schedules, schedule_scenario_events
+
+
+def _config_hash(scenario: Scenario) -> str:
+    """Return a deterministic SHA-256 of the scenario configuration."""
+    payload = {
+        "scenario_id": scenario.scenario_id,
+        "version": scenario.version,
+        "horizon_seconds": scenario.horizon_seconds,
+        "macro_step_seconds": scenario.macro_step_seconds,
+        "seed": scenario.seed,
+        "events": [
+            {
+                "event_id": e.event_id,
+                "simulation_time": e.simulation_time,
+                "event_type": e.event_type.value,
+                "target_asset_id": e.target_asset_id,
+                "target_port_id": e.target_port_id,
+                "parameters": e.parameters,
+                "provenance": e.provenance.value,
+            }
+            for e in (scenario.events or [])
+        ],
+    }
+    return _stable_hash(payload)
+
+
+def _build_provenance(
+    scenario: Scenario,
+    config_hash: str,
+    code_revision: Optional[str],
+    started_at_utc: str,
+) -> dict[str, Any]:
+    """Build provenance for a scenario run."""
+    return build_provenance(
+        config={
+            "scenario_id": scenario.scenario_id,
+            "version": scenario.version,
+            "horizon_seconds": scenario.horizon_seconds,
+            "macro_step_seconds": scenario.macro_step_seconds,
+            "seed": scenario.seed,
+        },
+        inputs={"events": [e.event_id for e in (scenario.events or [])]},
+        environment=None,
+        rerun_command=None,
+        entry_point="inframesh.scenarios.runner:ScenarioRunner",
+    )
 
 
 @dataclass
@@ -121,25 +193,67 @@ class ScenarioRunner:
 
         Each sector runs independently. Disruptions in one sector do
         not propagate to others.
+
+        Creates a canonical :class:`ExperimentRunRecord` for this execution.
         """
         scenario = self.scenarios[scenario_id]
-        coordinator = SimulationCoordinator(
-            CoordinatorConfig(
-                horizon_seconds=scenario.horizon_seconds,
-                macro_step_seconds=int(scenario.macro_step_seconds),
-                seed=scenario.seed,
-            )
+        config_hash = _config_hash(scenario)
+        code_revision = current_git_sha()
+        started_at_utc = datetime.now(timezone.utc).isoformat()
+
+        run_id = f"run:scenario:isolated:{uuid.uuid4()}"
+        provenance = _build_provenance(
+            scenario, config_hash, code_revision, started_at_utc
         )
 
-        # Register adapters without dependencies
-        for name, adapter in self.adapters.items():
-            coordinator.register_adapter(name, adapter)
+        record = build_run_record(
+            run_id=run_id,
+            benchmark_id="scenario:default",
+            scenario_id=scenario.scenario_id,
+            config_hash=config_hash,
+            random_seed=scenario.seed,
+            horizon_seconds=int(scenario.horizon_seconds),
+            macro_step_seconds=int(scenario.macro_step_seconds),
+            scenario_hash=scenario.scenario_hash(),
+            policy_id=None,
+            code_revision=code_revision,
+            working_tree_dirty=None,
+            provenance=provenance,
+            entry_point="inframesh.scenarios.runner:ScenarioRunner.run_isolated",
+            started_at_utc=started_at_utc,
+        )
+        register_run(record)
+        start_run(run_id)
 
-        # Scenario and recovery events are scheduled on the coordinator
-        # clock, not run by a second scenario event loop.
-        self._schedule_events(scenario, coordinator)
+        completed_at_utc: Optional[str] = None
+        try:
+            coordinator = SimulationCoordinator(
+                CoordinatorConfig(
+                    horizon_seconds=scenario.horizon_seconds,
+                    macro_step_seconds=int(scenario.macro_step_seconds),
+                    seed=scenario.seed,
+                )
+            )
 
-        manifest = coordinator.run(scenario_hash=scenario.scenario_hash())
+            # Register adapters without dependencies
+            for name, adapter in self.adapters.items():
+                coordinator.register_adapter(name, adapter)
+
+            # Scenario and recovery events are scheduled on the coordinator
+            # clock, not run by a second scenario event loop.
+            self._schedule_events(scenario, coordinator)
+
+            manifest = coordinator.run(scenario_hash=scenario.scenario_hash())
+            completed_at_utc = datetime.now(timezone.utc).isoformat()
+        except Exception as exc:
+            completed_at_utc = datetime.now(timezone.utc).isoformat()
+            fail_run(
+                run_id,
+                completed_at_utc=completed_at_utc,
+                failure_category="ScenarioExecutionError",
+                error_message=str(exc),
+            )
+            raise
 
         # Build port availabilities from adapter results
         port_availabilities: dict[str, float] = {}
@@ -155,7 +269,19 @@ class ScenarioRunner:
             for pid, avail in port_availabilities.items()
         }
 
+        complete_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            metric_results={
+                "cumulative_deficit": sum(service_deficits.values()),
+                "simulation_end_time": manifest.simulation_end_time,
+                "events_processed": coordinator.events_processed,
+            },
+            artifact_hashes={},
+        )
+
         return ScenarioRun(
+            run_id=run_id,
             scenario_id=scenario_id,
             scenario_version=scenario.version,
             run_mode="isolated",
@@ -173,27 +299,69 @@ class ScenarioRunner:
 
         Dependencies are evaluated, propagating disruptions across
         sectors.
+
+        Creates a canonical :class:`ExperimentRunRecord` for this execution.
         """
         scenario = self.scenarios[scenario_id]
-        coordinator = SimulationCoordinator(
-            CoordinatorConfig(
-                horizon_seconds=scenario.horizon_seconds,
-                macro_step_seconds=int(scenario.macro_step_seconds),
-                seed=scenario.seed,
-                enable_dependencies=True,
-            )
+        config_hash = _config_hash(scenario)
+        code_revision = current_git_sha()
+        started_at_utc = datetime.now(timezone.utc).isoformat()
+
+        run_id = f"run:scenario:coupled:{uuid.uuid4()}"
+        provenance = _build_provenance(
+            scenario, config_hash, code_revision, started_at_utc
         )
 
-        # Register adapters with dependencies
-        for name, adapter in self.adapters.items():
-            coordinator.register_adapter(name, adapter)
+        record = build_run_record(
+            run_id=run_id,
+            benchmark_id="scenario:default",
+            scenario_id=scenario.scenario_id,
+            config_hash=config_hash,
+            random_seed=scenario.seed,
+            horizon_seconds=int(scenario.horizon_seconds),
+            macro_step_seconds=int(scenario.macro_step_seconds),
+            scenario_hash=scenario.scenario_hash(),
+            policy_id=None,
+            code_revision=code_revision,
+            working_tree_dirty=None,
+            provenance=provenance,
+            entry_point="inframesh.scenarios.runner:ScenarioRunner.run_coupled",
+            started_at_utc=started_at_utc,
+        )
+        register_run(record)
+        start_run(run_id)
 
-        for dep in self.dependencies:
-            coordinator.add_dependency(dep)
+        completed_at_utc: Optional[str] = None
+        try:
+            coordinator = SimulationCoordinator(
+                CoordinatorConfig(
+                    horizon_seconds=scenario.horizon_seconds,
+                    macro_step_seconds=int(scenario.macro_step_seconds),
+                    seed=scenario.seed,
+                    enable_dependencies=True,
+                )
+            )
 
-        self._schedule_events(scenario, coordinator)
+            # Register adapters with dependencies
+            for name, adapter in self.adapters.items():
+                coordinator.register_adapter(name, adapter)
 
-        manifest = coordinator.run(scenario_hash=scenario.scenario_hash())
+            for dep in self.dependencies:
+                coordinator.add_dependency(dep)
+
+            self._schedule_events(scenario, coordinator)
+
+            manifest = coordinator.run(scenario_hash=scenario.scenario_hash())
+            completed_at_utc = datetime.now(timezone.utc).isoformat()
+        except Exception as exc:
+            completed_at_utc = datetime.now(timezone.utc).isoformat()
+            fail_run(
+                run_id,
+                completed_at_utc=completed_at_utc,
+                failure_category="ScenarioExecutionError",
+                error_message=str(exc),
+            )
+            raise
 
         # Build port availabilities from adapter results
         port_availabilities: dict[str, float] = {}
@@ -209,7 +377,19 @@ class ScenarioRunner:
             for pid, avail in port_availabilities.items()
         }
 
+        complete_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            metric_results={
+                "cumulative_deficit": sum(service_deficits.values()),
+                "simulation_end_time": manifest.simulation_end_time,
+                "events_processed": coordinator.events_processed,
+            },
+            artifact_hashes={},
+        )
+
         return ScenarioRun(
+            run_id=run_id,
             scenario_id=scenario_id,
             scenario_version=scenario.version,
             run_mode="coupled",

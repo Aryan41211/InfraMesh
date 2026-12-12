@@ -242,6 +242,7 @@ class ScenarioRunResponse(InfraMeshBaseModel):
     cumulative_deficit: float
     events_processed: int
     run_hash: str
+    run_id: str | None = None
 
 
 # ---------------------------------------------------------------------------
