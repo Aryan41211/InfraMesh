@@ -95,7 +95,15 @@ def test_compute_effect_size() -> None:
     "inframesh.experiments.power_water.policy_comparison.current_git_sha"
 )
 @patch("inframesh.experiments.power_water.policy_comparison.datetime")
+@patch("inframesh.experiments.power_water.policy_comparison.register_run")
+@patch("inframesh.experiments.power_water.policy_comparison.start_run")
+@patch("inframesh.experiments.power_water.policy_comparison.complete_run")
+@patch("inframesh.experiments.power_water.policy_comparison.fail_run")
 def test_compare_policies_controlled_runs_all_four(
+    mock_fail_run,
+    mock_complete_run,
+    mock_start_run,
+    mock_register_run,
     mock_datetime,
     mock_git_sha,
     mock_scheduler_class,
@@ -174,7 +182,15 @@ def test_compare_policies_controlled_runs_all_four(
     "inframesh.experiments.power_water.policy_comparison.current_git_sha"
 )
 @patch("inframesh.experiments.power_water.policy_comparison.datetime")
+@patch("inframesh.experiments.power_water.policy_comparison.register_run")
+@patch("inframesh.experiments.power_water.policy_comparison.start_run")
+@patch("inframesh.experiments.power_water.policy_comparison.complete_run")
+@patch("inframesh.experiments.power_water.policy_comparison.fail_run")
 def test_compare_policies_controlled_records_failure(
+    mock_fail_run,
+    mock_complete_run,
+    mock_start_run,
+    mock_register_run,
     mock_datetime,
     mock_git_sha,
     mock_scheduler_class,
@@ -197,7 +213,8 @@ def test_compare_policies_controlled_records_failure(
     assert not fifo_run.is_successful
     assert fifo_run.identity.execution_status == STATUS_FAILED
     assert "scheduler deadlock" in fifo_run.error
-    assert fifo_run.identity.completed_at_utc is None
+    # Failed runs record a completion timestamp when persisted via fail_run.
+    assert fifo_run.identity.completed_at_utc is not None
 
 
 @patch("inframesh.experiments.power_water.policy_comparison.Scheduler")
@@ -205,7 +222,15 @@ def test_compare_policies_controlled_records_failure(
     "inframesh.experiments.power_water.policy_comparison.current_git_sha"
 )
 @patch("inframesh.experiments.power_water.policy_comparison.datetime")
+@patch("inframesh.experiments.power_water.policy_comparison.register_run")
+@patch("inframesh.experiments.power_water.policy_comparison.start_run")
+@patch("inframesh.experiments.power_water.policy_comparison.complete_run")
+@patch("inframesh.experiments.power_water.policy_comparison.fail_run")
 def test_compare_policies_controlled_fresh_copies_per_policy(
+    mock_fail_run,
+    mock_complete_run,
+    mock_start_run,
+    mock_register_run,
     mock_datetime,
     mock_git_sha,
     mock_scheduler_class,
@@ -294,6 +319,10 @@ def build_identity_for_test(status: str) -> ExperimentIdentity:
     "inframesh.experiments.power_water.policy_comparison.current_git_sha"
 )
 @patch("inframesh.experiments.power_water.policy_comparison.datetime")
+@patch("inframesh.experiments.power_water.policy_comparison.register_run")
+@patch("inframesh.experiments.power_water.policy_comparison.start_run")
+@patch("inframesh.experiments.power_water.policy_comparison.complete_run")
+@patch("inframesh.experiments.power_water.policy_comparison.fail_run")
 @patch(
     "inframesh.experiments.power_water.policy_comparison.compute_artifact_hashes"
 )
@@ -301,6 +330,10 @@ def build_identity_for_test(status: str) -> ExperimentIdentity:
 def test_write_comparison_artefacts_writes_files(
     mock_write_provenance,
     mock_compute_hashes,
+    mock_fail_run,
+    mock_complete_run,
+    mock_start_run,
+    mock_register_run,
     mock_datetime,
     mock_git_sha,
     mock_scheduler_class,
@@ -363,6 +396,7 @@ def test_controlled_comparison_result_successful_policies() -> None:
     """successful_policies filters to completed runs."""
     cr = policy_comparison.ControlledPolicyComparisonResult(
         scenario_name="test",
+        campaign_id="campaign:policy:abcd1234",
         config_hash="a" * 64,
         random_seed=42,
         simulation_horizon_seconds=172800,

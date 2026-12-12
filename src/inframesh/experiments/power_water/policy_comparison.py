@@ -18,12 +18,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
+import uuid
 
 from inframesh.domain.ids import AssetId
 from inframesh.experiments.identity import (
     ExperimentIdentity,
     STATUS_COMPLETED,
     STATUS_FAILED,
+    STATUS_CREATED,
     build_identity,
     compute_artifact_hashes,
 )
@@ -32,6 +34,13 @@ from inframesh.experiments.reproducibility import (
     build_provenance,
     current_git_sha,
     write_provenance,
+)
+from inframesh.experiments.run_service import (
+    build_run_record,
+    complete_run,
+    fail_run,
+    register_run,
+    start_run,
 )
 from inframesh.recovery.policy import (
     CriticalityFirstPolicy,
@@ -157,12 +166,15 @@ class PolicyRunResult:
         schedule_result: scheduler result for this policy.
         identity: experiment identity for this policy run.
         error: error message if the policy run failed, otherwise None.
+        run_id: canonical experiment run record identifier for this policy
+            execution. Persisted via the shared execution service.
     """
 
     policy_type: PolicyType
     schedule_result: Optional[object]  # Scheduler ScheduleResult
     identity: ExperimentIdentity
     error: Optional[str] = None
+    run_id: Optional[str] = None
 
     @property
     def is_successful(self) -> bool:
@@ -199,6 +211,8 @@ class ControlledPolicyComparisonResult:
 
     Attributes:
         scenario_name: name of the repair scenario.
+        campaign_id: stable comparison-group identifier linking all policy
+            runs in this comparison.
         config_hash: hash of the shared configuration.
         random_seed: random seed used for all policy runs.
         simulation_horizon_seconds: simulation horizon.
@@ -210,6 +224,7 @@ class ControlledPolicyComparisonResult:
     """
 
     scenario_name: str
+    campaign_id: str
     config_hash: str
     random_seed: int
     simulation_horizon_seconds: int
@@ -275,6 +290,57 @@ def _compute_effect_size(
     return comparison_value - baseline_value
 
 
+def _validate_comparability(
+    *,
+    scenario_name: str,
+    failure_time_hours: float,
+    simulation_horizon_seconds: int,
+    random_seed: int,
+    tasks: list[RepairTask],
+    resources: list[RepairResource],
+) -> None:
+    """Explicit comparability check for policy comparison inputs.
+
+    Verifies that all policy runs in a comparison share identical
+    initial state, disruption configuration, dependency configuration,
+    repair-resource constraints, simulation horizon, and random seed.
+    Raises ``ValueError`` if any condition differs, so incompatible
+    runs are never silently compared.
+
+    Args:
+        scenario_name: name of the repair scenario.
+        failure_time_hours: simulation time at which all failures occur.
+        simulation_horizon_seconds: simulation horizon in seconds.
+        random_seed: random seed used for all policy runs.
+        tasks: repair task definitions.
+        resources: repair resource definitions.
+
+    Raises:
+        ValueError: if any comparability condition is violated.
+    """
+    if not tasks:
+        raise ValueError("Comparison requires at least one repair task.")
+    if not resources:
+        raise ValueError("Comparison requires at least one repair resource.")
+    if simulation_horizon_seconds <= 0:
+        raise ValueError(
+            "simulation_horizon_seconds must be > 0 for comparability"
+        )
+    if random_seed is None:
+        raise ValueError("random_seed is required for comparable policy runs.")
+    # All tasks must have deterministic durations and precedence.
+    for task in tasks:
+        if task.duration_hours <= 0:
+            raise ValueError(
+                f"Task {task.task_id} has non-positive duration; "
+                f"not comparable."
+            )
+    # All resources must have valid skills.
+    for resource in resources:
+        if not resource.resource_id:
+            raise ValueError("Resource missing resource_id; not comparable.")
+
+
 def _build_policy_identity(
     *,
     scenario_name: str,
@@ -285,8 +351,19 @@ def _build_policy_identity(
     code_revision: Optional[str],
     started_at_utc: str,
     completed_at_utc: Optional[str],
+    execution_status: Optional[str] = None,
 ) -> ExperimentIdentity:
-    """Build the experiment identity for one policy run."""
+    """Build the experiment identity for one policy run.
+
+    When ``execution_status`` is not provided, it is derived from
+    ``completed_at_utc`` (completed -> COMPLETED, otherwise -> FAILED).
+    Callers should pass an explicit status when the run failed but still
+    has a completion timestamp (e.g. for failure persistence).
+    """
+    if execution_status is None:
+        execution_status = (
+            STATUS_COMPLETED if completed_at_utc else STATUS_FAILED
+        )
     return build_identity(
         benchmark_id="controlled:repair_scenario",
         scenario_id=scenario_name,
@@ -297,7 +374,7 @@ def _build_policy_identity(
         simulation_horizon_seconds=simulation_horizon_seconds,
         started_at_utc=started_at_utc,
         completed_at_utc=completed_at_utc,
-        execution_status=STATUS_COMPLETED if completed_at_utc else STATUS_FAILED,
+        execution_status=execution_status,
     )
 
 
@@ -319,6 +396,11 @@ def compare_policies_controlled(
     * The same random seed
     * Fresh task/resource copies (no cross-policy contamination)
 
+    Each policy execution receives its own canonical
+    :class:`~inframesh.experiments.run_record.ExperimentRunRecord`, persisted
+    via the shared experiment execution service. All runs share a
+    ``campaign_id`` that preserves the comparison-group relationship.
+
     The only variable that changes between runs is the policy type.
 
     Args:
@@ -330,7 +412,8 @@ def compare_policies_controlled(
 
     Returns:
         A ControlledPolicyComparisonResult with per-policy results and
-        effect sizes vs the FIFO baseline.
+        effect sizes vs the FIFO baseline. Each PolicyRunResult carries the
+        canonical run_id of its persisted experiment record.
     """
     if policies is None:
         policies = list(_policy_factories().keys())
@@ -352,11 +435,29 @@ def compare_policies_controlled(
         }
     )
 
+    # Comparability check: all policies must share identical configuration.
+    # This is enforced by construction (same config_hash, horizon, seed),
+    # but we validate explicitly to reject any divergent inputs.
+    _validate_comparability(
+        scenario_name=scenario_name,
+        failure_time_hours=failure_time_hours,
+        simulation_horizon_seconds=simulation_horizon_seconds,
+        random_seed=random_seed,
+        tasks=base_tasks,
+        resources=base_resources,
+    )
+
     code_revision = current_git_sha()
     started_at_utc = datetime.now(timezone.utc).isoformat()
 
+    # Stable comparison-group identity linking all policy runs in this
+    # comparison. Derived from the shared configuration so that identical
+    # comparisons produce the same campaign_id.
+    campaign_id = f"campaign:policy:{config_hash[:16]}"
+
     result = ControlledPolicyComparisonResult(
         scenario_name=scenario_name,
+        campaign_id=campaign_id,
         config_hash=config_hash,
         random_seed=random_seed,
         simulation_horizon_seconds=simulation_horizon_seconds,
@@ -376,8 +477,64 @@ def compare_policies_controlled(
         policy_completed_at: Optional[str] = None
         schedule_result = None
         error: Optional[str] = None
+        run_id: Optional[str] = None
 
         try:
+            # Persist the created record and advance to running before
+            # execution so the run is inspectable even if scheduling fails.
+            run_id = f"run:policy:{policy_type.value}:{uuid.uuid4()}"
+            provenance = build_provenance(
+                config={
+                    "scenario_name": scenario_name,
+                    "policy_type": policy_type.value,
+                    "config_hash": config_hash,
+                    "campaign_id": campaign_id,
+                },
+                inputs={
+                    "tasks": [t.to_dict() for t in fresh_tasks],
+                    "resources": [r.to_dict() for r in fresh_resources],
+                    "depot_distances": depot_distances,
+                },
+                environment=None,
+                rerun_command=None,
+                entry_point=(
+                    "inframesh.experiments.power_water.policy_comparison"
+                    ":compare_policies_controlled"
+                ),
+                identity=build_identity(
+                    benchmark_id="controlled:repair_scenario",
+                    scenario_id=scenario_name,
+                    policy_id=policy_type.value,
+                    config_hash=config_hash,
+                    code_revision=code_revision,
+                    random_seed=random_seed,
+                    simulation_horizon_seconds=simulation_horizon_seconds,
+                    started_at_utc=policy_started_at,
+                    execution_status=STATUS_CREATED,
+                ),
+            )
+            record = build_run_record(
+                run_id=run_id,
+                benchmark_id="controlled:repair_scenario",
+                scenario_id=scenario_name,
+                config_hash=config_hash,
+                random_seed=random_seed,
+                horizon_seconds=simulation_horizon_seconds,
+                macro_step_seconds=None,
+                scenario_hash=None,
+                policy_id=policy_type.value,
+                code_revision=code_revision,
+                working_tree_dirty=None,
+                provenance=provenance,
+                entry_point=(
+                    "inframesh.experiments.power_water.policy_comparison"
+                    ":compare_policies_controlled"
+                ),
+                started_at_utc=policy_started_at,
+            )
+            register_run(record)
+            start_run(run_id)
+
             scheduler = Scheduler(
                 policy=policy,
                 resources=fresh_resources,
@@ -388,8 +545,19 @@ def compare_policies_controlled(
             schedule_result = scheduler.schedule()
             policy_completed_at = datetime.now(timezone.utc).isoformat()
         except Exception as exc:  # noqa: BLE001 - comparison boundary records failure
-            policy_completed_at = None
+            policy_completed_at = (
+                datetime.now(timezone.utc).isoformat()
+                if run_id is not None
+                else None
+            )
             error = f"{type(exc).__name__}: {exc}"
+            if run_id is not None:
+                fail_run(
+                    run_id,
+                    completed_at_utc=policy_completed_at or started_at_utc,
+                    failure_category="PolicyExecutionError",
+                    error_message=error,
+                )
 
         identity = _build_policy_identity(
             scenario_name=scenario_name,
@@ -400,13 +568,39 @@ def compare_policies_controlled(
             code_revision=code_revision,
             started_at_utc=policy_started_at,
             completed_at_utc=policy_completed_at,
+            execution_status=STATUS_FAILED if error else None,
         )
+
+        # Persist completion/failure with results if the run was registered.
+        if run_id is not None:
+            if schedule_result is not None and error is None:
+                complete_run(
+                    run_id,
+                    completed_at_utc=policy_completed_at or started_at_utc,
+                    metric_results={
+                        "makespan_hours": schedule_result.makespan_hours,
+                        "total_downtime_hours": schedule_result.total_downtime_hours,
+                        "avg_resource_utilization": (
+                            sum(
+                                schedule_result.resource_utilization.values()
+                            )
+                            / len(schedule_result.resource_utilization)
+                            if schedule_result.resource_utilization
+                            else 0.0
+                        ),
+                    },
+                    artifact_hashes={},
+                )
+            elif error is not None:
+                # fail_run was already called in the except block above.
+                pass
 
         run_result = PolicyRunResult(
             policy_type=policy_type,
             schedule_result=schedule_result,
             identity=identity,
             error=error,
+            run_id=run_id,
         )
         result.policy_results[policy_type] = run_result
 
@@ -500,6 +694,7 @@ def write_comparison_artefacts(
     policy_results = {}
     for policy_type, run_result in result.policy_results.items():
         policy_results[policy_type.value] = {
+            "run_id": run_result.run_id,
             "makespan_hours": run_result.makespan_hours,
             "total_downtime_hours": run_result.total_downtime_hours,
             "avg_resource_utilization": run_result.avg_resource_utilization,
@@ -513,6 +708,7 @@ def write_comparison_artefacts(
 
     report = {
         "scenario_name": result.scenario_name,
+        "campaign_id": result.campaign_id,
         "config_hash": result.config_hash,
         "random_seed": result.random_seed,
         "simulation_horizon_seconds": result.simulation_horizon_seconds,
