@@ -182,6 +182,10 @@ def test_cli_writes_provenance_for_standard_run(
 ) -> None:
     """The standard CLI report embeds and writes reproducibility metadata."""
     monkeypatch.setattr(cli, "run_experiment", lambda config: _result())
+    monkeypatch.setattr(cli, "register_run", lambda record: None)
+    monkeypatch.setattr(cli, "start_run", lambda run_id: None)
+    monkeypatch.setattr(cli, "complete_run", lambda run_id, **kwargs: None)
+    monkeypatch.setattr(cli, "fail_run", lambda run_id, **kwargs: None)
     exit_code = cli.main(["--output", str(tmp_path)])
     assert exit_code == 0
 
@@ -209,6 +213,10 @@ def test_cli_report_contains_manifest_hashes_and_seed(
         return result
 
     monkeypatch.setattr(cli, "run_experiment", run_with_config)
+    monkeypatch.setattr(cli, "register_run", lambda record: None)
+    monkeypatch.setattr(cli, "start_run", lambda run_id: None)
+    monkeypatch.setattr(cli, "complete_run", lambda run_id, **kwargs: None)
+    monkeypatch.setattr(cli, "fail_run", lambda run_id, **kwargs: None)
 
     exit_code = cli.main(["--seed", "7", "--output", str(tmp_path)])
 
@@ -230,6 +238,10 @@ def test_cli_rerun_command_records_effective_arguments(
 ) -> None:
     """The artefact rerun command must reproduce the arguments actually used."""
     monkeypatch.setattr(cli, "run_experiment", lambda config: _result())
+    monkeypatch.setattr(cli, "register_run", lambda record: None)
+    monkeypatch.setattr(cli, "start_run", lambda run_id: None)
+    monkeypatch.setattr(cli, "complete_run", lambda run_id, **kwargs: None)
+    monkeypatch.setattr(cli, "fail_run", lambda run_id, **kwargs: None)
 
     exit_code = cli.main(
         [
@@ -297,6 +309,10 @@ def test_uncertainty_cli_writes_provenance(
         "run_uncertainty_quantification",
         lambda **kwargs: uncertainty,
     )
+    monkeypatch.setattr(cli, "register_run", lambda record: None)
+    monkeypatch.setattr(cli, "start_run", lambda run_id: None)
+    monkeypatch.setattr(cli, "complete_run", lambda run_id, **kwargs: None)
+    monkeypatch.setattr(cli, "fail_run", lambda run_id, **kwargs: None)
     exit_code = cli.main(
         ["uncertainty", "--samples", "2", "--seed", "7", "--output", str(tmp_path)]
     )

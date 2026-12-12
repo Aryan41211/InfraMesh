@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from unittest.mock import patch
 
 from inframesh.adapters.base import AdapterResult, AdapterStatus
 from inframesh.domain.dependency import Dependency, DependencyResponse
@@ -196,7 +197,16 @@ def test_runner_run_isolated():
     adapter.validate()
     runner.register_adapter("power", adapter)
 
-    run = runner.run_isolated("scenario:iso")
+    with patch(
+        "inframesh.scenarios.runner.register_run"
+    ), patch(
+        "inframesh.scenarios.runner.start_run"
+    ), patch(
+        "inframesh.scenarios.runner.complete_run"
+    ), patch(
+        "inframesh.scenarios.runner.fail_run"
+    ):
+        run = runner.run_isolated("scenario:iso")
 
     assert run.run_mode == "isolated"
     assert run.scenario_id == "scenario:iso"
@@ -236,7 +246,16 @@ def test_runner_run_coupled():
     )
     runner.add_dependency(dep)
 
-    run = runner.run_coupled("scenario:coupled")
+    with patch(
+        "inframesh.scenarios.runner.register_run"
+    ), patch(
+        "inframesh.scenarios.runner.start_run"
+    ), patch(
+        "inframesh.scenarios.runner.complete_run"
+    ), patch(
+        "inframesh.scenarios.runner.fail_run"
+    ):
+        run = runner.run_coupled("scenario:coupled")
 
     assert run.run_mode == "coupled"
     assert run.scenario_id == "scenario:coupled"
@@ -262,7 +281,16 @@ def test_runner_compare_isolated_vs_coupled():
     adapter.validate()
     runner.register_adapter("power", adapter)
 
-    result = runner.compare("scenario:compare")
+    with patch(
+        "inframesh.scenarios.runner.register_run"
+    ), patch(
+        "inframesh.scenarios.runner.start_run"
+    ), patch(
+        "inframesh.scenarios.runner.complete_run"
+    ), patch(
+        "inframesh.scenarios.runner.fail_run"
+    ):
+        result = runner.compare("scenario:compare")
 
     assert isinstance(result, ComparisonResult)
     assert result.scenario_id == "scenario:compare"
@@ -291,11 +319,20 @@ def test_runner_deterministic_comparison():
         r.register_adapter("power", a)
         return r
 
-    r1 = make_runner()
-    r2 = make_runner()
+    with patch(
+        "inframesh.scenarios.runner.register_run"
+    ), patch(
+        "inframesh.scenarios.runner.start_run"
+    ), patch(
+        "inframesh.scenarios.runner.complete_run"
+    ), patch(
+        "inframesh.scenarios.runner.fail_run"
+    ):
+        r1 = make_runner()
+        r2 = make_runner()
 
-    c1 = r1.compare("scenario:det")
-    c2 = r2.compare("scenario:det")
+        c1 = r1.compare("scenario:det")
+        c2 = r2.compare("scenario:det")
 
     assert c1.isolated_run.run_hash == c2.isolated_run.run_hash
     assert c1.coupled_run.run_hash == c2.coupled_run.run_hash
