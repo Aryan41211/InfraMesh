@@ -1,8 +1,8 @@
 # InfraMesh Execution Status
 
-**Last updated:** 2026-11-25  
+**Last updated:** 2026-12-13  
 **Current branch:** `main`  
-**HEAD / origin/main:** synchronized at the final verification recorded in the Phase 10 boundary report (verify with `git rev-parse HEAD origin/main`)  
+**HEAD / origin/main:** synchronized at bb8fcd3 (verify with `git rev-parse HEAD origin/main`)  
 **Working tree:** tracked files clean; known untracked evidence artifacts preserved.
 
 ## Phase Summary — verified current state
@@ -24,6 +24,8 @@ classifications, not release approvals.
 | P8 — Research validation | COMPLETE WITH DOCUMENTED LIMITATIONS | Bounded and full reproducible reruns are recorded. External validation, independent comparison, Prompt 3 comparability rerun and novelty/superiority evidence remain unevidenced. |
 | P9 — Hardening and safe release | COMPLETE WITH DOCUMENTED LIMITATIONS | Security/provenance regressions and SBOM evidence are recorded. Critical and moderate dependency advisories remain unresolved. |
 | P10 — Release and maintenance | ENGINEERING ASSESSMENT COMPLETE WITH DOCUMENTED LIMITATIONS; release decision **NOT READY FOR PUBLICATION OR DEPLOYMENT** | Fresh installs, migrations, startup probes and readiness matrix are recorded in `PHASE10_RELEASE_READINESS_2026_11_24.md`. No tag, release, branch or deployment was created. |
+| P11-R1 — Canonical experiment run record | COMPLETE | ExperimentIdentity, ExperimentRunRecord, run_service (shared execution service), reproducibility provenance, benchmark_registry, persistence models/repository, Alembic migrations (experiment_runs, experiment_run_transitions), API routes (/api/v1/experiments), restart-persistence tests. 87 tests pass. |
+| P11-R2 — Unified experiment execution & provenance | COMPLETE | All six execution pathways (REST API, CLI, scenario, benchmark, recovery-policy comparison, automated workflows) use the canonical ExperimentRunRecord via run_service. Deterministic stable_hash consolidated. CLI, scenario, benchmark, recovery API, and recovery-policy comparison all create durable run records with lifecycle transitions, artifact hashes, and metric results. 246 tests pass across experiment, API, CLI, scenario, benchmark, and recovery test suites. |
 
 ## Test Evidence (current)
 
@@ -42,6 +44,8 @@ Historical per-file counts were removed because they described the
 | Fresh backend install | `pip install -r requirements.txt`; `pip check` | exit 0; `No broken requirements found.` |
 | Fresh frontend install | `npm ci` in a temporary copy | 546 packages added, exit 0 |
 | Scoped production audit | `npm audit --omit=dev --audit-level=high` | exit 1; 3 vulnerabilities (2 moderate, 1 critical) |
+| P11-R1 experiment records | `python -m pytest tests/test_experiment_run_restart.py tests/test_experiment_run_repository.py tests/unit/test_experiment_identity.py tests/unit/test_experiment_provenance.py -q` | 87 passed in 23.96s |
+| P11-R2 unified execution | `python -m pytest tests/unit/test_run_service.py tests/unit/test_cli_execution.py tests/unit/test_execution_performance.py tests/unit/test_scenario_execution.py tests/unit/test_benchmark_execution.py tests/unit/test_policy_comparison.py tests/unit/test_sensitivity_matrix.py tests/test_api.py tests/unit/test_api_failures.py -q` | 246 passed in 40.25s |
 
 ### Full non-slow backend suite (2026-11-25)
 
