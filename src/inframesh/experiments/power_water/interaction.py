@@ -12,6 +12,11 @@ A full factorial design runs all 4 combinations. If the effect of one
 parameter is the same at both levels of the other, there is no
 interaction. If the effect differs, there is an interaction.
 
+Each cell execution creates a canonical
+:class:`~inframesh.experiments.run_record.ExperimentRunRecord` via the
+shared experiment execution service, so interaction analysis cells are
+durable and traceable across process restarts.
+
 Design rules:
 * Each cell runs the actual solver-backed experiment.
 * Interaction effect = (effect of parameter A at level B1) - (effect of
@@ -22,7 +27,28 @@ Design rules:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Optional
+import uuid
 
+from inframesh.experiments.identity import (
+    STATUS_COMPLETED,
+    STATUS_FAILED,
+    STATUS_CREATED,
+    build_identity,
+    stable_hash,
+)
+from inframesh.experiments.reproducibility import (
+    build_provenance,
+    current_git_sha,
+)
+from inframesh.experiments.run_service import (
+    build_run_record,
+    complete_run,
+    fail_run,
+    register_run,
+    start_run,
+)
 from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.sensitivity import _run_coupled_experiment
 
@@ -66,18 +92,121 @@ def _cell(
     outage_hour: float,
     repair_hour: float,
 ) -> InteractionCell:
-    """Run one cell of the factorial design."""
+    """Run one cell of the factorial design.
+
+    Creates a canonical ExperimentRunRecord for this cell execution via the
+    shared experiment execution service.
+    """
     config = ExperimentConfig(
         horizon_seconds=48 * 3600,
         outage_time_seconds=int(outage_hour * 3600),
         repair_time_seconds=int(repair_hour * 3600),
         seed=42,
     )
-    resilience, _ = _run_coupled_experiment(config)
+
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    code_revision = current_git_sha()
+    config_hash = stable_hash(
+        {
+            "horizon_seconds": config.horizon_seconds,
+            "macro_step_seconds": config.macro_step_seconds,
+            "seed": config.seed,
+            "outage_time_seconds": config.outage_time_seconds,
+            "repair_time_seconds": config.repair_time_seconds,
+            "analysis_type": "interaction",
+            "outage_hour": outage_hour,
+            "repair_hour": repair_hour,
+        }
+    )
+    benchmark_id = "interaction:analysis"
+    scenario_id = f"interaction_outage{outage_hour}_repair{repair_hour}"
+
+    run_id = f"run:benchmark:interaction:{uuid.uuid4()}"
+
+    provenance = build_provenance(
+        config={
+            "horizon_seconds": config.horizon_seconds,
+            "macro_step_seconds": config.macro_step_seconds,
+            "seed": config.seed,
+            "outage_time_seconds": config.outage_time_seconds,
+            "repair_time_seconds": config.repair_time_seconds,
+            "analysis_type": "interaction",
+            "outage_hour": outage_hour,
+            "repair_hour": repair_hour,
+        },
+        inputs={},
+        environment=None,
+        rerun_command=None,
+        entry_point=(
+            "inframesh.experiments.power_water.interaction:_cell"
+        ),
+        identity=build_identity(
+            benchmark_id=benchmark_id,
+            scenario_id=scenario_id,
+            policy_id=None,
+            config_hash=config_hash,
+            code_revision=code_revision,
+            random_seed=config.seed,
+            simulation_horizon_seconds=config.horizon_seconds,
+            started_at_utc=started_at_utc,
+            execution_status=STATUS_CREATED,
+        ),
+    )
+
+    record = build_run_record(
+        run_id=run_id,
+        benchmark_id=benchmark_id,
+        scenario_id=scenario_id,
+        config_hash=config_hash,
+        random_seed=config.seed,
+        horizon_seconds=config.horizon_seconds,
+        macro_step_seconds=config.macro_step_seconds,
+        scenario_hash=None,
+        policy_id=None,
+        code_revision=code_revision,
+        working_tree_dirty=None,
+        provenance=provenance,
+        entry_point=(
+            "inframesh.experiments.power_water.interaction:_cell"
+        ),
+        started_at_utc=started_at_utc,
+    )
+
+    register_run(record)
+    start_run(run_id)
+
+    completed_at_utc: Optional[str] = None
+    error: Optional[str] = None
+    resilience: Optional[float] = None
+
+    try:
+        resilience, _ = _run_coupled_experiment(config)
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+    except Exception as exc:  # noqa: BLE001 - cell boundary records failure
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        error = f"{type(exc).__name__}: {exc}"
+
+    # Persist completion or failure.
+    if error is not None:
+        fail_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            failure_category="ExperimentExecutionError",
+            error_message=error,
+        )
+    else:
+        assert resilience is not None
+        complete_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            metric_results={"water_resilience": resilience},
+            artifact_hashes={},
+        )
+
     return InteractionCell(
         outage_hour=outage_hour,
         repair_hour=repair_hour,
-        water_resilience=resilience,
+        water_resilience=resilience if resilience is not None else 0.0,
     )
 
 
