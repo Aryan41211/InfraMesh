@@ -602,6 +602,69 @@ def test_recovery_compare_policies():
 
 
 # ---------------------------------------------------------------------------
+# Experiment campaign filter
+# ---------------------------------------------------------------------------
+
+
+def test_experiment_list_filters_by_campaign_id():
+    """Listing experiments with campaign_id returns only matching runs."""
+    from inframesh.experiments.run_service import (
+        build_run_record,
+        register_run,
+        start_run,
+        complete_run,
+    )
+    from inframesh.experiments.reproducibility import build_provenance
+
+    # Create two runs in campaign A and one in campaign B.
+    for campaign_id, run_id_suffix in [
+        ("campaign:policy:aaa", "run:campaign:a1"),
+        ("campaign:policy:aaa", "run:campaign:a2"),
+        ("campaign:policy:bbb", "run:campaign:b1"),
+    ]:
+
+        record = build_run_record(
+            run_id=run_id_suffix,
+            benchmark_id="benchmark:test",
+            scenario_id="scenario:test",
+            config_hash="a" * 64,
+            random_seed=42,
+            horizon_seconds=3600,
+            campaign_id=campaign_id,
+            provenance=build_provenance(config={}, inputs={}),
+        )
+        register_run(record)
+        start_run(run_id_suffix)
+        complete_run(
+            run_id_suffix,
+            completed_at_utc="2026-12-08T01:00:00+00:00",
+        )
+
+    # Filter by campaign A: should return 2 runs.
+    response = client.get("/api/v1/experiments/", params={"campaign_id": "campaign:policy:aaa"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 2
+    assert len(data["items"]) == 2
+    assert all(item["campaign_id"] == "campaign:policy:aaa" for item in data["items"])
+
+    # Filter by campaign B: should return 1 run.
+    response = client.get("/api/v1/experiments/", params={"campaign_id": "campaign:policy:bbb"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 1
+    assert len(data["items"]) == 1
+    assert data["items"][0]["campaign_id"] == "campaign:policy:bbb"
+
+    # Filter by non-existent campaign: should return 0 runs.
+    response = client.get("/api/v1/experiments/", params={"campaign_id": "campaign:policy:nonexistent"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 0
+    assert len(data["items"]) == 0
+
+
+# ---------------------------------------------------------------------------
 # Condition observability routes
 # ---------------------------------------------------------------------------
 

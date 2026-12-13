@@ -56,6 +56,7 @@ def build_run_record(
     rerun_command: Optional[str] = None,
     entry_point: Optional[str] = None,
     started_at_utc: Optional[str] = None,
+    campaign_id: Optional[str] = None,
 ) -> ExperimentRunRecord:
     """Build a validated ``created`` record from caller-supplied identity.
 
@@ -81,6 +82,7 @@ def build_run_record(
         identity=identity,
         run_id=run_id,
         record_schema_version=RECORD_SCHEMA_VERSION,
+        campaign_id=campaign_id,
         scenario_hash=scenario_hash,
         macro_step_seconds=macro_step_seconds,
         working_tree_dirty=working_tree_dirty,
@@ -241,14 +243,19 @@ def list_run_records(
     limit: int = 50,
     offset: int = 0,
     status: Optional[str] = None,
+    campaign_id: Optional[str] = None,
 ) -> tuple[list[ExperimentRunRecord], int]:
     """Return one bounded page of run records plus the total count."""
     with session_scope(commit=False) as db:
         rows = list_experiment_runs(
-            db, limit=limit, offset=offset, status=status
+            db,
+            limit=limit,
+            offset=offset,
+            status=status,
+            campaign_id=campaign_id,
         )
         records = [ExperimentRunRecord.from_persistence_row(row) for row in rows]
-        total = count_experiment_runs(db, status=status)
+        total = count_experiment_runs(db, status=status, campaign_id=campaign_id)
     return records, total
 
 

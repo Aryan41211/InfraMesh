@@ -11,7 +11,7 @@ from :meth:`ExperimentRunRecord.to_dict`.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -41,13 +41,17 @@ async def list_experiment_runs(
     limit: int = Query(default=50, ge=1, le=MAX_PAGE_SIZE),
     offset: int = Query(default=0, ge=0),
     status: ExperimentStatus | None = Query(default=None),
+    campaign_id: Optional[str] = Query(default=None),
 ) -> ExperimentRunListResponse:
     """List canonical experiment runs newest-first with bounded pagination."""
-    records, total = list_run_records(limit=limit, offset=offset, status=status)
+    records, total = list_run_records(
+        limit=limit, offset=offset, status=status, campaign_id=campaign_id
+    )
     return ExperimentRunListResponse(
         items=[
             ExperimentRunSummaryResponse(
                 run_id=record.run_id,
+                campaign_id=record.campaign_id,
                 benchmark_id=record.benchmark_id,
                 scenario_id=record.scenario_id,
                 execution_status=record.execution_status,

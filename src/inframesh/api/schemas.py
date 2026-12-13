@@ -356,6 +356,7 @@ class ExperimentRunSummaryResponse(InfraMeshBaseModel):
     """One row in the canonical experiment-run list."""
 
     run_id: str
+    campaign_id: str | None = None
     benchmark_id: str
     scenario_id: str
     execution_status: str
