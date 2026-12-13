@@ -13,11 +13,11 @@ from unittest.mock import patch
 import pytest
 
 from inframesh.adapters.base import AdapterResult, AdapterStatus
-from inframesh.domain.ids import AssetId, DependencyId, PortId
+from inframesh.domain.ids import AssetId, PortId
 from inframesh.domain.port import PortDirection, ServicePort
 from inframesh.domain.units import KILOWATT
 from inframesh.scenarios.runner import ComparisonResult, ScenarioRunner
-from inframesh.scenarios.scenario import Scenario, ScenarioEvent, EventType
+from inframesh.scenarios.scenario import Scenario
 
 
 class SimpleAdapter:
@@ -244,7 +244,7 @@ def test_scenario_runner_failure_preserves_record() -> None:
         "inframesh.scenarios.runner.SimulationCoordinator", side_effect=failing_coordinator
     ), patch(
         "inframesh.scenarios.runner.register_run"
-    ) as mock_register, patch(
+    ), patch(
         "inframesh.scenarios.runner.start_run"
     ), patch(
         "inframesh.scenarios.runner.complete_run"

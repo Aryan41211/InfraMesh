@@ -39,8 +39,6 @@ from typing import Optional, Sequence
 import uuid
 
 from inframesh.experiments.identity import (
-    STATUS_COMPLETED,
-    STATUS_FAILED,
     STATUS_CREATED,
     build_identity,
     stable_hash,

@@ -12,11 +12,10 @@ from unittest.mock import patch
 
 import pytest
 
-from inframesh.experiments.power_water import policy_comparison, scenarios
+from inframesh.experiments.power_water import scenarios
 from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_fixtures import BenchmarkSetup
 from inframesh.experiments.identity import STATUS_COMPLETED
-from inframesh.recovery.policy import PolicyType
 
 
 def _make_setup() -> BenchmarkSetup:

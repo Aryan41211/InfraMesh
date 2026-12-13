@@ -19,7 +19,7 @@ and the policy comparison harness from policy_comparison.py.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Optional
 
 from inframesh.experiments.identity import (
@@ -43,7 +43,6 @@ from inframesh.experiments.power_water.scenarios import (
 from inframesh.experiments.reproducibility import current_git_sha
 from inframesh.recovery.policy import PolicyType
 from inframesh.recovery.repair_resource import RepairResource, Skill
-from inframesh.recovery.repair_task import RepairTask
 from inframesh.recovery.scheduler import Scheduler
 
 

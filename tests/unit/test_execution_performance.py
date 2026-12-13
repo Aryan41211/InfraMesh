@@ -12,15 +12,12 @@ from __future__ import annotations
 
 import json
 import time
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from inframesh.experiments.identity import (
-    STATUS_COMPLETED,
     STATUS_CREATED,
     build_identity,
     compute_artifact_hashes,

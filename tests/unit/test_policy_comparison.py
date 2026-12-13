@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import MagicMock, patch
-
-import pytest
 
 from inframesh.experiments.power_water import policy_comparison
 from inframesh.experiments.identity import (
+    ExperimentIdentity,
     STATUS_COMPLETED,
     STATUS_FAILED,
     stable_hash,
@@ -250,7 +248,7 @@ def test_compare_policies_controlled_fresh_copies_per_policy(
     )
     mock_scheduler_class.return_value = mock_scheduler
 
-    result = policy_comparison.compare_policies_controlled(
+    policy_comparison.compare_policies_controlled(
         policies=[PolicyType.FIFO, PolicyType.SHORTEST_DURATION],
     )
 

@@ -27,8 +27,6 @@ from ..reproducibility import (
     write_provenance,
 )
 from ..identity import (
-    STATUS_FAILED,
-    STATUS_CREATED,
     compute_artifact_hashes,
     stable_hash,
 )

@@ -32,8 +32,6 @@ from inframesh.api.schemas import (
 )
 from inframesh.domain.ids import AssetId
 from inframesh.experiments.identity import (
-    STATUS_COMPLETED,
-    STATUS_FAILED,
     STATUS_CREATED,
     build_identity,
 )
