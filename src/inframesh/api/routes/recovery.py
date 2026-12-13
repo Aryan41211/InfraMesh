@@ -334,6 +334,7 @@ async def compare_policies(payload: RecoveryCompareRequest) -> RecoveryCompareRe
             provenance=provenance,
             entry_point="inframesh.api.routes.recovery:compare_policies",
             started_at_utc=started_at_utc,
+            campaign_id=campaign_id,
         )
 
         # Persist the created record and advance to running before execution.
