@@ -617,6 +617,10 @@ def test_experiment_list_filters_by_campaign_id():
     from inframesh.experiments.reproducibility import build_provenance
     import uuid
 
+    # Create unique campaign IDs for this test run.
+    campaign_a = f"campaign:test:a:{uuid.uuid4().hex[:8]}"
+    campaign_b = f"campaign:test:b:{uuid.uuid4().hex[:8]}"
+
     # Create two runs in campaign A and one in campaign B.
     run_ids = [
         f"run:campaign:a:{uuid.uuid4()}",
@@ -624,9 +628,9 @@ def test_experiment_list_filters_by_campaign_id():
         f"run:campaign:b:{uuid.uuid4()}",
     ]
     for campaign_id, run_id in [
-        ("campaign:policy:aaa", run_ids[0]),
-        ("campaign:policy:aaa", run_ids[1]),
-        ("campaign:policy:bbb", run_ids[2]),
+        (campaign_a, run_ids[0]),
+        (campaign_a, run_ids[1]),
+        (campaign_b, run_ids[2]),
     ]:
 
         record = build_run_record(
@@ -647,20 +651,20 @@ def test_experiment_list_filters_by_campaign_id():
         )
 
     # Filter by campaign A: should return 2 runs.
-    response = client.get("/api/v1/experiments/", params={"campaign_id": "campaign:policy:aaa"})
+    response = client.get("/api/v1/experiments/", params={"campaign_id": campaign_a})
     assert response.status_code == 200
     data = response.json()
     assert data["total"] == 2
     assert len(data["items"]) == 2
-    assert all(item["campaign_id"] == "campaign:policy:aaa" for item in data["items"])
+    assert all(item["campaign_id"] == campaign_a for item in data["items"])
 
     # Filter by campaign B: should return 1 run.
-    response = client.get("/api/v1/experiments/", params={"campaign_id": "campaign:policy:bbb"})
+    response = client.get("/api/v1/experiments/", params={"campaign_id": campaign_b})
     assert response.status_code == 200
     data = response.json()
     assert data["total"] == 1
     assert len(data["items"]) == 1
-    assert data["items"][0]["campaign_id"] == "campaign:policy:bbb"
+    assert data["items"][0]["campaign_id"] == campaign_b
 
     # Filter by non-existent campaign: should return 0 runs.
     response = client.get("/api/v1/experiments/", params={"campaign_id": "campaign:policy:nonexistent"})
