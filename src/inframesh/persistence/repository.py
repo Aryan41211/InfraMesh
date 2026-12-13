@@ -202,6 +202,7 @@ def list_experiment_runs(
     limit: int = 50,
     offset: int = 0,
     status: Optional[str] = None,
+    campaign_id: Optional[str] = None,
 ) -> list[ExperimentRun]:
     """List canonical runs newest-first with bounded pagination.
 
@@ -213,6 +214,8 @@ def list_experiment_runs(
     query = db.query(ExperimentRun)
     if status is not None:
         query = query.filter(ExperimentRun.execution_status == status)
+    if campaign_id is not None:
+        query = query.filter(ExperimentRun.campaign_id == campaign_id)
     return (
         query.order_by(
             ExperimentRun.created_at_utc.desc(),
@@ -225,12 +228,14 @@ def list_experiment_runs(
 
 
 def count_experiment_runs(
-    db: Session, *, status: Optional[str] = None
+    db: Session, *, status: Optional[str] = None, campaign_id: Optional[str] = None
 ) -> int:
     """Return the number of canonical run records (optionally by status)."""
     query = db.query(ExperimentRun)
     if status is not None:
         query = query.filter(ExperimentRun.execution_status == status)
+    if campaign_id is not None:
+        query = query.filter(ExperimentRun.campaign_id == campaign_id)
     return query.count()
 
 
