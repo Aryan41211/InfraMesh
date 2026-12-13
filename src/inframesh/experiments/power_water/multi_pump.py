@@ -22,6 +22,11 @@ Design rules:
   pump fails at the midpoint between outage start and repair. This is not
   an observed failure process.
 
+Every scenario execution creates a canonical
+:class:`~inframesh.experiments.run_record.ExperimentRunRecord` via the
+shared experiment execution service, so pump-failure scenario runs are
+durable and traceable across process restarts.
+
 No dataset files are added and no benchmark-specific logic is embedded:
 scenarios are derived from the setup's declared pump mappings.
 """
@@ -29,8 +34,28 @@ scenarios are derived from the setup's declared pump mappings.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Optional, Sequence
+import uuid
 
+from inframesh.experiments.identity import (
+    STATUS_COMPLETED,
+    STATUS_FAILED,
+    STATUS_CREATED,
+    build_identity,
+    stable_hash,
+)
+from inframesh.experiments.reproducibility import (
+    build_provenance,
+    current_git_sha,
+)
+from inframesh.experiments.run_service import (
+    build_run_record,
+    complete_run,
+    fail_run,
+    register_run,
+    start_run,
+)
 from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_fixtures import BenchmarkSetup
 from inframesh.experiments.power_water.generic_runner import (
@@ -288,25 +313,158 @@ def run_scenario(
 ) -> ScenarioResult:
     """Run one pump-failure scenario on a benchmark setup.
 
+    Creates a canonical
+    :class:`~inframesh.experiments.run_record.ExperimentRunRecord` for this
+    execution via the shared experiment execution service.
+
     Args:
         setup: benchmark setup defining networks and pump mappings.
         config: experiment configuration.
         scenario: validated scenario specification.
 
     Returns:
-        A :class:`ScenarioResult` with water and power metrics.
+        A :class:`ScenarioResult` with water and power metrics, and the
+        canonical run_id recorded in the persisted experiment run.
 
     Raises:
         ValueError: if the scenario is invalid for the setup or horizon.
     """
     validate_scenario(setup, scenario, config)
 
-    mode_result: ModeResult = run_coupled_scenario(
-        setup,
-        config,
-        extra_events=_events_from_scenario(scenario),
-        line_outage=scenario.use_power_line_outage,
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    code_revision = current_git_sha()
+    config_hash = stable_hash(
+        {
+            "scenario_id": scenario.scenario_id,
+            "description": scenario.description,
+            "pump_outages": [
+                {
+                    "pump_label": o.pump_label,
+                    "outage_time_seconds": o.outage_time_seconds,
+                    "repair_time_seconds": o.repair_time_seconds,
+                }
+                for o in scenario.pump_outages
+            ],
+            "use_power_line_outage": scenario.use_power_line_outage,
+            "is_control": scenario.is_control,
+            "config": {
+                "horizon_seconds": config.horizon_seconds,
+                "macro_step_seconds": config.macro_step_seconds,
+                "seed": config.seed,
+                "outage_time_seconds": config.outage_time_seconds,
+                "repair_time_seconds": config.repair_time_seconds,
+            },
+        },
     )
+    benchmark_id = f"{setup.power_benchmark.id}:{setup.water_benchmark.id}"
+
+    run_id = f"run:benchmark:multi_pump:{uuid.uuid4()}"
+
+    provenance = build_provenance(
+        config={
+            "scenario_id": scenario.scenario_id,
+            "horizon_seconds": config.horizon_seconds,
+            "macro_step_seconds": config.macro_step_seconds,
+            "seed": config.seed,
+            "outage_time_seconds": config.outage_time_seconds,
+            "repair_time_seconds": config.repair_time_seconds,
+        },
+        inputs={
+            "benchmark_id": benchmark_id,
+            "scenario": {
+                "scenario_id": scenario.scenario_id,
+                "description": scenario.description,
+                "pump_outages": [
+                    {
+                        "pump_label": o.pump_label,
+                        "outage_time_seconds": o.outage_time_seconds,
+                        "repair_time_seconds": o.repair_time_seconds,
+                    }
+                    for o in scenario.pump_outages
+                ],
+                "use_power_line_outage": scenario.use_power_line_outage,
+                "is_control": scenario.is_control,
+            },
+        },
+        environment=None,
+        rerun_command=None,
+        entry_point=(
+            "inframesh.experiments.power_water.multi_pump:run_scenario"
+        ),
+        identity=build_identity(
+            benchmark_id=benchmark_id,
+            scenario_id=scenario.scenario_id,
+            policy_id=None,
+            config_hash=config_hash,
+            code_revision=code_revision,
+            random_seed=config.seed,
+            simulation_horizon_seconds=config.horizon_seconds,
+            started_at_utc=started_at_utc,
+            execution_status=STATUS_CREATED,
+        ),
+    )
+
+    record = build_run_record(
+        run_id=run_id,
+        benchmark_id=benchmark_id,
+        scenario_id=scenario.scenario_id,
+        config_hash=config_hash,
+        random_seed=config.seed,
+        horizon_seconds=config.horizon_seconds,
+        macro_step_seconds=config.macro_step_seconds,
+        scenario_hash=None,
+        policy_id=None,
+        code_revision=code_revision,
+        working_tree_dirty=None,
+        provenance=provenance,
+        entry_point=(
+            "inframesh.experiments.power_water.multi_pump:run_scenario"
+        ),
+        started_at_utc=started_at_utc,
+    )
+
+    register_run(record)
+    start_run(run_id)
+
+    completed_at_utc: Optional[str] = None
+    error: Optional[str] = None
+    mode_result: Optional[ModeResult] = None
+
+    try:
+        mode_result = run_coupled_scenario(
+            setup,
+            config,
+            extra_events=_events_from_scenario(scenario),
+            line_outage=scenario.use_power_line_outage,
+        )
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+    except Exception as exc:  # noqa: BLE001 - scenario boundary records failure
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        error = f"{type(exc).__name__}: {exc}"
+
+    # Persist completion or failure.
+    if error is not None:
+        fail_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            failure_category="ScenarioExecutionError",
+            error_message=error,
+        )
+    else:
+        assert mode_result is not None
+        complete_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            metric_results={
+                "power_mean_availability": mode_result.power.mean_availability,
+                "power_resilience_score": mode_result.power.resilience_score,
+                "water_mean_availability": mode_result.water.mean_availability,
+                "water_resilience_score": mode_result.water.resilience_score,
+                "power_cumulative_deficit": mode_result.power.cumulative_deficit,
+                "water_cumulative_deficit": mode_result.water.cumulative_deficit,
+            },
+            artifact_hashes={},
+        )
 
     return ScenarioResult(
         scenario=scenario,

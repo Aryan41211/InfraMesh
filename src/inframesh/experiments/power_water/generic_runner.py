@@ -6,15 +6,40 @@ coordinator, with fresh network construction for each run.
 
 No fixture-specific logic: the benchmark setup supplies network builders,
 bus/line indices, pump label, and coupling ID.
+
+Every ``run_experiment`` call creates a canonical
+:class:`~inframesh.experiments.run_record.ExperimentRunRecord` via the shared
+experiment execution service, so benchmark-generalizable runs are durable
+and traceable across process restarts.
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Optional, Sequence
+import uuid
 
 from inframesh.adapters.base import AdapterValidationError
+from inframesh.experiments.identity import (
+    STATUS_COMPLETED,
+    STATUS_FAILED,
+    STATUS_CREATED,
+    build_identity,
+    stable_hash,
+)
+from inframesh.experiments.reproducibility import (
+    build_provenance,
+    current_git_sha,
+)
+from inframesh.experiments.run_service import (
+    build_run_record,
+    complete_run,
+    fail_run,
+    register_run,
+    start_run,
+)
 from inframesh.metrics.deficit import DeficitMetrics
 from inframesh.metrics.resilience import ResilienceMetrics
 from inframesh.metrics.service_curve import ServiceCurve, ServiceCurvePoint
@@ -451,6 +476,10 @@ def run_experiment(
     scratch (fresh solver state), runs the experiment in isolated and
     coupled modes, and returns the comparison.
 
+    Creates a canonical
+    :class:`~inframesh.experiments.run_record.ExperimentRunRecord` for this
+    execution via the shared experiment execution service.
+
     Args:
         setup: benchmark setup defining networks, bus/line indices, pump
             label, and coupling ID.
@@ -458,7 +487,9 @@ def run_experiment(
             48 h default experiment.
 
     Returns:
-        An :class:`ExperimentResult` with per-mode metrics and a comparison.
+        An :class:`ExperimentResult` with per-mode metrics and a comparison,
+        with the canonical run_id available via the returned result's
+        config (the run record is persisted separately).
 
     Raises:
         ValueError: if the coupling cannot be built (e.g. no pump asset
@@ -467,36 +498,147 @@ def run_experiment(
     if config is None:
         config = ExperimentConfig()
 
-    _, power = setup.build_power(config)
-    water = setup.build_water(config)
-    couplings = build_couplings_generic(
-        power, water, config, pump_mappings=setup.pump_mappings
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    code_revision = current_git_sha()
+    config_hash = stable_hash(
+        asdict(config) if hasattr(config, "__dataclass_fields__") else config
+    )
+    benchmark_id = f"{setup.power_benchmark.id}:{setup.water_benchmark.id}"
+    scenario_id = "power_water_cascade_coupled"
+
+    run_id = f"run:benchmark:generic:{uuid.uuid4()}"
+
+    provenance = build_provenance(
+        config={
+            "horizon_seconds": config.horizon_seconds,
+            "macro_step_seconds": config.macro_step_seconds,
+            "seed": config.seed,
+            "outage_time_seconds": config.outage_time_seconds,
+            "repair_time_seconds": config.repair_time_seconds,
+            "benchmark_id": benchmark_id,
+        },
+        inputs={
+            "power_benchmark": setup.power_benchmark.id,
+            "water_benchmark": setup.water_benchmark.id,
+            "pump_mappings": [
+                {
+                    "bus_index": m.bus_index,
+                    "pump_label": m.pump_label,
+                    "coupling_id": m.coupling_id,
+                }
+                for m in (setup.pump_mappings or [])
+            ],
+        },
+        environment=None,
+        rerun_command=None,
+        entry_point=(
+            "inframesh.experiments.power_water.generic_runner:run_experiment"
+        ),
+        identity=build_identity(
+            benchmark_id=benchmark_id,
+            scenario_id=scenario_id,
+            policy_id=None,
+            config_hash=config_hash,
+            code_revision=code_revision,
+            random_seed=config.seed,
+            simulation_horizon_seconds=config.horizon_seconds,
+            started_at_utc=started_at_utc,
+            execution_status=STATUS_CREATED,
+        ),
     )
 
-    isolated = _run_mode(config, setup, "isolated")
-    coupled = _run_mode(config, setup, "coupled", couplings=couplings)
-
-    water_additional_deficit = coupled.water.cumulative_deficit - isolated.water.cumulative_deficit
-    water_resilience_loss = (
-        isolated.water.resilience_score - coupled.water.resilience_score
+    record = build_run_record(
+        run_id=run_id,
+        benchmark_id=benchmark_id,
+        scenario_id=scenario_id,
+        config_hash=config_hash,
+        random_seed=config.seed,
+        horizon_seconds=config.horizon_seconds,
+        macro_step_seconds=config.macro_step_seconds,
+        scenario_hash=None,
+        policy_id=None,
+        code_revision=code_revision,
+        working_tree_dirty=None,
+        provenance=provenance,
+        entry_point=(
+            "inframesh.experiments.power_water.generic_runner:run_experiment"
+        ),
+        started_at_utc=started_at_utc,
     )
 
-    cascade_summary = (
-        f"water mean service: isolated {isolated.water.mean_availability}, "
-        f"coupled {coupled.water.mean_availability}; "
-        f"cumulative deficit increase {water_additional_deficit:.4f} "
-        f"service-seconds; resilience loss {water_resilience_loss:.4f}"
-    )
+    # Persist the created record and advance to running before execution.
+    register_run(record)
+    start_run(run_id)
 
-    return ExperimentResult(
-        config=config,
-        setup=setup,
-        isolated=isolated,
-        coupled=coupled,
-        water_additional_deficit=round(water_additional_deficit, 4),
-        water_resilience_loss=round(water_resilience_loss, 4),
-        cascade_summary=cascade_summary,
-    )
+    completed_at_utc: Optional[str] = None
+    error: Optional[str] = None
+    result: Optional[ExperimentResult] = None
+
+    try:
+        _, power = setup.build_power(config)
+        water = setup.build_water(config)
+        couplings = build_couplings_generic(
+            power, water, config, pump_mappings=setup.pump_mappings
+        )
+
+        isolated = _run_mode(config, setup, "isolated")
+        coupled = _run_mode(config, setup, "coupled", couplings=couplings)
+
+        water_additional_deficit = (
+            coupled.water.cumulative_deficit - isolated.water.cumulative_deficit
+        )
+        water_resilience_loss = (
+            isolated.water.resilience_score - coupled.water.resilience_score
+        )
+
+        cascade_summary = (
+            f"water mean service: isolated {isolated.water.mean_availability}, "
+            f"coupled {coupled.water.mean_availability}; "
+            f"cumulative deficit increase {water_additional_deficit:.4f} "
+            f"service-seconds; resilience loss {water_resilience_loss:.4f}"
+        )
+
+        result = ExperimentResult(
+            config=config,
+            setup=setup,
+            isolated=isolated,
+            coupled=coupled,
+            water_additional_deficit=round(water_additional_deficit, 4),
+            water_resilience_loss=round(water_resilience_loss, 4),
+            cascade_summary=cascade_summary,
+        )
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+    except Exception as exc:  # noqa: BLE001 - runner boundary records failure
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        error = f"{type(exc).__name__}: {exc}"
+
+    # Persist completion or failure.
+    if error is not None:
+        fail_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            failure_category="ExperimentExecutionError",
+            error_message=error,
+        )
+    else:
+        assert result is not None
+        complete_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            metric_results={
+                "isolated_water_resilience": result.isolated.water.resilience_score,
+                "coupled_water_resilience": result.coupled.water.resilience_score,
+                "water_resilience_loss": result.water_resilience_loss,
+                "water_additional_deficit": result.water_additional_deficit,
+                "isolated_power_mean_service": result.isolated.power.mean_availability,
+                "coupled_power_mean_service": result.coupled.power.mean_availability,
+                "isolated_water_mean_service": result.isolated.water.mean_availability,
+                "coupled_water_mean_service": result.coupled.water.mean_availability,
+            },
+            artifact_hashes={},
+        )
+
+    return result
 
 
 def run_coupled_scenario(
