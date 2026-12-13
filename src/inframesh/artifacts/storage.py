@@ -96,6 +96,36 @@ def sanitize_logical_name(name: str) -> str:
     return name
 
 
+def sanitize_path_component(name: str) -> str:
+    """Sanitize a path component (e.g. run_id) for safe filesystem storage.
+
+    Unlike ``sanitize_logical_name``, this function replaces unsafe
+    characters rather than rejecting them, because run_ids are system-
+    generated and cannot be changed by the caller. Colons (used in
+    run_ids like ``run:cli:uuid``) are replaced with underscores on
+    Windows where they are not legal filename characters.
+
+    Args:
+        name: The path component to sanitize.
+
+    Returns:
+        A sanitized name safe for use as a directory or file name.
+    """
+    if not name or not name.strip():
+        raise ValueError("path component must be non-empty")
+
+    # Replace unsafe characters with underscore
+    sanitized = _UNSAFE_CHARS.sub("_", name)
+
+    # Reject Windows reserved device names
+    base = sanitized.split("/")[-1].split("\\")[-1]
+    name_without_ext = base.rsplit(".", 1)[0] if "." in base else base
+    if name_without_ext.upper() in _UNSAFE_NAMES:
+        sanitized = "_" + sanitized
+
+    return sanitized
+
+
 def compute_storage_path(
     run_id: str,
     logical_name: str,
@@ -104,7 +134,7 @@ def compute_storage_path(
 ) -> Path:
     """Compute the full storage path for an artifact.
 
-    Layout: <storage_root>/<campaign_id or "default"/><run_id>/<logical_name>
+    Layout: <storage_root>/<campaign_id or "default"/><sanitized_run_id>/<logical_name>
 
     Args:
         run_id: The canonical experiment run ID.
@@ -116,8 +146,9 @@ def compute_storage_path(
         Absolute Path to the artifact's storage location.
     """
     root = storage_root or get_storage_root()
-    campaign_segment = campaign_id if campaign_id else "default"
-    return root / campaign_segment / run_id / logical_name
+    campaign_segment = sanitize_path_component(campaign_id) if campaign_id else "default"
+    safe_run_id = sanitize_path_component(run_id)
+    return root / campaign_segment / safe_run_id / logical_name
 
 
 def is_path_within_root(path: Path, root: Path) -> bool:
