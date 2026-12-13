@@ -31,12 +31,19 @@ signature, which keeps the protocol testable without a solver.
 from __future__ import annotations
 
 import math
+import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Optional, Sequence
 
 import numpy as np
 from scipy import stats
 
+from inframesh.experiments.identity import (
+    STATUS_CREATED,
+    build_identity,
+    stable_hash,
+)
 from inframesh.experiments.power_water.config import ExperimentConfig
 from inframesh.experiments.power_water.generic_fixtures import BenchmarkSetup
 from inframesh.experiments.power_water.generic_runner import (
@@ -45,6 +52,17 @@ from inframesh.experiments.power_water.generic_runner import (
     ModeResult,
     classify_run_failure,
     run_coupled_scenario,
+)
+from inframesh.experiments.reproducibility import (
+    build_provenance,
+    current_git_sha,
+)
+from inframesh.experiments.run_service import (
+    build_run_record,
+    complete_run,
+    fail_run,
+    register_run,
+    start_run,
 )
 from inframesh.metrics.service_curve import ServiceCurve
 
@@ -546,56 +564,118 @@ def run_trial(
     is supplied, service reduction and resilience loss are reported relative
     to what the configuration actually delivers without the outage, not
     against an assumed service of 1.0.
+
+    Each trial execution creates a canonical
+    :class:`~inframesh.experiments.run_record.ExperimentRunRecord` via the
+    shared experiment execution service, so robustness trial results are
+    durable and traceable across process restarts.
     """
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    code_revision = current_git_sha()
+    config_hash = stable_hash(_config_dict(spec.config))
+    benchmark_id = f"robustness:{spec.setup_id}"
+    scenario_id = spec.trial_id
+
+    run_id = f"run:robustness:{spec.design}:{spec.trial_id}:{uuid.uuid4()}"
+
+    provenance = build_provenance(
+        config=_config_dict(spec.config),
+        inputs={
+            "design": spec.design,
+            "setup_id": spec.setup_id,
+            "trial_id": spec.trial_id,
+            "varied": dict(spec.varied),
+        },
+        environment=None,
+        rerun_command=None,
+        entry_point=(
+            "inframesh.experiments.power_water.robustness:run_trial"
+        ),
+        identity=build_identity(
+            benchmark_id=benchmark_id,
+            scenario_id=scenario_id,
+            policy_id=None,
+            config_hash=config_hash,
+            code_revision=code_revision,
+            random_seed=spec.seed,
+            simulation_horizon_seconds=spec.config.horizon_seconds,
+            started_at_utc=started_at_utc,
+            execution_status=STATUS_CREATED,
+        ),
+    )
+
+    record = build_run_record(
+        run_id=run_id,
+        benchmark_id=benchmark_id,
+        scenario_id=scenario_id,
+        config_hash=config_hash,
+        random_seed=spec.seed,
+        horizon_seconds=spec.config.horizon_seconds,
+        macro_step_seconds=spec.config.macro_step_seconds,
+        scenario_hash=None,
+        policy_id=None,
+        code_revision=code_revision,
+        working_tree_dirty=None,
+        provenance=provenance,
+        entry_point=(
+            "inframesh.experiments.power_water.robustness:run_trial"
+        ),
+        started_at_utc=started_at_utc,
+    )
+
+    # Persist the created record and advance to running before execution.
+    register_run(record)
+    start_run(run_id)
+
+    completed_at_utc: Optional[str] = None
+    error: Optional[str] = None
+    failure_category: Optional[str] = None
+    failure_message: Optional[str] = None
+    failed_at_seconds: Optional[float] = None
+    last_valid_seconds: Optional[float] = None
+    observed_interval_seconds: float = 0.0
+    result: Optional[ModeResult] = None
+
     try:
         result = runner(setup, spec.config)
-    except ExperimentRunFailure as error:
-        failure = error.failure
-        return TrialOutcome(
-            experiment_id=_experiment_id(spec),
-            trial_id=spec.trial_id,
-            setup_id=spec.setup_id,
-            design=spec.design,
-            seed=spec.seed,
-            varied=dict(spec.varied),
-            config=_config_dict(spec.config),
-            status=STATUS_FAILED,
-            category=failure.category.value,
-            failed_at_seconds=failure.failed_at_seconds,
-            last_valid_seconds=failure.last_valid_seconds,
-            observed_interval_seconds=failure.observed_interval_seconds,
-            intended_horizon_seconds=failure.intended_horizon_seconds,
-            events_processed=failure.events_processed,
-            metrics=None,
-            observed_service_reduction=None,
-            note=(
-                "run stopped before the horizon; the unobserved remainder "
-                "was not measured and is not zero service"
-            ),
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+    except ExperimentRunFailure as exc:
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        failure = exc.failure
+        error = str(exc)
+        failure_category = failure.category.value
+        failure_message = (
+            "run stopped before the horizon; the unobserved remainder "
+            "was not measured and is not zero service"
         )
-    except Exception as error:  # noqa: BLE001 - classified, never dropped
-        category = classify_run_failure(error)
-        return TrialOutcome(
-            experiment_id=_experiment_id(spec),
-            trial_id=spec.trial_id,
-            setup_id=spec.setup_id,
-            design=spec.design,
-            seed=spec.seed,
-            varied=dict(spec.varied),
-            config=_config_dict(spec.config),
-            status=STATUS_FAILED,
-            category=category.value,
-            failed_at_seconds=None,
-            last_valid_seconds=None,
-            observed_interval_seconds=0.0,
-            intended_horizon_seconds=float(spec.config.horizon_seconds),
-            events_processed=None,
-            metrics=None,
-            observed_service_reduction=None,
-            note=f"{type(error).__name__}: {error}",
+        failed_at_seconds = failure.failed_at_seconds
+        last_valid_seconds = failure.last_valid_seconds
+        observed_interval_seconds = failure.observed_interval_seconds
+    except Exception as exc:  # noqa: BLE001 - classified, never dropped
+        completed_at_utc = datetime.now(timezone.utc).isoformat()
+        failure_category = classify_run_failure(exc).value
+        failure_message = f"{type(exc).__name__}: {exc}"
+        error = failure_message
+
+    # Persist completion or failure.
+    if error is not None:
+        fail_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            failure_category=failure_category or "ExperimentError",
+            error_message=failure_message or error,
+        )
+    else:
+        assert result is not None
+        metrics = _metrics_from_result(result, reference, spec.config)
+        complete_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            metric_results={k: v for k, v in metrics.items() if v is not None},
+            artifact_hashes={},
         )
 
-    metrics = _metrics_from_result(result, reference, spec.config)
+    metrics = _metrics_from_result(result, reference, spec.config) if result is not None else None
     return TrialOutcome(
         experiment_id=_experiment_id(spec),
         trial_id=spec.trial_id,
@@ -604,20 +684,21 @@ def run_trial(
         seed=spec.seed,
         varied=dict(spec.varied),
         config=_config_dict(spec.config),
-        status=STATUS_SUCCESS,
-        category=None,
-        failed_at_seconds=None,
-        last_valid_seconds=float(spec.config.horizon_seconds),
-        observed_interval_seconds=float(spec.config.horizon_seconds),
+        status=STATUS_FAILED if error is not None else STATUS_SUCCESS,
+        category=failure_category,
+        failed_at_seconds=failed_at_seconds,
+        last_valid_seconds=last_valid_seconds,
+        observed_interval_seconds=observed_interval_seconds,
         intended_horizon_seconds=float(spec.config.horizon_seconds),
-        events_processed=result.events_processed,
+        events_processed=result.events_processed if result is not None else None,
         metrics=metrics,
         observed_service_reduction=(
             None
-            if reference is None
+            if reference is None or result is None
             else result.water.mean_availability
             < reference.water.mean_availability - 1e-9
         ),
+        note=failure_message if error is not None else "",
     )
 
 
