@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from sqlalchemy import Boolean, DateTime, Float, Integer, JSON, String
+from sqlalchemy import ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -261,4 +262,79 @@ class ExperimentRunTransition(Base):
     reason: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     occurred_at_utc: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default=_utc_now
+    )
+
+
+class ArtifactManifest(Base):
+    """Canonical, persistent record for one experiment artifact.
+
+    Mirrors the artifact integrity contract defined in
+    docs/research/phase11/P11_R3_ARTIFACT_INTEGRITY_CONTRACT.md.
+
+    Every artifact is associated with exactly one canonical experiment run
+    (via ``run_id``) and has a stable, globally unique ``artifact_id``.
+    Artifact content is content-addressed by SHA-256; identical bytes may
+    share a hash but must have distinct artifact identities.
+
+    The ``(run_id, logical_name)`` uniqueness constraint prevents silent
+    overwrite: registering the same logical name twice for the same run is
+    rejected. A changed artifact receives a new ``artifact_id`` (new
+    logical name or new run).
+
+    Large artifact content stays on disk; this table stores metadata and
+    content hashes only.
+    """
+
+    __tablename__ = "artifact_manifest"
+
+    artifact_id: Mapped[str] = mapped_column(
+        String, primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    run_id: Mapped[str] = mapped_column(
+        String,
+        ForeignKey("experiment_runs.run_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    campaign_id: Mapped[Optional[str]] = mapped_column(
+        String, index=True, nullable=True
+    )
+
+    # Artifact identity
+    artifact_type: Mapped[str] = mapped_column(String, nullable=False)
+    logical_name: Mapped[str] = mapped_column(String, nullable=False)
+    storage_path: Mapped[str] = mapped_column(String, nullable=False)
+    media_type: Mapped[str] = mapped_column(String, nullable=False)
+
+    # Integrity metadata
+    size_bytes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    sha256_hash: Mapped[str] = mapped_column(String, nullable=False)
+    hash_algorithm: Mapped[str] = mapped_column(
+        String, nullable=False, default="sha256"
+    )
+
+    # Timing
+    created_at_utc: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=_utc_now
+    )
+
+    # Integrity verification status
+    integrity_status: Mapped[str] = mapped_column(
+        String, nullable=False, default="verified"
+    )
+
+    # Provenance (copied from originating run, never inferred)
+    config_hash: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    code_revision: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    random_seed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    metric_version: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    source_pathway: Mapped[str] = mapped_column(String, nullable=False)
+
+    # Uniqueness constraint prevents silent overwrite of (run_id, logical_name)
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id",
+            "logical_name",
+            name="uq_artifact_manifest_run_logical_name",
+        ),
     )
