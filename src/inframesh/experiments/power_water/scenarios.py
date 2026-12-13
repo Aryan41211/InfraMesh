@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
+from pathlib import Path
 from typing import Optional
 import uuid
 
@@ -48,7 +49,6 @@ from inframesh.experiments.identity import (
 from inframesh.experiments.reproducibility import (
     build_provenance,
     current_git_sha,
-    write_provenance,
 )
 from inframesh.experiments.run_service import (
     build_run_record,
@@ -1006,12 +1006,18 @@ def write_scenario_artefacts(
     and ``provenance.json`` (with experiment identity embedded). Artefact
     content hashes are recorded in the report for traceability.
 
+    Each artefact is registered with the canonical experiment run record
+    via the shared experiment execution service, so artefacts are durable
+    and traceable across process restarts.
+
     Args:
         result: scenario result to persist.
         output_dir: directory for generated run artefacts (gitignored).
     """
     import json
     import os
+
+    from inframesh.artifacts.service import register_artifact
 
     os.makedirs(output_dir, exist_ok=True)
 
@@ -1048,6 +1054,25 @@ def write_scenario_artefacts(
     with open(report_path, "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=2)
 
+    # Register artefacts with the canonical run record if run_id is available.
+    # run_id is set when scenarios are executed via run_scenario(); it may be
+    # None when ScenarioResult is constructed directly (e.g. in tests).
+    if result.run_id is not None:
+        register_artifact(
+            run_id=result.run_id,
+            logical_name="scenario_report.json",
+            content=json.dumps(report, indent=2).encode("utf-8"),
+            media_type="application/json",
+            artifact_type="report",
+            campaign_id=None,
+            config_hash=result.identity.config_hash,
+            code_revision=result.identity.code_revision,
+            random_seed=result.identity.random_seed,
+            metric_version=result.identity.metric_version,
+            source_pathway="benchmark_scenario",
+            storage_root=Path(output_dir),
+        )
+
     # Build provenance with the experiment identity embedded.
     provenance = build_provenance(
         config=result.config,
@@ -1057,9 +1082,29 @@ def write_scenario_artefacts(
         },
         identity=result.identity,
     )
-    write_provenance(output_dir, provenance)
+    provenance_path = os.path.join(output_dir, "provenance.json")
+    provenance_content = json.dumps(provenance, indent=2).encode("utf-8")
+    with open(provenance_path, "w", encoding="utf-8") as fh:
+        fh.write(provenance_content.decode("utf-8"))
 
-    # Record artefact content hashes after all files are written.
+    # Register the provenance artefact with the canonical run record.
+    if result.run_id is not None:
+        register_artifact(
+            run_id=result.run_id,
+            logical_name="provenance.json",
+            content=provenance_content,
+            media_type="application/json",
+            artifact_type="provenance",
+            campaign_id=None,
+            config_hash=result.identity.config_hash,
+            code_revision=result.identity.code_revision,
+            random_seed=result.identity.random_seed,
+            metric_version=result.identity.metric_version,
+            source_pathway="benchmark_scenario",
+            storage_root=Path(output_dir),
+        )
+
+    # Record artefact content hashes in the report for traceability.
     artifact_hashes = compute_artifact_hashes(output_dir)
     report["artifact_hashes"] = artifact_hashes
     with open(report_path, "w", encoding="utf-8") as fh:
