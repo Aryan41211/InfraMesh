@@ -26,6 +26,7 @@ from ..reproducibility import (
     write_dependency_lock_snapshot,
     write_provenance,
 )
+from inframesh.artifacts.service import register_artifact
 from ..identity import (
     compute_artifact_hashes,
     stable_hash,
@@ -266,9 +267,9 @@ def _format_result(result: ExperimentResult) -> str:
 
 
 def _write_artefacts(
-    result: ExperimentResult, output_dir: str, rerun_command: str
+    result: ExperimentResult, output_dir: str, rerun_command: str, run_id: str
 ) -> None:
-    """Write run artefacts to the output directory."""
+    """Write run artefacts to the output directory and register them with the canonical run record."""
     os.makedirs(output_dir, exist_ok=True)
 
     report = {
@@ -318,6 +319,20 @@ def _write_artefacts(
     with open(os.path.join(output_dir, "experiment_report.json"), "w") as fh:
         json.dump(report, fh, indent=2)
 
+    register_artifact(
+        run_id=run_id,
+        logical_name="experiment_report.json",
+        content=json.dumps(report, indent=2).encode("utf-8"),
+        media_type="application/json",
+        artifact_type="report",
+        config_hash=result.config.config_hash if hasattr(result.config, "config_hash") else None,
+        code_revision=None,
+        random_seed=result.config.seed,
+        metric_version=None,
+        source_pathway="cli",
+        storage_root=output_dir,
+    )
+
     for mode in ("isolated", "coupled"):
         mode_result = getattr(result, mode)
         curve_points = [
@@ -332,8 +347,58 @@ def _write_artefacts(
         ) as fh:
             json.dump(curve_points, fh, indent=2)
 
+        register_artifact(
+            run_id=run_id,
+            logical_name=f"{mode}_water_service_curve.json",
+            content=json.dumps(curve_points, indent=2).encode("utf-8"),
+            media_type="application/json",
+            artifact_type="service_curve",
+            config_hash=result.config.config_hash if hasattr(result.config, "config_hash") else None,
+            code_revision=None,
+            random_seed=result.config.seed,
+            metric_version=None,
+            source_pathway="cli",
+            storage_root=output_dir,
+        )
+
     write_provenance(output_dir, provenance)
     write_dependency_lock_snapshot(output_dir)
+
+    # Register provenance and dependency lock artefacts.
+    register_artifact(
+        run_id=run_id,
+        logical_name="provenance.json",
+        content=json.dumps(provenance, indent=2).encode("utf-8"),
+        media_type="application/json",
+        artifact_type="provenance",
+        config_hash=result.config.config_hash if hasattr(result.config, "config_hash") else None,
+        code_revision=None,
+        random_seed=result.config.seed,
+        metric_version=None,
+        source_pathway="cli",
+        storage_root=output_dir,
+    )
+
+    # Register dependency lock snapshot if it exists.
+    for lock_name in ("requirements.lock", "requirements.txt"):
+        lock_path = os.path.join(output_dir, lock_name)
+        if os.path.isfile(lock_path):
+            with open(lock_path, "rb") as fh:
+                lock_content = fh.read()
+            register_artifact(
+                run_id=run_id,
+                logical_name=lock_name,
+                content=lock_content,
+                media_type="text/plain",
+                artifact_type="dependency_lock",
+                config_hash=result.config.config_hash if hasattr(result.config, "config_hash") else None,
+                code_revision=None,
+                random_seed=result.config.seed,
+                metric_version=None,
+                source_pathway="cli",
+                storage_root=output_dir,
+            )
+            break
 
 
 def _run_cli_experiment(
@@ -416,7 +481,7 @@ def _run_cli_experiment(
     # Write artefacts and compute their content hashes.
     artifact_hashes: dict[str, str] = {}
     if not args.no_coupled:
-        _write_artefacts(result, args.output, _build_rerun_command(args))
+        _write_artefacts(result, args.output, _build_rerun_command(args), run_id)
         artifact_hashes = compute_artifact_hashes(args.output)
 
     metric_results = {
@@ -629,6 +694,51 @@ def _run_uncertainty_cli(args: argparse.Namespace) -> int:
     ) as fh:
         json.dump(report, fh, indent=2)
 
+    register_artifact(
+        run_id=run_id,
+        logical_name="uncertainty_report.json",
+        content=json.dumps(report, indent=2).encode("utf-8"),
+        media_type="application/json",
+        artifact_type="report",
+        config_hash=config_hash,
+        code_revision=code_revision,
+        random_seed=args.seed,
+        metric_version=None,
+        source_pathway="cli",
+        storage_root=args.output,
+    )
+
+    provenance = build_provenance(
+        config={
+            "n_trials": args.samples,
+            "master_seed": args.seed,
+            "baseline_enabled": not args.no_baseline,
+        },
+        inputs={"uncertain_parameters": report["uncertain_parameters"]},
+        environment=python_environment_snapshot(),
+        rerun_command=rerun_command,
+    )
+    report["provenance"] = provenance
+
+    provenance_path = os.path.join(args.output, "provenance.json")
+    provenance_content = json.dumps(provenance, indent=2).encode("utf-8")
+    with open(provenance_path, "w", encoding="utf-8") as fh:
+        fh.write(provenance_content.decode("utf-8"))
+
+    register_artifact(
+        run_id=run_id,
+        logical_name="provenance.json",
+        content=provenance_content,
+        media_type="application/json",
+        artifact_type="provenance",
+        config_hash=config_hash,
+        code_revision=code_revision,
+        random_seed=args.seed,
+        metric_version=None,
+        source_pathway="cli",
+        storage_root=args.output,
+    )
+
     artifact_hashes = compute_artifact_hashes(args.output)
 
     metric_results = {
@@ -646,6 +756,27 @@ def _run_uncertainty_cli(args: argparse.Namespace) -> int:
         "baseline_resilience": result.baseline_resilience,
         "baseline_mean_service": result.baseline_mean_service,
     }
+
+    # Register dependency lock snapshot.
+    for lock_name in ("requirements.lock", "requirements.txt"):
+        lock_path = os.path.join(args.output, lock_name)
+        if os.path.isfile(lock_path):
+            with open(lock_path, "rb") as fh:
+                lock_content = fh.read()
+            register_artifact(
+                run_id=run_id,
+                logical_name=lock_name,
+                content=lock_content,
+                media_type="text/plain",
+                artifact_type="dependency_lock",
+                config_hash=config_hash,
+                code_revision=code_revision,
+                random_seed=args.seed,
+                metric_version=None,
+                source_pathway="cli",
+                storage_root=args.output,
+            )
+            break
 
     complete_run(
         run_id,
