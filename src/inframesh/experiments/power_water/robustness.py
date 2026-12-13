@@ -667,6 +667,7 @@ def run_trial(
         )
     else:
         assert result is not None
+        observed_interval_seconds = float(spec.config.horizon_seconds)
         metrics = _metrics_from_result(result, reference, spec.config)
         complete_run(
             run_id,

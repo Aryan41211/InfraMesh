@@ -615,16 +615,22 @@ def test_experiment_list_filters_by_campaign_id():
         complete_run,
     )
     from inframesh.experiments.reproducibility import build_provenance
+    import uuid
 
     # Create two runs in campaign A and one in campaign B.
-    for campaign_id, run_id_suffix in [
-        ("campaign:policy:aaa", "run:campaign:a1"),
-        ("campaign:policy:aaa", "run:campaign:a2"),
-        ("campaign:policy:bbb", "run:campaign:b1"),
+    run_ids = [
+        f"run:campaign:a:{uuid.uuid4()}",
+        f"run:campaign:a:{uuid.uuid4()}",
+        f"run:campaign:b:{uuid.uuid4()}",
+    ]
+    for campaign_id, run_id in [
+        ("campaign:policy:aaa", run_ids[0]),
+        ("campaign:policy:aaa", run_ids[1]),
+        ("campaign:policy:bbb", run_ids[2]),
     ]:
 
         record = build_run_record(
-            run_id=run_id_suffix,
+            run_id=run_id,
             benchmark_id="benchmark:test",
             scenario_id="scenario:test",
             config_hash="a" * 64,
@@ -634,9 +640,9 @@ def test_experiment_list_filters_by_campaign_id():
             provenance=build_provenance(config={}, inputs={}),
         )
         register_run(record)
-        start_run(run_id_suffix)
+        start_run(run_id)
         complete_run(
-            run_id_suffix,
+            run_id,
             completed_at_utc="2026-12-08T01:00:00+00:00",
         )
 
