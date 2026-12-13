@@ -15,7 +15,7 @@ and traceable across process restarts.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Optional, Sequence
@@ -95,6 +95,7 @@ class ExperimentResult:
     water_additional_deficit: float
     water_resilience_loss: float
     cascade_summary: str
+    run_id: Optional[str] = None
 
 
 class FailureCategory(str, Enum):
@@ -636,6 +637,7 @@ def run_experiment(
             artifact_hashes={},
         )
 
+    result = replace(result, run_id=run_id)
     return result
 
 
