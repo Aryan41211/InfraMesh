@@ -33,7 +33,6 @@ from inframesh.experiments.identity import (
 from inframesh.experiments.reproducibility import (
     build_provenance,
     current_git_sha,
-    write_provenance,
 )
 from inframesh.experiments.run_service import (
     build_run_record,
@@ -42,6 +41,7 @@ from inframesh.experiments.run_service import (
     register_run,
     start_run,
 )
+from inframesh.artifacts.service import register_artifact
 from inframesh.recovery.policy import (
     CriticalityFirstPolicy,
     DependencyAwarePolicy,
@@ -762,10 +762,55 @@ def write_comparison_artefacts(
             },
             inputs={},
         )
-    write_provenance(output_dir, provenance)
+    # Register artefacts with canonical run records via the shared service.
+    # Use the FIFO run's run_id as the anchor for the comparison report.
+    anchor_run_id = None
+    anchor_identity = None
+    anchor_result = result.policy_results.get(PolicyType.FIFO)
+    if anchor_result is not None:
+        anchor_identity = anchor_result.identity
+        anchor_run_id = anchor_result.run_id
+
+    if anchor_run_id is not None:
+        # Write report file first, then register it.
+        report_path = os.path.join(output_dir, "policy_comparison_report.json")
+        with open(report_path, "w", encoding="utf-8") as fh:
+            json.dump(report, fh, indent=2)
+
+        register_artifact(
+            run_id=anchor_run_id,
+            logical_name="policy_comparison_report.json",
+            content=json.dumps(report, indent=2).encode("utf-8"),
+            media_type="application/json",
+            artifact_type="report",
+            config_hash=result.config_hash,
+            code_revision=anchor_identity.code_revision,
+            random_seed=result.random_seed,
+            metric_version=anchor_identity.metric_version,
+            source_pathway="policy_comparison",
+            storage_root=output_dir,
+        )
+
+        # Register provenance artefact.
+        provenance_content = json.dumps(provenance, indent=2).encode("utf-8")
+        provenance_path = os.path.join(output_dir, "provenance.json")
+        with open(provenance_path, "w", encoding="utf-8") as fh:
+            fh.write(provenance_content.decode("utf-8"))
+
+        register_artifact(
+            run_id=anchor_run_id,
+            logical_name="provenance.json",
+            content=provenance_content,
+            media_type="application/json",
+            artifact_type="provenance",
+            config_hash=result.config_hash,
+            code_revision=anchor_identity.code_revision,
+            random_seed=result.random_seed,
+            metric_version=anchor_identity.metric_version,
+            source_pathway="policy_comparison",
+            storage_root=output_dir,
+        )
 
     # Record artefact content hashes.
     artifact_hashes = compute_artifact_hashes(output_dir)
     report["artifact_hashes"] = artifact_hashes
-    with open(report_path, "w", encoding="utf-8") as fh:
-        json.dump(report, fh, indent=2)
