@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from inframesh.artifacts.service import register_artifact
 from inframesh.experiments.power_water import policy_comparison
 from inframesh.experiments.identity import (
     ExperimentIdentity,
@@ -325,9 +326,9 @@ def build_identity_for_test(status: str) -> ExperimentIdentity:
 @patch(
     "inframesh.experiments.power_water.policy_comparison.compute_artifact_hashes"
 )
-@patch("inframesh.experiments.power_water.policy_comparison.write_provenance")
+@patch("inframesh.experiments.power_water.policy_comparison.register_artifact")
 def test_write_comparison_artefacts_writes_files(
-    mock_write_provenance,
+    mock_register_artifact,
     mock_compute_hashes,
     mock_fail_run,
     mock_complete_run,
@@ -347,16 +348,7 @@ def test_write_comparison_artefacts_writes_files(
         "policy_comparison_report.json": "abc123"
     }
 
-    # Mock write_provenance to actually create the provenance file.
-    def write_provenance_side_effect(output_dir, provenance):
-        import json as _json
-
-        Path(output_dir).mkdir(parents=True, exist_ok=True)
-        (Path(output_dir) / "provenance.json").write_text(
-            _json.dumps(provenance), encoding="utf-8"
-        )
-
-    mock_write_provenance.side_effect = write_provenance_side_effect
+    mock_register_artifact.return_value = None
 
     mock_scheduler = MagicMock()
     mock_scheduler.schedule.return_value = SimpleNamespace(
@@ -388,7 +380,7 @@ def test_write_comparison_artefacts_writes_files(
         "fifo_downtime_delta_hours": 0.0,
         "fifo_utilization_delta": 0.0,
     }
-    mock_write_provenance.assert_called_once()
+    mock_register_artifact.assert_called()
 
 
 def test_controlled_comparison_result_successful_policies() -> None:
