@@ -28,7 +28,7 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from inframesh.artifacts.repository import (
     create_artifact,
@@ -97,7 +97,7 @@ class ArtifactIntegrityResult:
     error: Optional[str] = None
 
 
-@dataclass(frozen=True)
+@dataclass
 class RunIntegritySummary:
     """Run-level integrity summary over all registered artifacts."""
 
@@ -203,7 +203,10 @@ def register_artifact(
             campaign_id = run.campaign_id
 
     # Step 2: Validate uniqueness (no overwrite).
-    logical_name = sanitize_logical_name(logical_name)
+    try:
+        logical_name = sanitize_logical_name(logical_name)
+    except ValueError as exc:
+        raise InvalidArtifactNameError(str(exc)) from exc
     storage_path = compute_storage_path(
         run_id, logical_name, campaign_id=campaign_id, storage_root=storage_root
     )
@@ -483,11 +486,13 @@ def verify_run_artifacts(
             raise ArtifactNotFoundError(
                 f"Run {run_id!r} does not exist; cannot verify artifacts."
             )
-        artifacts = list_artifacts_by_run(db, run_id)
+        # Extract artifact IDs within the session to avoid detached instance
+        # errors when accessing attributes outside the session.
+        artifact_ids = [a.artifact_id for a in list_artifacts_by_run(db, run_id)]
 
     summary = RunIntegritySummary(
         run_id=run_id,
-        total_artifacts=len(artifacts),
+        total_artifacts=len(artifact_ids),
         verified=0,
         missing=0,
         corrupted=0,
@@ -497,8 +502,8 @@ def verify_run_artifacts(
         all_verified=True,
     )
 
-    for artifact in artifacts:
-        result = verify_artifact(artifact.artifact_id, storage_root=storage_root)
+    for artifact_id in artifact_ids:
+        result = verify_artifact(artifact_id, storage_root=storage_root)
         if result.integrity_status == "verified":
             summary.verified += 1
         elif result.integrity_status == "missing":
@@ -543,14 +548,26 @@ def reconcile_artifacts(
 
     entries: list[ReconciliationEntry] = []
 
-    # Collect all registered artifact storage paths.
-    registered_paths: dict[str, ArtifactManifest] = {}
+    # Collect all registered artifact storage paths and metadata.
+    # Extract all values within the session to avoid detached instance errors.
+    registered_records: list[dict[str, Any]] = []
     with session_scope(commit=False) as db:
-        # Query all artifacts (no pagination for reconciliation; bounded by
-        # reasonable artifact counts in practice).
         artifacts = db.query(ArtifactManifest).all()
         for artifact in artifacts:
-            registered_paths[artifact.storage_path] = artifact
+            registered_records.append(
+                {
+                    "artifact_id": artifact.artifact_id,
+                    "run_id": artifact.run_id,
+                    "storage_path": artifact.storage_path,
+                    "sha256_hash": artifact.sha256_hash,
+                    "size_bytes": artifact.size_bytes,
+                }
+            )
+
+    # Build lookup by storage path.
+    registered_by_path: dict[str, dict[str, Any]] = {
+        r["storage_path"]: r for r in registered_records
+    }
 
     # Walk the storage root to find files on disk.
     disk_files: dict[str, Path] = {}
@@ -561,13 +578,13 @@ def reconcile_artifacts(
                 disk_files[str(file_path)] = file_path
 
     # Detect orphaned records (DB record but no file).
-    for storage_path_str, artifact in registered_paths.items():
+    for storage_path_str, record in registered_by_path.items():
         if storage_path_str not in disk_files:
             entries.append(
                 ReconciliationEntry(
                     category="orphaned_record",
-                    artifact_id=artifact.artifact_id,
-                    run_id=artifact.run_id,
+                    artifact_id=record["artifact_id"],
+                    run_id=record["run_id"],
                     storage_path=storage_path_str,
                     recommended_action=(
                         "Artifact record exists but file is missing on disk. "
@@ -595,7 +612,7 @@ def reconcile_artifacts(
             continue
 
         # Orphaned file: on disk but no DB record.
-        if disk_path_str not in registered_paths:
+        if disk_path_str not in registered_by_path:
             entries.append(
                 ReconciliationEntry(
                     category="orphaned_file",
@@ -610,7 +627,7 @@ def reconcile_artifacts(
             )
 
     # Detect hash/size mismatches for registered records that have files.
-    for storage_path_str, artifact in registered_paths.items():
+    for storage_path_str, record in registered_by_path.items():
         if storage_path_str not in disk_files:
             continue  # already reported as orphaned_record
         disk_path = Path(storage_path_str)
@@ -622,31 +639,31 @@ def reconcile_artifacts(
         except OSError:
             continue  # already reported as unavailable/unreadable above
 
-        if computed_hash != artifact.sha256_hash:
+        if computed_hash != record["sha256_hash"]:
             entries.append(
                 ReconciliationEntry(
                     category="hash_mismatch",
-                    artifact_id=artifact.artifact_id,
-                    run_id=artifact.run_id,
+                    artifact_id=record["artifact_id"],
+                    run_id=record["run_id"],
                     storage_path=storage_path_str,
                     recommended_action=(
                         f"File hash differs from registered hash "
-                        f"({artifact.sha256_hash} vs {computed_hash}). "
+                        f"({record['sha256_hash']} vs {computed_hash}). "
                         "Do not overwrite the registered hash; investigate "
                         "the source of the modification."
                     ),
                 )
             )
-        if computed_size != (artifact.size_bytes or 0):
+        if computed_size != (record["size_bytes"] or 0):
             entries.append(
                 ReconciliationEntry(
                     category="size_mismatch",
-                    artifact_id=artifact.artifact_id,
-                    run_id=artifact.run_id,
+                    artifact_id=record["artifact_id"],
+                    run_id=record["run_id"],
                     storage_path=storage_path_str,
                     recommended_action=(
                         f"File size differs from registered size "
-                        f"({artifact.size_bytes} vs {computed_size}). "
+                        f"({record['size_bytes']} vs {computed_size}). "
                         "Do not overwrite the registered size."
                     ),
                 )
