@@ -427,6 +427,77 @@ class ExperimentRunResponse(InfraMeshBaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Canonical experiment artifact evidence (P11-R3)
+# ---------------------------------------------------------------------------
+
+
+class ArtifactSummaryResponse(InfraMeshBaseModel):
+    """One row in the artifact list."""
+
+    artifact_id: str
+    run_id: str
+    campaign_id: str | None = None
+    artifact_type: str
+    logical_name: str
+    storage_path: str
+    media_type: str
+    size_bytes: int | None = None
+    sha256_hash: str
+    hash_algorithm: str
+    integrity_status: str
+    source_pathway: str
+
+
+class ArtifactListResponse(InfraMeshBaseModel):
+    """A bounded page of canonical experiment artefacts plus the total count."""
+
+    items: list[ArtifactSummaryResponse]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1)
+    offset: int = Field(ge=0)
+
+
+class ArtifactResponse(InfraMeshBaseModel):
+    """Typed, JSON-safe view of a canonical experiment artefact record."""
+
+    artifact_id: str
+    run_id: str
+    campaign_id: str | None = None
+    artifact_type: str
+    logical_name: str
+    storage_path: str
+    media_type: str
+    size_bytes: int | None = None
+    sha256_hash: str
+    hash_algorithm: str
+    created_at_utc: str
+    integrity_status: str
+    config_hash: str | None = None
+    code_revision: str | None = None
+    random_seed: int | None = None
+    metric_version: str | None = None
+    source_pathway: str
+
+
+class ArtifactVerifyResponse(InfraMeshBaseModel):
+    """Typed, JSON-safe view of artefact integrity verification."""
+
+    artifact_id: str
+    run_id: str
+    logical_name: str
+    storage_path: str
+    registered_hash: str
+    computed_hash: str
+    registered_size: int | None = None
+    computed_size: int
+    integrity_status: str
+    hash_match: bool
+    size_match: bool
+    file_exists: bool
+    error: str | None = None
+
+
+# ---------------------------------------------------------------------------
 # Condition observability endpoints
 # ---------------------------------------------------------------------------
 
