@@ -59,11 +59,13 @@ class InteractionCell:
         outage_hour: outage start time in hours.
         repair_hour: repair time in hours.
         water_resilience: coupled-mode water resilience score.
+        run_id: canonical experiment run record identifier.
     """
 
     outage_hour: float
     repair_hour: float
     water_resilience: float
+    run_id: Optional[str] = None
 
 
 @dataclass
@@ -205,6 +207,7 @@ def _cell(
         outage_hour=outage_hour,
         repair_hour=repair_hour,
         water_resilience=resilience if resilience is not None else 0.0,
+        run_id=run_id,
     )
 
 
