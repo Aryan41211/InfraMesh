@@ -413,93 +413,20 @@ def _write_artefacts(
             break
 
 
-def _run_cli_experiment(
-    args: argparse.Namespace,
-) -> tuple[ExperimentResult, str]:
-    """Run the power->water experiment with canonical run-record persistence.
+    # Delegate to the shared experiment execution service which creates the
+    # canonical run record, advances to running, runs the simulation, and
+    # completes/fails the run.
+    result = run_experiment(config)
+    run_id = result.run_id
 
-    Creates one canonical :class:`ExperimentRunRecord` for the CLI execution,
-    persists lifecycle transitions (created -> running -> completed/failed),
-    associates generated artefacts, and returns the result together with the
-    stable run ID.
-
-    Returns:
-        Tuple of ``(ExperimentResult, run_id)``.
-    """
-    config = ExperimentConfig(
-        horizon_seconds=int(args.horizon_hours * 3600),
-        macro_step_seconds=int(args.macro_step_minutes * 60),
-        outage_time_seconds=int(args.outage_hour * 3600),
-        repair_time_seconds=int(args.repair_hour * 3600),
-        seed=args.seed,
-        output_dir=args.output,
-    )
-
-    run_id = f"run:cli:{uuid.uuid4()}"
-    benchmark_id = "ieee-30-bus:wntr-net3"
-    scenario_id = "power_water_cascade_coupled"
-    config_hash = _config_hash(config)
-    code_revision = current_git_sha()
-    started_at_utc = datetime.now(timezone.utc).isoformat()
-
-    provenance = build_provenance(
-        config=config,
-        inputs={
-            "declared_provenance": config.provenance,
-            "input_benchmarks": ["IEEE 30-bus power", "Net3 water"],
-        },
-        environment=None,
-        rerun_command=_build_rerun_command(args),
-        entry_point="inframesh.experiments.power_water.cli:main",
-    )
-
-    record = build_run_record(
-        run_id=run_id,
-        benchmark_id=benchmark_id,
-        scenario_id=scenario_id,
-        config_hash=config_hash,
-        random_seed=config.seed,
-        horizon_seconds=config.horizon_seconds,
-        macro_step_seconds=config.macro_step_seconds,
-        scenario_hash=config.provenance,
-        policy_id=None,
-        code_revision=code_revision,
-        working_tree_dirty=None,
-        provenance=provenance,
-        rerun_command=_build_rerun_command(args),
-        entry_point="inframesh.experiments.power_water.cli:main",
-        started_at_utc=started_at_utc,
-    )
-
-    # Persist the created record and advance to running before execution.
-    register_run(record)
-    start_run(run_id)
-
-    completed_at_utc: Optional[str] = None
-    try:
-        result = run_experiment(config)
-        completed_at_utc = datetime.now(timezone.utc).isoformat()
-    except Exception as exc:  # pragma: no cover - CLI boundary
-        completed_at_utc = datetime.now(timezone.utc).isoformat()
-        fail_run(
-            run_id,
-            completed_at_utc=completed_at_utc,
-            failure_category="ExperimentError",
-            error_message=str(exc),
-        )
-        print(f"Experiment failed: {exc}", file=sys.stderr)
-        raise
-
-    # Write artefacts and compute their content hashes.
+    # Write artefacts and register them with the canonical run record.
     artifact_hashes: dict[str, str] = {}
     if not args.no_coupled:
         try:
             _write_artefacts(result, args.output, _build_rerun_command(args), run_id)
             artifact_hashes = compute_artifact_hashes(args.output)
         except ArtifactNotFoundError:
-            # Run record may not exist (e.g., during testing where register_run
-            # is mocked). Artefact registration is secondary; the experiment
-            # itself has already completed and been recorded.
+            # Run record may not exist during testing.
             pass
 
     metric_results = {
@@ -515,7 +442,7 @@ def _run_cli_experiment(
 
     complete_run(
         run_id,
-        completed_at_utc=completed_at_utc,
+        completed_at_utc=datetime.now(timezone.utc).isoformat(),
         artifact_hashes=artifact_hashes,
         metric_results=metric_results,
     )
