@@ -605,6 +605,7 @@ def run_experiment(
             water_additional_deficit=round(water_additional_deficit, 4),
             water_resilience_loss=round(water_resilience_loss, 4),
             cascade_summary=cascade_summary,
+            run_id=run_id,
         )
         completed_at_utc = datetime.now(timezone.utc).isoformat()
     except Exception as exc:  # noqa: BLE001 - runner boundary records failure
