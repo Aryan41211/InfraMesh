@@ -730,20 +730,8 @@ def _run_uncertainty_cli(args: argparse.Namespace) -> int:
     except ArtifactNotFoundError:
         pass  # Run may not exist during testing
 
-    provenance = build_provenance(
-        config={
-            "n_trials": args.samples,
-            "master_seed": args.seed,
-            "baseline_enabled": not args.no_baseline,
-        },
-        inputs={"uncertain_parameters": report["uncertain_parameters"]},
-        environment=python_environment_snapshot(),
-        rerun_command=rerun_command,
-    )
-    report["provenance"] = provenance
-
-    provenance_path = os.path.join(args.output, "provenance.json")
     provenance_content = json.dumps(provenance, indent=2).encode("utf-8")
+    provenance_path = os.path.join(args.output, "provenance.json")
     with open(provenance_path, "w", encoding="utf-8") as fh:
         fh.write(provenance_content.decode("utf-8"))
 
