@@ -319,19 +319,25 @@ def _write_artefacts(
     with open(os.path.join(output_dir, "experiment_report.json"), "w") as fh:
         json.dump(report, fh, indent=2)
 
-    register_artifact(
-        run_id=run_id,
-        logical_name="experiment_report.json",
-        content=json.dumps(report, indent=2).encode("utf-8"),
-        media_type="application/json",
-        artifact_type="report",
-        config_hash=result.config.config_hash if hasattr(result.config, "config_hash") else None,
-        code_revision=None,
-        random_seed=result.config.seed,
-        metric_version=None,
-        source_pathway="cli",
-        storage_root=output_dir,
-    )
+    with open(os.path.join(output_dir, "experiment_report.json"), "w") as fh:
+        json.dump(report, fh, indent=2)
+
+    try:
+        register_artifact(
+            run_id=run_id,
+            logical_name="experiment_report.json",
+            content=json.dumps(report, indent=2).encode("utf-8"),
+            media_type="application/json",
+            artifact_type="report",
+            config_hash=result.config.config_hash if hasattr(result.config, "config_hash") else None,
+            code_revision=None,
+            random_seed=result.config.seed,
+            metric_version=None,
+            source_pathway="cli",
+            storage_root=output_dir,
+        )
+    except ArtifactNotFoundError:
+        pass
 
     for mode in ("isolated", "coupled"):
         mode_result = getattr(result, mode)
@@ -347,12 +353,34 @@ def _write_artefacts(
         ) as fh:
             json.dump(curve_points, fh, indent=2)
 
+        try:
+            register_artifact(
+                run_id=run_id,
+                logical_name=f"{mode}_water_service_curve.json",
+                content=json.dumps(curve_points, indent=2).encode("utf-8"),
+                media_type="application/json",
+                artifact_type="service_curve",
+                config_hash=result.config.config_hash if hasattr(result.config, "config_hash") else None,
+                code_revision=None,
+                random_seed=result.config.seed,
+                metric_version=None,
+                source_pathway="cli",
+                storage_root=output_dir,
+            )
+        except ArtifactNotFoundError:
+            pass
+
+    write_provenance(output_dir, provenance)
+    write_dependency_lock_snapshot(output_dir)
+
+    # Register provenance and dependency lock artefacts.
+    try:
         register_artifact(
             run_id=run_id,
-            logical_name=f"{mode}_water_service_curve.json",
-            content=json.dumps(curve_points, indent=2).encode("utf-8"),
+            logical_name="provenance.json",
+            content=json.dumps(provenance, indent=2).encode("utf-8"),
             media_type="application/json",
-            artifact_type="service_curve",
+            artifact_type="provenance",
             config_hash=result.config.config_hash if hasattr(result.config, "config_hash") else None,
             code_revision=None,
             random_seed=result.config.seed,
@@ -360,24 +388,8 @@ def _write_artefacts(
             source_pathway="cli",
             storage_root=output_dir,
         )
-
-    write_provenance(output_dir, provenance)
-    write_dependency_lock_snapshot(output_dir)
-
-    # Register provenance and dependency lock artefacts.
-    register_artifact(
-        run_id=run_id,
-        logical_name="provenance.json",
-        content=json.dumps(provenance, indent=2).encode("utf-8"),
-        media_type="application/json",
-        artifact_type="provenance",
-        config_hash=result.config.config_hash if hasattr(result.config, "config_hash") else None,
-        code_revision=None,
-        random_seed=result.config.seed,
-        metric_version=None,
-        source_pathway="cli",
-        storage_root=output_dir,
-    )
+    except ArtifactNotFoundError:
+        pass
 
     # Register dependency lock snapshot if it exists.
     for lock_name in ("requirements.lock", "requirements.txt"):
