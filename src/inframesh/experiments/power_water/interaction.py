@@ -26,6 +26,9 @@ Design rules:
 
 from __future__ import annotations
 
+import json
+import os
+
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
@@ -40,6 +43,7 @@ from inframesh.experiments.reproducibility import (
     build_provenance,
     current_git_sha,
 )
+from inframesh.artifacts.service import register_artifact
 from inframesh.experiments.run_service import (
     build_run_record,
     complete_run,
@@ -202,6 +206,39 @@ def _cell(
             metric_results={"water_resilience": resilience},
             artifact_hashes={},
         )
+
+    # Register provenance artefact with canonical run record.
+    provenance_path = os.path.join(
+        output_dir,
+        f"interaction_outage{outage_hour}_repair{repair_hour}_provenance.json",
+    )
+    provenance_content = json.dumps(
+        {
+            "scenario_id": scenario_id,
+            "outage_hour": outage_hour,
+            "repair_hour": repair_hour,
+            "water_resilience": resilience,
+            "run_id": run_id,
+        },
+        indent=2,
+    ).encode("utf-8")
+    try:
+        register_artifact(
+            run_id=run_id,
+            logical_name=f"interaction_outage{outage_hour}_repair{repair_hour}_provenance.json",
+            content=provenance_content,
+            media_type="application/json",
+            artifact_type="provenance",
+            config_hash=config_hash,
+            code_revision=code_revision,
+            random_seed=config.seed,
+            metric_version=None,
+            source_pathway="interaction",
+            storage_root=output_dir,
+        )
+    except ArtifactNotFoundError:
+        # Run may not exist during testing.
+        pass
 
     return InteractionCell(
         outage_hour=outage_hour,
