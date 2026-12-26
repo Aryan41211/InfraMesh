@@ -620,6 +620,7 @@ def run_experiment(
             failure_category="ExperimentExecutionError",
             error_message=error,
         )
+        raise ValueError(error)
     else:
         assert result is not None
         complete_run(
@@ -638,8 +639,7 @@ def run_experiment(
             artifact_hashes={},
         )
 
-    result = replace(result, run_id=run_id)
-    return result
+    return replace(result, run_id=run_id)
 
 
 def run_coupled_scenario(

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -43,7 +44,7 @@ from inframesh.experiments.reproducibility import (
     build_provenance,
     current_git_sha,
 )
-from inframesh.artifacts.service import register_artifact
+from inframesh.artifacts.service import ArtifactNotFoundError, register_artifact
 from inframesh.experiments.run_service import (
     build_run_record,
     complete_run,
@@ -208,6 +209,7 @@ def _cell(
         )
 
     # Register provenance artefact with canonical run record.
+    output_dir = Path("outputs/power_water")
     provenance_path = os.path.join(
         output_dir,
         f"interaction_outage{outage_hour}_repair{repair_hour}_provenance.json",

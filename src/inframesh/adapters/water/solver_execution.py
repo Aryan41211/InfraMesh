@@ -235,6 +235,11 @@ def run_bounded_solver(
                 process.kill()
                 process.join(timeout=5.0)
                 killed = True
+            if not process.is_alive():
+                try:
+                    process.close()
+                except (ValueError, OSError):
+                    pass
             if process.is_alive():  # pragma: no cover - defensive
                 process.join(timeout=5.0)
             raise WaterSolverError(
@@ -276,6 +281,11 @@ def run_bounded_solver(
             if process.is_alive():
                 process.kill()
                 process.join(timeout=5.0)
+            if not process.is_alive():
+                try:
+                    process.close()
+                except (ValueError, OSError):
+                    pass
         try:
             result_queue.close()
             result_queue.join_thread()

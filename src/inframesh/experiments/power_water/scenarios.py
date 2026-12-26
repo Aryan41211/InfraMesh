@@ -179,8 +179,70 @@ def run_control_scenario(
     if config is None:
         config = ExperimentConfig()
 
+    run_id = f"run:scenario:no_disruption_control:{uuid.uuid4()}"
     started_at_utc = datetime.now(timezone.utc).isoformat()
     code_revision = current_git_sha()
+    config_hash = _config_hash(config)
+    benchmark_id = _benchmark_id(setup)
+    scenario_id = ScenarioType.NO_DISRUPTION_CONTROL.value
+
+    provenance = build_provenance(
+        config={
+            "horizon_seconds": config.horizon_seconds,
+            "macro_step_seconds": config.macro_step_seconds,
+            "seed": config.seed,
+            "outage_time_seconds": config.outage_time_seconds,
+            "repair_time_seconds": config.repair_time_seconds,
+            "scenario_type": ScenarioType.NO_DISRUPTION_CONTROL.value,
+        },
+        inputs={
+            "benchmark_id": benchmark_id,
+            "scenario_id": scenario_id,
+        },
+        environment=None,
+        rerun_command=None,
+        entry_point=(
+            "inframesh.experiments.power_water.scenarios:run_control_scenario"
+        ),
+        identity=build_identity(
+            benchmark_id=benchmark_id,
+            scenario_id=scenario_id,
+            policy_id=None,
+            config_hash=config_hash,
+            code_revision=code_revision,
+            random_seed=config.seed,
+            simulation_horizon_seconds=config.horizon_seconds,
+            started_at_utc=started_at_utc,
+            execution_status=STATUS_CREATED,
+        ),
+    )
+
+    record = build_run_record(
+        run_id=run_id,
+        benchmark_id=benchmark_id,
+        scenario_id=scenario_id,
+        config_hash=config_hash,
+        random_seed=config.seed,
+        horizon_seconds=config.horizon_seconds,
+        macro_step_seconds=config.macro_step_seconds,
+        scenario_hash=None,
+        policy_id=None,
+        code_revision=code_revision,
+        working_tree_dirty=None,
+        provenance=provenance,
+        entry_point=(
+            "inframesh.experiments.power_water.scenarios:run_control_scenario"
+        ),
+        started_at_utc=started_at_utc,
+    )
+
+    # Persist the created record and advance to running before execution.
+    register_run(record)
+    start_run(run_id)
+
+    completed_at_utc: Optional[str] = None
+    error: Optional[str] = None
+    mode_result: Optional[ModeResult] = None
 
     try:
         mode_result = run_coupled_scenario(
@@ -188,38 +250,52 @@ def run_control_scenario(
             config=config,
             line_outage=False,  # no disruption events: control baseline
         )
-        completed_at_utc = datetime.now(timezone.utc).isoformat()
     except Exception as exc:  # noqa: BLE001 - scenario boundary records failure
-        identity = _build_control_identity(
-            setup=setup,
-            config=config,
-            started_at_utc=started_at_utc,
-            completed_at_utc=None,
-            code_revision=code_revision,
-        )
-        return ScenarioResult(
-            scenario_type=ScenarioType.NO_DISRUPTION_CONTROL,
-            benchmark_id=_benchmark_id(setup),
-            config=config,
-            mode_result=None,
-            identity=identity,
-            error=f"{type(exc).__name__}: {exc}",
-        )
+        error = f"{type(exc).__name__}: {exc}"
 
-    identity = _build_control_identity(
-        setup=setup,
-        config=config,
-        started_at_utc=started_at_utc,
-        completed_at_utc=completed_at_utc,
-        code_revision=code_revision,
-    )
+    # Persist completion or failure.
+    if error is not None:
+        fail_run(
+            run_id,
+            completed_at_utc=datetime.now(timezone.utc).isoformat(),
+            failure_category="ScenarioExecutionError",
+            error_message=error,
+        )
+    else:
+        assert mode_result is not None
+        complete_run(
+            run_id,
+            completed_at_utc=completed_at_utc,
+            metric_results={
+                "power_mean_availability": mode_result.power.mean_availability,
+                "water_mean_availability": mode_result.water.mean_availability,
+                "power_resilience_score": mode_result.power.resilience_score,
+                "water_resilience_score": mode_result.water.resilience_score,
+                "power_cumulative_deficit": mode_result.power.cumulative_deficit,
+                "water_cumulative_deficit": mode_result.water.cumulative_deficit,
+            },
+            artifact_hashes={},
+        )
 
     return ScenarioResult(
         scenario_type=ScenarioType.NO_DISRUPTION_CONTROL,
-        benchmark_id=_benchmark_id(setup),
+        benchmark_id=benchmark_id,
         config=config,
         mode_result=mode_result,
-        identity=identity,
+        identity=build_identity(
+            benchmark_id=benchmark_id,
+            scenario_id=scenario_id,
+            policy_id=None,
+            config_hash=config_hash,
+            code_revision=code_revision,
+            random_seed=config.seed,
+            simulation_horizon_seconds=config.horizon_seconds,
+            started_at_utc=started_at_utc,
+            completed_at_utc=completed_at_utc,
+            execution_status=STATUS_COMPLETED if error is None else STATUS_FAILED,
+        ),
+        error=error,
+        run_id=run_id,
     )
 
 
@@ -892,9 +968,15 @@ def run_scenario(
         started_at_utc=started_at_utc,
     )
 
-    # Persist the created record and advance to running before execution.
-    register_run(record)
-    start_run(run_id)
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    code_revision = current_git_sha()
+    config_hash = _config_hash(config)
+    benchmark_id = _benchmark_id(setup)
+    scenario_id = scenario_type.value
+
+    # Each scenario runner creates its own canonical ExperimentRunRecord.
+    # This function does not create one; it dispatches to sub-runners which
+    # each register their own run.
 
     completed_at_utc: Optional[str] = None
     error: Optional[str] = None
