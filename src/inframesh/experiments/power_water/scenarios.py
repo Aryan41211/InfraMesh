@@ -265,7 +265,7 @@ def run_control_scenario(
         assert mode_result is not None
         complete_run(
             run_id,
-            completed_at_utc=completed_at_utc,
+            completed_at_utc=datetime.now(timezone.utc).isoformat(),
             metric_results={
                 "power_mean_availability": mode_result.power.mean_availability,
                 "water_mean_availability": mode_result.water.mean_availability,

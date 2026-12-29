@@ -187,7 +187,9 @@ def test_provenance_label_valid_values():
             "provenance": prov,
         }
         response = client.post("/api/v1/assets/", json=payload)
-        assert response.status_code == 201, (
+        # 201 = created; 409 = already exists from a prior test run
+        # (shared durable database). Both mean the provenance is valid.
+        assert response.status_code in (201, 409), (
             f"Provenance {prov!r} should be accepted, got {response.status_code}"
         )
 
@@ -220,8 +222,9 @@ def test_large_payload_rejected():
         "label": large_label,
     }
     response = client.post("/api/v1/assets/", json=payload)
-    # Should either accept (if no limit) or reject with 413/422
-    assert response.status_code in (201, 413, 422)
+    # Should either accept (if no limit), reject with 413/422,
+    # or conflict if the asset already exists from a prior run.
+    assert response.status_code in (201, 409, 413, 422)
 
 
 # ---------------------------------------------------------------------------

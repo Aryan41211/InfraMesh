@@ -235,22 +235,25 @@ def run_bounded_solver(
                 process.kill()
                 process.join(timeout=5.0)
                 killed = True
-            if not process.is_alive():
+            # Capture all process state before closing the handle, since
+            # accessing pid/exitcode/is_alive on a closed process raises.
+            process_pid = process.pid
+            process_alive = process.is_alive()
+            process_exitcode = process.exitcode
+            if not process_alive:
                 try:
                     process.close()
                 except (ValueError, OSError):
                     pass
-            if process.is_alive():  # pragma: no cover - defensive
-                process.join(timeout=5.0)
             raise WaterSolverError(
                 WaterSolverFailureCategory.TIMEOUT,
                 f"solver child process exceeded {timeout} seconds; "
-                f"pid={process.pid}, terminated={terminated}, killed={killed}, "
-                f"alive_after_cleanup={process.is_alive()}, "
-                f"exitcode={process.exitcode}",
+                f"pid={process_pid}, terminated={terminated}, killed={killed}, "
+                f"alive_after_cleanup={process_alive}, "
+                f"exitcode={process_exitcode}",
                 solver_name=solver_name,
                 timeout_seconds=timeout,
-                pid=process.pid,
+                pid=process_pid,
                 terminated=terminated,
                 killed=killed,
             ) from exc
@@ -275,17 +278,21 @@ def run_bounded_solver(
             exit_code=process.exitcode,
         )
     finally:
-        if process.is_alive():
-            process.terminate()
-            process.join(timeout=5.0)
+        try:
             if process.is_alive():
-                process.kill()
+                process.terminate()
                 process.join(timeout=5.0)
-            if not process.is_alive():
-                try:
-                    process.close()
-                except (ValueError, OSError):
-                    pass
+                if process.is_alive():
+                    process.kill()
+                    process.join(timeout=5.0)
+                if not process.is_alive():
+                    try:
+                        process.close()
+                    except (ValueError, OSError):
+                        pass
+        except (ValueError, OSError):
+            # Process handle already closed; nothing more to do.
+            pass
         try:
             result_queue.close()
             result_queue.join_thread()
